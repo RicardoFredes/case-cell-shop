@@ -52,7 +52,8 @@ export type TestAppDeps<TOverrides extends TestAppOverrides> = Omit<DefaultDeps,
  * Builds the app with the default integration-test dependencies; each test overrides only what matters
  * to it. A new `createUseCases` or `createApp` dependency changes only this helper. `client` sends the requests
  * (`client.get`, `client.post`); `app` is for tests that register a test route. `lines` holds the test
- * logger output (empty if the test passes its own `logger`).
+ * logger output (empty if the test passes its own `logger`). `useCases` serves tests that drive the
+ * worker side (e.g. the order.placed consumer).
  */
 export function createTestApp<TOverrides extends TestAppOverrides = Record<never, never>>(
   overrides?: TOverrides,
@@ -72,6 +73,17 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
   const database: AppDeps['database'] = { ...databaseWithoutData, ...overrides?.database };
   const merged = { ...defaults, ...overrides, database };
   const useCases = createUseCases({ ...merged, db: database.db });
-  const app = createApp({ logger: merged.logger, database, cacheHealth: merged.cacheHealth, useCases });
-  return { app, client: createTestClient(app), lines, deps: merged as unknown as TestAppDeps<TOverrides> };
+  const app = createApp({
+    logger: merged.logger,
+    database,
+    cacheHealth: merged.cacheHealth,
+    useCases,
+  });
+  return {
+    app,
+    client: createTestClient(app),
+    lines,
+    useCases,
+    deps: merged as unknown as TestAppDeps<TOverrides>,
+  };
 }

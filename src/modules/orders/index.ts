@@ -32,6 +32,7 @@ export {
   type GetOrderStatusInput,
   GetOrderStatusUseCase,
 } from './use-cases/get-order-status.use-case.js';
+export { HandleOrderPlacedUseCase } from './use-cases/handle-order-placed.use-case.js';
 export {
   type PlaceOrderInput,
   type PlaceOrderItemInput,

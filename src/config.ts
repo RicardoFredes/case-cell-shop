@@ -30,6 +30,10 @@ const envSchema = z.object({
   REDIS_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(1_000),
   // In-memory cache only: the key includes the client-chosen page, so the number of keys is unbounded.
   CATALOG_CACHE_MAX_ENTRIES: z.coerce.number().int().positive().default(1_000),
+  // Outbox relay: how often it looks for pending events, how many per cycle, and the deadline per publish.
+  OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(500),
+  OUTBOX_BATCH_SIZE: z.coerce.number().int().positive().default(50),
+  OUTBOX_PUBLISH_TIMEOUT_MS: z.coerce.number().int().positive().default(2_000),
 });
 
 export type Config = z.infer<typeof envSchema>;

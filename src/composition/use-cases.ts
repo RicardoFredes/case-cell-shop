@@ -3,7 +3,12 @@ import type { AppDatabase } from '@/infra/database/client.js';
 import type { ErpService } from '@/infra/erp/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import { DrizzleStockRepository } from '@/modules/inventory/index.js';
-import { DrizzleOrderRepository, GetOrderStatusUseCase, PlaceOrderUseCase } from '@/modules/orders/index.js';
+import {
+  DrizzleOrderRepository,
+  GetOrderStatusUseCase,
+  HandleOrderPlacedUseCase,
+  PlaceOrderUseCase,
+} from '@/modules/orders/index.js';
 import { ListProductsUseCase } from '@/modules/products/index.js';
 
 export type UseCasesDeps = {
@@ -42,8 +47,10 @@ export function createUseCases(deps: UseCasesDeps) {
   const orders = new DrizzleOrderRepository(db);
   const placeOrder = new PlaceOrderUseCase({ erp, orders, logger, erpTimeoutMs: deps.erpPricingTimeoutMs });
   const getOrderStatus = new GetOrderStatusUseCase({ orders });
+  // Worker: consumes order.placed from the queue.
+  const handleOrderPlaced = new HandleOrderPlacedUseCase({ orders, logger });
 
-  return { listProducts, placeOrder, getOrderStatus };
+  return { listProducts, placeOrder, getOrderStatus, handleOrderPlaced };
 }
 
 export type UseCases = ReturnType<typeof createUseCases>;

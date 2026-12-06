@@ -39,7 +39,7 @@ export interface Queue {
   publish(message: QueueMessage): Promise<void>;
   /** Um consumidor por fila; a mensagem é confirmada quando o handler resolve. */
   consume(handler: MessageHandler): void;
-  /** Para de entregar e espera a mensagem em processamento terminar. */
+  /** Para de aceitar mensagens e espera o consumidor processar as que já estão na fila. */
   close(): Promise<void>;
 }
 ```
@@ -121,7 +121,7 @@ implementação.
 **Unidade** (`memory-queue.spec.ts`):
 - `publish` depois do `close` lança erro.
 - Handler que falha loga `queue.handler_failed` e a fila entrega a mensagem seguinte.
-- `close` espera a mensagem em processamento terminar.
+- `close` espera a mensagem em processamento e as que já estão na fila (sem consumidor, não espera).
 - Mensagem publicada antes do `consume` é entregue quando o consumidor chega.
 - Entrega na ordem de publicação, uma por vez: duas mensagens nunca ficam no handler ao mesmo tempo.
 

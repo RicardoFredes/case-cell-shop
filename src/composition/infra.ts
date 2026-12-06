@@ -2,6 +2,7 @@ import type { Config } from '@/config.js';
 import { type Cache, createRedisCache, MemoryCache } from '@/infra/cache/index.js';
 import { createDatabase, type Database, migrateDatabase } from '@/infra/database/client.js';
 import { CATALOG_SEED, type ErpService, FakeErpService } from '@/infra/erp/index.js';
+import { MemoryQueue, type Queue } from '@/infra/queue/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import { buildStockSeed, seedStock } from '@/modules/inventory/index.js';
 import type { HealthDeps } from '@/shared/http/health.routes.js';
@@ -14,6 +15,8 @@ export type Infra = {
   /** What readiness reports about the cache; only Redis has a `ping` (the in-memory cache cannot be down). */
   cacheHealth: HealthDeps['cache'];
   erp: ErpService;
+  /** Carries outbox events to the worker. In memory: the worker runs in the API process. */
+  queue: Queue;
   /**
    * Closes every resource in reverse creation order, even if one fails. Resolves `false` when any
    * failed (each failure is logged), so the process can exit with an error code.
@@ -47,11 +50,16 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
   // TODO: swap for the real ERP client once it exists; use cases depend only on the ErpService contract.
   const erp = new FakeErpService();
 
+  // Created last so it closes first: the worker finishes its messages while database and cache are open.
+  const queue = new MemoryQueue(logger);
+  resources.push({ name: 'queue', close: () => queue.close() });
+
   return {
     database,
     catalogCache,
     cacheHealth,
     erp,
+    queue,
     close: async () => {
       let ok = true;
       for (const resource of resources.toReversed()) {
