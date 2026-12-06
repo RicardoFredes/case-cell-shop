@@ -1,4 +1,4 @@
-// API pública do módulo products (vitrine). O estoque é do módulo inventory, lido pela porta StockReader.
+// API pública do módulo products (vitrine). O estoque é do módulo inventory, lido pela interface StockReader.
 export { CatalogUnavailableError } from './errors.js';
 export { type ProductRoutesDeps, ProductSchema, registerProductRoutes } from './http/products.routes.js';
 export {
@@ -6,5 +6,4 @@ export {
   type ListProductsOutput,
   ListProductsUseCase,
   type Product,
-  type StockReader,
 } from './use-cases/list-products.use-case.js';

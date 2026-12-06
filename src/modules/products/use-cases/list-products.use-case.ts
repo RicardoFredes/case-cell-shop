@@ -1,6 +1,7 @@
 import type { ErpProduct, ErpService } from '../../../infra/erp/index.js';
 import type { Logger } from '../../../infra/telemetry/logger.js';
 import { TimeoutError, withTimeout } from '../../../shared/async/with-timeout.js';
+import type { StockReader } from '../../inventory/index.js';
 import { CatalogUnavailableError } from '../errors.js';
 
 export type ListProductsInput = { page: number; limit: number };
@@ -18,11 +19,6 @@ export type Product = {
 };
 
 export type ListProductsOutput = { items: Product[]; totalItems: number };
-
-/** Porta de leitura do estoque da loja. Ids sem linha de estoque ficam fora do mapa. */
-export type StockReader = {
-  findAvailability(productIds: string[]): Promise<Map<string, number>>;
-};
 
 type ListProductsDeps = {
   erp: Pick<ErpService, 'listProducts'>;

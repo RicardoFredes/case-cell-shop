@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestLogger } from '../../../../test/helpers/logger.js';
 import type { ErpProduct, ErpService } from '../../../infra/erp/index.js';
 import { TimeoutError } from '../../../shared/async/with-timeout.js';
+import type { StockReader } from '../../inventory/index.js';
 import { CatalogUnavailableError } from '../errors.js';
-import { type ListProductsInput, ListProductsUseCase, type StockReader } from './list-products.use-case.js';
+import { type ListProductsInput, ListProductsUseCase } from './list-products.use-case.js';
 
 const ERP_TIMEOUT_MS = 100;
 
