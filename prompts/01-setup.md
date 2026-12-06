@@ -30,12 +30,20 @@ Estruturar a base de uma aplicação backend em Node.js com TypeScript utilizand
     | `modules/*/repositories`, `modules/*/database` | `drizzle-orm`, `infra/database` | `hono`, `@hono/*` |
     | `modules/*/http` | `hono`, `@hono/zod-openapi`, `shared/http`, os casos de uso do módulo | `drizzle-orm`, `pg`, `@electric-sql/pglite`, implementações de repositório (`drizzle-*.repository`) |
     | `infra/database` | Drizzle e drivers | `hono`, `@hono/*` |
-    | `app.ts`, `server.ts` (composition root) | tudo: é o único lugar que instancia e conecta as peças | — |
+    | `composition/` (composition root) | tudo, menos Hono: é o único lugar que instancia e conecta as peças | `hono`, `@hono/*` |
+    | `app.ts` | Hono, `shared/http`, os `register*Routes` dos módulos e o tipo `UseCases` | implementações de repositório e casos de uso para instanciar (recebe `useCases` prontos) |
+    | `server.ts` | `composition/`, `app.ts`, `config.ts`: só boot e graceful shutdown | — |
+
+    *(Ajustado depois: antes `app.ts` e `server.ts` eram o composition root e instanciavam tudo. O worker precisa dos mesmos casos de uso sem o HTTP, então a montagem foi para `src/composition/`, e o `pnpm lint` fiscaliza as três linhas acima.)*
 
   - **Portas como interfaces, com `implements`:** contratos de comportamento (portas de repositório e serviços externos, como `ErpService`) são declarados com `interface` (ex.: `interface OrderRepository { findStatus(orderId: string): Promise<OrderStatus | null> }`), recebem e devolvem **tipos de domínio**, nunca linhas do Drizzle (`InferSelectModel`), e toda classe que os implementa declara `implements` (ex.: `class DrizzleOrderRepository implements OrderRepository`), recebendo o `db` pelo construtor. Formatos de dados (`ErpProduct`, `Product`) continuam `type`. *(Ajustado depois: antes as portas eram `type` satisfeitos só pela forma; o `implements` explícito deixa o contrato verificável na própria classe.)* Contrato e implementação ficam em arquivos separados: `repositories/order.repository.ts` (interface e tipos) e `repositories/drizzle-order.repository.ts` (classe), no mesmo formato de `infra/cache/cache.ts` e `memory-cache.ts`. *(Ajustado depois: antes os dois dividiam o mesmo arquivo.)*
   - **Onde fica o contrato:** no módulo dono da implementação. Se a implementação está em outro módulo (ex.: `StockReader` em `inventory`, usado por `products`), o consumidor importa só o tipo pelo `index.ts` do dono, e a dependência vai sempre do consumidor para o dono. Se está no mesmo módulo, a interface fica ao lado do repositório e o caso de uso importa só o tipo (`import type`).
   - **Sem interface "para o futuro":** casos de uso e classes sem segunda implementação (dublês de teste contam) não ganham interface.
   - **Transações:** a operação atômica fica **dentro de um único método de repositório** (ex.: o checkout reserva estoque, cria o pedido e grava o outbox em `placeOrder`), sem expor `tx` ao caso de uso. Só crie uma porta genérica de transação (`runInTransaction`) se surgir um segundo caso real de transação entre repositórios.
+  - **Composition root em `src/composition/`:** montagem explícita em funções, sem container de DI (*Pure DI*):
+    - `infra.ts`: `createInfra(config, logger)` cria banco, cache e ERP, e devolve um `close()` que fecha os recursos na ordem inversa da criação. Recurso novo (fila, cliente HTTP) entra na lista de `close`.
+    - `use-cases.ts`: `createUseCases(deps)` instancia repositórios e casos de uso **uma vez por processo** e devolve todos num objeto. Cada ponto de entrada (HTTP, worker) pega o que precisa desse mesmo grafo, e instâncias que precisam ser únicas (cache em memória, pool do banco) não se duplicam.
+    - Não crie uma factory por caso de uso: ela esconde o compartilhamento de instâncias e multiplica arquivos sem ganho em teste. Quando `createUseCases` passar de uma tela (uns 4 ou 5 módulos), divida **por módulo** (`composition/orders.ts` com `createOrdersUseCases`), mantendo `createUseCases` como a junção.
   - **Infraestrutura mínima para quem consome:** dependências pedem só o que usam (ex.: a readiness recebe `{ ping(): Promise<void> }`, não o banco inteiro).
   - **Schemas zod:** todo schema importa o `z` de `zod`, inclusive os de contrato HTTP (`http/*.schema.ts` e `shared/http/schemas/`), documentados para o OpenAPI com `.meta({ id, description, example })`. Só o `createRoute` e o `OpenAPIHono` vêm de `@hono/zod-openapi`, em `*.openapi.ts`, `*.routes.ts` e no composition root. *(Ajustado depois: antes os schemas de contrato usavam o `z` de `@hono/zod-openapi` e o `.openapi()`, o que os prendia ao Hono.)*
   - **Testes:** casos de uso são testados com implementações falsas das portas (objetos simples que satisfazem o tipo); repositórios são testados com SQL real no PGlite.
@@ -86,6 +94,7 @@ Estruturar a base de uma aplicação backend em Node.js com TypeScript utilizand
     │       ├── http/
     │       └── index.ts
     │
+    ├── composition/                     # Composition root (ajustado depois): infra.ts e use-cases.ts
     ├── app.ts                           # Instância OpenAPIHono, middlewares globais, rota /health e /docs
     └── server.ts                        # Entrypoint que inicia o @hono/node-server com graceful shutdown
 ```

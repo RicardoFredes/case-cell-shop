@@ -74,9 +74,15 @@ com commit atômico.
 - [ ] Rota fina: valida, chama o caso de uso, mapeia o resultado. Erro sai pelo error handler global.
 - [ ] Worker: valida a mensagem com zod, restaura `correlationId` e é idempotente.
 
-## 5. Montagem (`app.ts`, `server.ts`, `config.ts`)
+## 5. Montagem (`src/composition/`, `app.ts`, `server.ts`, `config.ts`)
 
-- [ ] Instancie e injete no composition root. Config nova só em `config.ts` + `.env.example`.
+- [ ] Caso de uso e repositório novos: instancie em `createUseCases` (`composition/use-cases.ts`) e
+      devolva no objeto; a dependência nova entra em `UseCasesDeps`, no `server.ts` e no `createTestApp`.
+- [ ] Infraestrutura nova (fila, cliente externo): crie em `createInfra` (`composition/infra.ts`) e
+      registre o `close` na lista de recursos, para o graceful shutdown fechar.
+- [ ] Rota nova: só o `register<Módulo>Routes` no `app.ts`, que recebe `useCases` prontos (o lint
+      barra `new` de repositório ou caso de uso ali). Worker recebe os mesmos `useCases` no `server.ts`.
+- [ ] Config nova só em `config.ts` + `.env.example`.
 
 ## 6. Testes
 
