@@ -2,6 +2,7 @@ import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDatabase, type Database, migrateDatabase } from './infra/database/client.js';
+import { FakeErpService } from './infra/erp/index.js';
 import { createLogger } from './infra/telemetry/logger.js';
 
 const config = loadConfig();
@@ -24,7 +25,10 @@ try {
   process.exit(1);
 }
 
-const app = createApp({ logger, database });
+// TODO: trocar pelo cliente do ERP real quando houver; casos de uso dependem só do contrato ErpService.
+const erp = new FakeErpService();
+
+const app = createApp({ logger, database, erp });
 
 const server = serve({ fetch: app.fetch, port: config.PORT }, (info) => {
   logger.info({ event: 'server.started', port: info.port }, 'servidor ouvindo');

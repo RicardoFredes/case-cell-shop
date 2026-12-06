@@ -1,6 +1,7 @@
 import { z } from '@hono/zod-openapi';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
+import { FakeErpService } from '../../src/infra/erp/index.js';
 import { HttpResponse } from '../../src/shared/http/helpers/response.helper.js';
 import {
   createPaginatedResponseSchema,
@@ -13,7 +14,11 @@ const Item = z.object({ id: z.string(), name: z.string() });
 const items = Array.from({ length: 3 }, (_, i) => ({ id: `p${i}`, name: `Capinha ${i}` }));
 
 function appWithResponses() {
-  const app = createApp({ logger: createTestLogger().logger, database: healthyDatabase });
+  const app = createApp({
+    logger: createTestLogger().logger,
+    database: healthyDatabase,
+    erp: new FakeErpService(),
+  });
   app.get('/ok', (c) => HttpResponse.ok(c, { id: 'p1', name: 'Capinha' }));
   app.post('/created', (c) => HttpResponse.created(c, { id: 'p1', name: 'Capinha' }));
   app.post('/accepted', (c) =>

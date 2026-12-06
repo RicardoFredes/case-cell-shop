@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
+import { FakeErpService } from '../../src/infra/erp/index.js';
 import { healthyDatabase } from '../helpers/database.js';
 import { createTestLogger } from '../helpers/logger.js';
 
 describe('structured logger', () => {
   it('logs the request with event, route, status, duration and correlation ids', async () => {
     const { logger, lines } = createTestLogger();
-    const app = createApp({ logger, database: healthyDatabase });
+    const app = createApp({ logger, database: healthyDatabase, erp: new FakeErpService() });
     app.get('/items/:id', (c) => c.json({ id: c.req.param('id') }));
 
     const res = await app.request('/items/7', { headers: { 'x-correlation-id': 'jornada-1' } });
@@ -28,7 +29,7 @@ describe('structured logger', () => {
 
   it('uses warn for 4xx, error for 5xx and debug for the health check', async () => {
     const { logger, lines } = createTestLogger();
-    const app = createApp({ logger, database: healthyDatabase });
+    const app = createApp({ logger, database: healthyDatabase, erp: new FakeErpService() });
     app.get('/boom', () => {
       throw new Error('falha');
     });

@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
+import { FakeErpService } from '../../src/infra/erp/index.js';
 import { getRequestContext } from '../../src/shared/http/context/request-context.js';
 import { healthyDatabase } from '../helpers/database.js';
 import { createTestLogger } from '../helpers/logger.js';
 
 function appWithContextProbe() {
-  const app = createApp({ logger: createTestLogger().logger, database: healthyDatabase });
+  const app = createApp({
+    logger: createTestLogger().logger,
+    database: healthyDatabase,
+    erp: new FakeErpService(),
+  });
   app.get('/probe', async (c) => {
     // Atravessa um await para garantir que o contexto sobrevive a código assíncrono.
     await new Promise((resolve) => setTimeout(resolve, 1));
