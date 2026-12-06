@@ -1,0 +1,168 @@
+# 06 - Catálogo sem Cache (baseline da vitrine)
+
+## Objetivo
+Entregar o `GET /products` **sem cache**, juntando o catálogo e o preço lidos do ERP (`ErpService`, passo 04)
+com a disponibilidade lida do banco da loja. É a vitrine "como ela é hoje": cada acesso vai ao ERP. Este
+baseline é a referência que os passos 07 e 08 (cache) precisam superar, medida pelos mesmos logs.
+
+**Pré-requisitos:** passo 04 (`ErpService`, `FakeErpService`, `CATALOG_SEED` e o `erp` já injetado em
+`createApp`) e passo 05 (convenção de testes) concluídos e commitados. Este prompt usa o contrato do
+ERP **como commitado no 04**.
+
+## Escopo
+- Tabela de estoque da loja, seed espelhando os ids do ERP, módulo `products` (repositório, caso de uso,
+  rota) usando o `erp` que o 04 já injeta.
+- Fica de fora: cache (07), fallback e stale-while-revalidate (08), simulação de falhas e latência do ERP
+  (passo 15, "ERP instável"), reserva de estoque (09), métricas e spans (18), sincronização ERP → estoque da loja
+  (só na arquitetura de 30 a 90 dias, no README).
+
+## Requisitos
+
+### 1. Fontes de dados (decididas no plano)
+| Dado | Fonte | Neste passo |
+|---|---|---|
+| Nome, categoria, atributos, preço | ERP (`erp.listProducts`) | Lido a cada requisição, com timeout |
+| Disponibilidade | Banco da loja (`product_stock`) | Lida a cada requisição, só para os ids da página |
+
+A paginação é a do ERP: ele é a fonte do catálogo e define a ordem e o `totalItems`. O banco só completa
+a disponibilidade dos itens da página (uma consulta com `IN`, nunca uma por item).
+
+### 2. Tabela de estoque
+- `src/modules/products/database/stock.schema.ts`: tabela `product_stock`:
+  - `product_id text primary key` (o id do ERP);
+  - `available integer not null`, com `check (available >= 0)` (rede de segurança no banco contra
+    overselling: o passo 09 decide pela reserva atômica, mas o banco recusa estoque negativo mesmo com bug);
+  - `updated_at timestamptz not null default now()`.
+- Reexportada em `src/infra/database/schema.ts`; migration gerada com `pnpm db:generate` (a `0000_init`
+  fica como está).
+- **Dono da tabela:** o módulo `products`, que exporta o schema pelo `index.ts`. O checkout (passo 09)
+  precisa dela dentro da transação de `placeOrder`, por isso o schema é público e os repositórios não são.
+
+### 3. Seed do estoque (só dev/demo)
+- `src/infra/database/seed.ts`:
+  - `seedStock(database, entries)` insere com `on conflict do nothing`. Reiniciar a API com PostgreSQL
+    real **não** repõe o estoque vendido.
+  - `buildStockSeed(products)` (função pura) gera as entradas a partir do `CATALOG_SEED`.
+- As quantidades saem de uma regra determinística sobre o catálogo, para a demo ter todos os casos:
+  - a maioria com `50`;
+  - alguns com `0` (esgotados);
+  - alguns com `1` a `3` (estoque baixo, bom para a demo de concorrência do passo 09);
+  - **um id do ERP sem linha de estoque**, para exercitar o caso "produto sem estoque cadastrado".
+- Chamado em `server.ts` depois das migrations. Os testes não usam essa seed: cada teste insere o estoque
+  de que precisa.
+
+### 4. Módulo `products`
+```text
+src/modules/products/
+├── database/stock.schema.ts
+├── repositories/stock.repository.ts     # DrizzleStockRepository
+├── use-cases/list-products.use-case.ts  # ListProductsUseCase + porta StockReader
+├── http/products.routes.ts              # GET /products
+├── errors.ts                            # CatalogUnavailableError
+└── index.ts                             # registerProductRoutes, ListProductsUseCase, schema, tipos
+```
+
+**Dependências do caso de uso** (só o que ele usa):
+- ERP: `Pick<ErpService, 'listProducts'>`, com `import type` de `src/infra/erp/index.js` (contrato do 04).
+  Só tipo: o caso de uso nunca instancia nem importa o `FakeErpService`.
+- `StockReader = { findAvailability(productIds: string[]): Promise<Map<string, number>> }`, declarada no
+  módulo. Lista vazia devolve mapa vazio sem ir ao banco.
+
+**Caso de uso** `ListProductsUseCase.execute({ page, limit })`:
+1. Chama `erp.listProducts` com `withTimeout` (`ERP_CATALOG_TIMEOUT_MS`, operação `erp.listProducts`),
+   repassando o `signal`.
+2. Busca a disponibilidade dos ids da página.
+3. Devolve `{ items: Product[]; totalItems }`, com
+   `Product = { id, name, category, attributes, priceCents, currency: 'BRL', availableQuantity, inStock }`
+   (tipo de domínio do módulo; o `ErpProduct` não vaza para a rota).
+   - Produto do ERP sem linha de estoque → `availableQuantity: 0`, `inStock: false` e log `warn`
+     `products.stock_missing` com os ids. Na dúvida, não se vende o que não se sabe se existe.
+   - Linha de estoque sem produto no ERP é ignorada (não aparece na vitrine).
+4. **Qualquer falha do ERP** (timeout ou erro) vira `CatalogUnavailableError`, com a original em `cause`
+   e log `warn` `products.catalog_unavailable` (com `reason: 'timeout' | 'error'`). Falha do banco não é
+   tratada aqui: sobe como erro inesperado (500).
+5. Sucesso gera log `info` `products.listed` com `page`, `limit`, `itemCount`, `durationMs` e
+   `erpDurationMs`. **É o baseline**: os mesmos campos mostram o ganho do cache no passo 07.
+
+O caso de uso não importa Hono nem Drizzle. O relógio para medir duração entra pelo construtor
+(`now: () => number`, padrão `performance.now`).
+
+### 5. Erro de domínio
+`CatalogUnavailableError extends AppError`: `code: 'CATALOG_UNAVAILABLE'`, `status: 503`,
+`title: 'Catalog Unavailable'`, `detail` em português ("Catálogo temporariamente indisponível. Tente
+novamente em instantes."). A resposta 503 leva `Retry-After: 5`.
+
+Para isso, o `AppError` ganha a opção `retryAfterSeconds` e o error handler global devolve o header
+`Retry-After` quando ela existe. É genérico (serve também a um futuro `429`) e mantém a rota fina.
+
+### 6. Rota `GET /products`
+- `createRoute` com `PaginationQuerySchema` e responses `200` (`createPaginatedResponseSchema(ProductSchema)`),
+  `422` e `503` (`ProblemDetailsSchema`). `ProductSchema` registrado no OpenAPI como `Product`, com
+  exemplos.
+- Rota fina: valida, chama o caso de uso e responde com `HttpResponse.paginated`.
+- Ligação: o `app.ts` usa o `erp` que já recebe em `AppDeps` (passo 04), instancia
+  `DrizzleStockRepository` e `ListProductsUseCase` e registra a rota. O timeout entra por
+  `AppDeps.erpCatalogTimeoutMs` (opcional, padrão `1500`), para os testes existentes de `createApp` não
+  mudarem e os novos poderem usar um prazo curto. O `server.ts` repassa o valor da config.
+
+### 7. Config
+- `ERP_CATALOG_TIMEOUT_MS` (padrão `1500`, inteiro positivo) em `config.ts` e `.env.example`.
+
+### 8. README
+Seção curta "Vitrine: baseline sem cache": de onde vem cada dado, o comando `curl` e como ler o
+`durationMs` nos logs. Com o ERP fake ainda sem latência, o baseline mostra **o caminho** (uma ida ao ERP
+por acesso); a diferença de tempo fica visível quando entrar o passo 15 (ERP instável).
+
+## Testes (escritos antes, comentados)
+Segue a convenção do passo 05: unidade ao lado do arquivo (`src/**/*.spec.ts`); integração com banco ou
+`app.request()` em `test/**/*.test.ts`, organizada por fluxo (aqui, `test/products/`, o mesmo nome do módulo).
+
+Falhas e lentidão do ERP usam **dublês simples** que implementam `ErpService` (ex.: um que lança erro, um
+que só termina quando o `signal` aborta), já que o `FakeErpService` não simula falhas neste momento.
+
+**Caso de uso, unidade** (`src/modules/products/use-cases/list-products.use-case.spec.ts`, dublês das dependências,
+`vi.useFakeTimers()` onde houver espera):
+- Junta catálogo e disponibilidade; `inStock` segue `availableQuantity > 0`; preço em centavos e `currency: 'BRL'`.
+- Repassa `page`/`limit` ao ERP e devolve o `totalItems` dele.
+- Produto sem linha de estoque sai com `availableQuantity: 0` e gera `products.stock_missing`.
+- Página vazia não consulta o estoque.
+- ERP que não responde no prazo → `CatalogUnavailableError` com `TimeoutError` em `cause`, e o `signal`
+  entregue ao ERP fica abortado.
+- ERP que lança erro → `CatalogUnavailableError` e log `products.catalog_unavailable`.
+- Sucesso gera `products.listed` com `durationMs` e `erpDurationMs`.
+
+**Regra da seed, unidade** (`src/infra/database/seed.spec.ts`):
+- `buildStockSeed` é determinística, cobre `50`, `0`, `1` a `3` e deixa exatamente um id sem entrada.
+
+**Erro com `Retry-After`, integração** (em `test/http/problem-details.test.ts`):
+- `AppError` com `retryAfterSeconds` sai com o header `Retry-After`; sem a opção, o header não aparece.
+
+**Repositório e seed, integração** (`test/products/stock.repository.test.ts`, PGlite):
+- `findAvailability` devolve só os ids existentes; lista vazia devolve mapa vazio.
+- O banco recusa `available` negativo (`check`).
+- `seedStock` é idempotente: rodar duas vezes não duplica nem sobrescreve quantidade alterada.
+
+**Fluxo HTTP, integração** (`test/products/list-products.test.ts`, `app.request()` com PGlite):
+- Com o `FakeErpService`: `200` com envelope paginado, itens no formato do contrato e `meta.pagination`
+  coerente com o `CATALOG_SEED`.
+- `limit=101` e `page=0` → `422` com `errors` por campo.
+- Com dublê que falha → `503` Problem Details `CATALOG_UNAVAILABLE` com `Retry-After`.
+- Com dublê que não responde → `503` dentro do prazo configurado (timeout curto no teste).
+- **Sem cache:** duas requisições iguais chamam o ERP duas vezes (`vi.spyOn(erp, 'listProducts')`).
+  O passo 07 inverte esta asserção.
+- `/openapi.json` documenta `GET /products` com `200`, `422` e `503`.
+
+## Restrições
+- **NÃO** criar cache, fallback ou porta `Cache` (passos 07 e 08).
+- **NÃO** simular falha ou latência dentro do `FakeErpService` (passo 15, "ERP instável").
+- **NÃO** ler estoque do ERP nem preço do banco: cada dado tem uma fonte.
+- **NÃO** fazer retry na requisição HTTP (regra de ouro 4).
+- **NÃO** consultar o estoque item a item (N+1).
+- **NÃO** importar do `src/infra/erp` nada além de tipos nos casos de uso; só o composition root conhece o
+  `FakeErpService`.
+- **NÃO** usar `any`.
+
+## Critérios de Conclusão
+1. `pnpm typecheck`, `pnpm lint` e `pnpm test` passam, sem testes lentos.
+2. `make dev` + `curl localhost:3000/products` devolve a vitrine com `products.listed` nos logs.
+3. ERP com erro ou lento demais vira `503` Problem Details, nunca `500` nem requisição pendurada.
