@@ -1,10 +1,15 @@
-import { type AppDeps, createApp } from '@/app.js';
+import { createApp } from '@/app.js';
+import { createUseCases, type UseCasesDeps } from '@/composition/use-cases.js';
 import { MemoryCache } from '@/infra/cache/index.js';
 import type { AppDatabase } from '@/infra/database/client.js';
 import { FakeErpService } from '@/infra/erp/index.js';
+import type { HealthDeps } from '@/shared/http/health.routes.js';
 import { createTestClient } from './client.js';
 import { healthyDatabase } from './database.js';
 import { createTestLogger } from './logger.js';
+
+/** What `createApp` and `createUseCases` need, with the database carrying both `ping` and `db`. */
+type AppDeps = Omit<UseCasesDeps, 'db'> & { database: HealthDeps['database'] & { db: AppDatabase } };
 
 type DefaultDeps = Omit<AppDeps, 'erp'> & { erp: FakeErpService };
 
@@ -42,7 +47,7 @@ export type TestAppDeps<TOverrides extends TestAppOverrides> = Omit<DefaultDeps,
 
 /**
  * Builds the app with the default integration-test dependencies; each test overrides only what matters
- * to it. A new `createApp` dependency changes only this helper. `client` sends the requests
+ * to it. A new `createUseCases` or `createApp` dependency changes only this helper. `client` sends the requests
  * (`client.get`, `client.post`); `app` is for tests that register a test route. `lines` holds the test
  * logger output (empty if the test passes its own `logger`).
  */
@@ -62,6 +67,7 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
   };
   const database: AppDeps['database'] = { ...databaseWithoutData, ...overrides?.database };
   const merged = { ...defaults, ...overrides, database };
-  const app = createApp(merged);
+  const useCases = createUseCases({ ...merged, db: database.db });
+  const app = createApp({ logger: merged.logger, database, useCases });
   return { app, client: createTestClient(app), lines, deps: merged as unknown as TestAppDeps<TOverrides> };
 }

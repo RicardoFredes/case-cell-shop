@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
+import { createUseCases } from './composition/use-cases.js';
 import { loadConfig } from './config.js';
 import { CACHE_STRATEGIES, type Cache, createRedisCache, MemoryCache } from './infra/cache/index.js';
 import { createDatabase, type Database, migrateDatabase } from './infra/database/client.js';
@@ -53,9 +54,9 @@ logger.info({ event: 'cache.selected', driver: config.REDIS_URL ? 'redis' : 'mem
 // TODO: swap for the real ERP client once it exists; use cases depend only on the ErpService contract.
 const erp = new FakeErpService();
 
-const app = createApp({
+const useCases = createUseCases({
   logger,
-  database,
+  db: database.db,
   erp,
   erpCatalogTimeoutMs: config.ERP_CATALOG_TIMEOUT_MS,
   erpPricingTimeoutMs: config.ERP_PRICING_TIMEOUT_MS,
@@ -63,6 +64,8 @@ const app = createApp({
   // The catalog carries prices, which change often: short strategy.
   catalogCacheStrategy: CACHE_STRATEGIES.short,
 });
+
+const app = createApp({ logger, database, useCases });
 
 const server = serve({ fetch: app.fetch, port: config.PORT }, (info) => {
   logger.info({ event: 'server.started', port: info.port }, 'servidor ouvindo');
