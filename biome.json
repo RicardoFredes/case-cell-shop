@@ -1,7 +1,99 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "files": { "includes": ["src/**", "test/**", "scripts/**", "*.ts", "*.json"] },
-  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 110 },
-  "javascript": { "formatter": { "quoteStyle": "single" } },
-  "linter": { "rules": { "preset": "recommended" } }
+  "files": {
+    "includes": ["src/**", "test/**", "scripts/**", "*.ts", "*.json"]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 110
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single"
+    }
+  },
+  "linter": {
+    "rules": {
+      "preset": "recommended"
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["src/modules/*/use-cases/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["hono", "hono/*", "@hono/*"],
+                    "message": "Fronteira (prompts/01-setup.md): Hono só entra na camada http/ e no composition root."
+                  },
+                  {
+                    "group": [
+                      "drizzle-orm",
+                      "drizzle-orm/*",
+                      "pg",
+                      "@electric-sql/pglite",
+                      "@electric-sql/pglite/*"
+                    ],
+                    "message": "Fronteira (prompts/01-setup.md): Drizzle e drivers só entram em repositories/, database/ e infra/database."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/modules/*/repositories/**", "src/modules/*/database/**", "src/infra/database/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["hono", "hono/*", "@hono/*"],
+                    "message": "Fronteira (prompts/01-setup.md): Hono só entra na camada http/ e no composition root."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/modules/*/http/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "drizzle-orm",
+                      "drizzle-orm/*",
+                      "pg",
+                      "@electric-sql/pglite",
+                      "@electric-sql/pglite/*"
+                    ],
+                    "message": "Fronteira (prompts/01-setup.md): Drizzle e drivers só entram em repositories/, database/ e infra/database."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
