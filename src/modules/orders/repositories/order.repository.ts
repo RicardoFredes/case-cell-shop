@@ -4,7 +4,9 @@ import { productStock } from '../../inventory/index.js';
 import { orderItems, orders } from '../database/orders.schema.js';
 import { IdempotencyKeyReusedError, type OrderItemRef, OutOfStockError } from '../errors.js';
 
-export type OrderStatus = 'PENDING';
+import type { OrderStatus } from '../order-status.js';
+
+export type { OrderStatus };
 export type Currency = 'BRL';
 
 export type NewOrderItem = { productId: string; quantity: number; unitPriceCents: number };
@@ -34,6 +36,8 @@ export type StoredOrder = PlacedOrder & { requestHash: string };
 export type PlaceOrderResult = { order: PlacedOrder; replayed: boolean };
 
 export interface OrderRepository {
+  findById(orderId: string): Promise<PlacedOrder | null>;
+
   findByIdempotencyKey(idempotencyKey: string): Promise<StoredOrder | null>;
 
   /**
@@ -51,6 +55,21 @@ export interface OrderRepository {
  */
 export class DrizzleOrderRepository implements OrderRepository {
   constructor(private readonly db: AppDatabase) {}
+
+  async findById(orderId: string): Promise<PlacedOrder | null> {
+    const [row] = await this.db
+      .select({
+        orderId: orders.id,
+        status: orders.status,
+        totalCents: orders.totalCents,
+        currency: orders.currency,
+        createdAt: orders.createdAt,
+      })
+      .from(orders)
+      .where(eq(orders.id, orderId));
+    if (!row) return null;
+    return { ...row, createdAt: row.createdAt.toISOString() };
+  }
 
   async findByIdempotencyKey(idempotencyKey: string): Promise<StoredOrder | null> {
     const [row] = await this.db

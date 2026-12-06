@@ -17,6 +17,14 @@ export function paginatedResponse<T extends z.ZodType>(itemSchema: T, descriptio
   };
 }
 
+/** `200` with a single resource in the standard envelope (`data` + `meta`). */
+export function okResponse<T extends z.ZodObject>(dataSchema: T, description: string) {
+  return {
+    description,
+    content: { 'application/json': { schema: createSingleResponseSchema(dataSchema) } },
+  };
+}
+
 /** `202` for async processing (`data` + `meta`), with `Location` pointing to where to follow it. */
 export function acceptedResponse<T extends z.ZodObject>(dataSchema: T, description: string) {
   return {

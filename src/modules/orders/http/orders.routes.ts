@@ -2,14 +2,22 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import { HttpResponse } from '../../../shared/http/helpers/response.helper.js';
 import { validationHook } from '../../../shared/http/validation-hook.js';
 import { IdempotencyKeyInvalidError, IdempotencyKeyMissingError } from '../errors.js';
+import { isFinalStatus } from '../order-status.js';
+import type { GetOrderStatusUseCase } from '../use-cases/get-order-status.use-case.js';
 import type { PlaceOrderUseCase } from '../use-cases/place-order.use-case.js';
-import { checkoutRoute } from './orders.openapi.js';
+import { checkoutRoute, orderStatusRoute } from './orders.openapi.js';
 
-export type OrderRoutesDeps = { placeOrder: Pick<PlaceOrderUseCase, 'execute'> };
+export type OrderRoutesDeps = {
+  placeOrder: Pick<PlaceOrderUseCase, 'execute'>;
+  getOrderStatus: Pick<GetOrderStatusUseCase, 'execute'>;
+};
 
 const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 
-export function registerOrderRoutes(app: OpenAPIHono, { placeOrder }: OrderRoutesDeps): void {
+/** Suggested polling interval while the order is still being processed (async request-reply). */
+const STATUS_POLL_INTERVAL_SECONDS = 2;
+
+export function registerOrderRoutes(app: OpenAPIHono, { placeOrder, getOrderStatus }: OrderRoutesDeps): void {
   app.openapi(
     checkoutRoute,
     async (c) => {
@@ -30,4 +38,12 @@ export function registerOrderRoutes(app: OpenAPIHono, { placeOrder }: OrderRoute
       validationHook(result);
     },
   );
+
+  app.openapi(orderStatusRoute, async (c) => {
+    const { orderId } = c.req.valid('param');
+    const { status, totalCents, currency, createdAt } = await getOrderStatus.execute({ orderId });
+    c.header('Cache-Control', 'no-store');
+    if (!isFinalStatus(status)) c.header('Retry-After', String(STATUS_POLL_INTERVAL_SECONDS));
+    return HttpResponse.ok(c, { orderId, status, totalCents, currency, createdAt });
+  });
 }

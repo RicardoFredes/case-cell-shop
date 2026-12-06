@@ -5,7 +5,12 @@ import type { AppDatabase } from './infra/database/client.js';
 import type { ErpService } from './infra/erp/index.js';
 import type { Logger } from './infra/telemetry/logger.js';
 import { DrizzleStockRepository } from './modules/inventory/index.js';
-import { DrizzleOrderRepository, PlaceOrderUseCase, registerOrderRoutes } from './modules/orders/index.js';
+import {
+  DrizzleOrderRepository,
+  GetOrderStatusUseCase,
+  PlaceOrderUseCase,
+  registerOrderRoutes,
+} from './modules/orders/index.js';
 import { ListProductsUseCase, registerProductRoutes } from './modules/products/index.js';
 import { type HealthDeps, registerHealthRoutes } from './shared/http/health.routes.js';
 import { globalErrorHandler, notFoundHandler } from './shared/http/middlewares/error-handler.js';
@@ -66,13 +71,14 @@ export function createApp({
   registerProductRoutes(app, { listProducts });
 
   // Checkout: price confirmed in the ERP; stock reservation and order in a single orders-module transaction.
+  const orders = new DrizzleOrderRepository(database.db);
   const placeOrder = new PlaceOrderUseCase({
     erp,
-    orders: new DrizzleOrderRepository(database.db),
+    orders,
     logger,
     erpTimeoutMs: erpPricingTimeoutMs,
   });
-  registerOrderRoutes(app, { placeOrder });
+  registerOrderRoutes(app, { placeOrder, getOrderStatus: new GetOrderStatusUseCase({ orders }) });
 
   app.doc31('/openapi.json', {
     openapi: '3.1.0',

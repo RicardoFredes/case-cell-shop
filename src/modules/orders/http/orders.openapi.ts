@@ -1,6 +1,12 @@
 import { createRoute } from '@hono/zod-openapi';
-import { acceptedResponse, problemResponse } from '../../../shared/http/openapi/responses.js';
-import { CheckoutRequestSchema, IdempotencyHeadersSchema, OrderAcceptedSchema } from './order.schema.js';
+import { acceptedResponse, okResponse, problemResponse } from '../../../shared/http/openapi/responses.js';
+import {
+  CheckoutRequestSchema,
+  IdempotencyHeadersSchema,
+  OrderAcceptedSchema,
+  OrderIdParamsSchema,
+  OrderStatusSchema,
+} from './order.schema.js';
 
 export const checkoutRoute = createRoute({
   method: 'post',
@@ -29,5 +35,31 @@ export const checkoutRoute = createRoute({
     503: problemResponse('ERP indisponível para confirmar preços (`PRICING_UNAVAILABLE`)', {
       retryAfter: true,
     }),
+  },
+});
+
+export const orderStatusRoute = createRoute({
+  method: 'get',
+  path: '/orders/{orderId}/status',
+  tags: ['orders'],
+  summary: 'Acompanha o pedido criado pelo checkout (destino do `Location` do 202)',
+  request: { params: OrderIdParamsSchema },
+  responses: {
+    200: {
+      ...okResponse(OrderStatusSchema, 'Status atual do pedido'),
+      headers: {
+        'Cache-Control': {
+          description: 'Sempre `no-store`: o status muda com o tempo',
+          schema: { type: 'string' as const },
+        },
+        'Retry-After': {
+          description:
+            'Só enquanto o status não é final (`PENDING`, `RECONCILING`): segundos até consultar de novo',
+          schema: { type: 'integer' as const },
+        },
+      },
+    },
+    404: problemResponse('Pedido inexistente (`ORDER_NOT_FOUND`)'),
+    422: problemResponse('`orderId` fora do formato UUID (`VALIDATION_ERROR`)'),
   },
 });

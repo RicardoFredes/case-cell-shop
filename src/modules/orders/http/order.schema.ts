@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ORDER_STATUSES } from '../order-status.js';
 
 // The 100-item cap is technical: it guards against abusive payloads and long transactions.
 
@@ -36,7 +37,11 @@ export const CheckoutRequestSchema = z
 export const OrderAcceptedSchema = z
   .object({
     orderId: z.uuid().meta({ example: '0f8fad5b-d9cb-469f-a165-70867728950e' }),
-    status: z.literal('PENDING'),
+    status: z.enum(ORDER_STATUSES).meta({
+      description:
+        '`PENDING` no pedido novo. Na repetição com a mesma `Idempotency-Key`, o status atual do pedido',
+      example: 'PENDING',
+    }),
     totalCents: z
       .number()
       .int()
@@ -57,3 +62,23 @@ export const IdempotencyHeadersSchema = z.object({
       example: '5b2f6c1e-8d7a-4c3b-9e0f-1a2b3c4d5e6f',
     }),
 });
+
+export const OrderIdParamsSchema = z.object({
+  orderId: z.uuid().meta({ example: '0f8fad5b-d9cb-469f-a165-70867728950e' }),
+});
+
+export const OrderStatusSchema = z
+  .object({
+    orderId: z.uuid().meta({ example: '0f8fad5b-d9cb-469f-a165-70867728950e' }),
+    status: z.enum(ORDER_STATUSES).meta({
+      description:
+        '`PENDING`: estoque reservado, aguardando faturamento no ERP. `INVOICED`: faturado (final). ' +
+        '`RECONCILING`: o ERP não respondeu no prazo e o resultado está sendo confirmado. ' +
+        '`FAILED`: o ERP recusou o faturamento e o estoque foi liberado (final).',
+      example: 'PENDING',
+    }),
+    totalCents: z.number().int().meta({ example: 11980 }),
+    currency: z.literal('BRL'),
+    createdAt: z.iso.datetime().meta({ example: '2026-12-06T12:00:00.000Z' }),
+  })
+  .meta({ id: 'OrderStatus' });

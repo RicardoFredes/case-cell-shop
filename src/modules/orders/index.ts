@@ -4,6 +4,7 @@ export {
   IdempotencyKeyMissingError,
   IdempotencyKeyReusedError,
   type OrderItemRef,
+  OrderNotFoundError,
   OutOfStockError,
   type PriceChange,
   PriceChangedError,
@@ -11,6 +12,7 @@ export {
   ProductNotFoundError,
 } from './errors.js';
 export { type OrderRoutesDeps, registerOrderRoutes } from './http/orders.routes.js';
+export { isFinalStatus, ORDER_STATUSES } from './order-status.js';
 export {
   type Currency,
   DrizzleOrderRepository,
@@ -22,6 +24,10 @@ export {
   type PlaceOrderResult,
   type StoredOrder,
 } from './repositories/order.repository.js';
+export {
+  type GetOrderStatusInput,
+  GetOrderStatusUseCase,
+} from './use-cases/get-order-status.use-case.js';
 export {
   type PlaceOrderInput,
   type PlaceOrderItemInput,

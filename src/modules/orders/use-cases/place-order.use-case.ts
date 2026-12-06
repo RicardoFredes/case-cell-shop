@@ -28,7 +28,7 @@ export type PlaceOrderInput = {
 
 type PlaceOrderDeps = {
   erp: Pick<ErpService, 'getProductsByIds'>;
-  orders: OrderRepository;
+  orders: Pick<OrderRepository, 'findByIdempotencyKey' | 'placeOrder'>;
   logger: Logger;
   erpTimeoutMs: number;
   /** Defaults to `randomUUID`. The id exists before the transaction, which idempotency relies on. */
@@ -42,7 +42,7 @@ type PlaceOrderDeps = {
  */
 export class PlaceOrderUseCase {
   private readonly erp: PlaceOrderDeps['erp'];
-  private readonly orders: OrderRepository;
+  private readonly orders: PlaceOrderDeps['orders'];
   private readonly logger: Logger;
   private readonly erpTimeoutMs: number;
   private readonly newId: () => string;

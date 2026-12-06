@@ -1,4 +1,4 @@
-import { AppError } from '../../shared/errors/index.js';
+import { AppError, NotFoundError } from '../../shared/errors/index.js';
 
 /** Seconds suggested to the client before retrying (`Retry-After` header). */
 const PRICING_RETRY_AFTER_SECONDS = 5;
@@ -115,5 +115,11 @@ export class IdempotencyKeyInvalidError extends AppError {
       status: 400,
       title: 'Idempotency Key Invalid',
     });
+  }
+}
+
+export class OrderNotFoundError extends NotFoundError {
+  constructor() {
+    super('Pedido não encontrado.', { code: 'ORDER_NOT_FOUND', title: 'Order Not Found' });
   }
 }

@@ -153,6 +153,31 @@ describe('DrizzleOrderRepository', () => {
     });
   });
 
+  describe('reading', () => {
+    it('returns null for an unknown order id', async () => {
+      // Arrange
+      const { sut } = makeSut();
+
+      // Act
+      const found = await sut.findById(OTHER_ORDER_ID);
+
+      // Assert
+      expect(found).toBeNull();
+    });
+
+    it('finds a placed order by its id', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      const { order } = await sut.placeOrder(makeNewOrder());
+
+      // Act
+      const found = await sut.findById(ORDER_ID);
+
+      // Assert
+      expect(found).toEqual(order);
+    });
+  });
+
   describe('edge cases', () => {
     it('reserves the exact remaining stock down to zero', async () => {
       // Arrange
