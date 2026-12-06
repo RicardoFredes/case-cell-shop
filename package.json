@@ -5,7 +5,7 @@
   "description": "CaseCellShop: vitrine com cache, checkout assíncrono e status de pedido (desafio técnico backend sênior)",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
@@ -30,5 +30,6 @@
     "@scalar/hono-api-reference": "^0.12.30",
     "hono": "^4.13.23",
     "zod": "^4.6.7"
-  }
+  },
+  "packageManager": "pnpm@11.18.0"
 }
