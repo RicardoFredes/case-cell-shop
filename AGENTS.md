@@ -59,8 +59,12 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
 - Para criar ou alterar endpoint, serviço, worker ou infraestrutura, siga a skill
   `.claude/skills/backend-feature/SKILL.md` (o checklist vale para qualquer agente).
 - Não invente requisito: na dúvida, pergunte. Simplificações de desafio vão documentadas no README.
-- Toda mudança começa por um prompt em `PROMPTS.md` (arquivo único, só com os prompts mais importantes),
-  revisado pelo autor antes de ser aplicado. Execute só o escopo do prompt.
+- **Prompt primeiro:** todo passo começa por um rascunho de prompt em `.temp/NN-assunto.md` (fora do git).
+  Depois de aprovado pelo autor, o texto vai para `PROMPTS.md` (arquivo único, só com os prompts mais
+  importantes). Execute só o escopo do prompt.
+- **Testes antes da implementação:** escreva os testes do passo **comentados** e peça revisão. Depois,
+  implemente em fatias: a cada fatia, descomente os testes que ela cobre e faça um commit com tudo
+  passando. Nenhum commit deixa teste falhando.
 - Código, identificadores e nomes de arquivo em inglês; comentários, docs, logs e mensagens de erro em português.
 
 ## Commits
