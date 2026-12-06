@@ -43,6 +43,13 @@
       "when": 1796595421032,
       "tag": "0005_orders_invoicing",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796598109260,
+      "tag": "0006_dead_letter_messages",
+      "breakpoints": true
     }
   ]
 }
