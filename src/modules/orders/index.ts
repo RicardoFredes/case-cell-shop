@@ -8,6 +8,7 @@ export {
   PricingUnavailableError,
   ProductNotFoundError,
 } from './errors.js';
+export { type CheckoutRoutesDeps, registerCheckoutRoutes } from './http/checkout.routes.js';
 export {
   type Currency,
   DrizzleOrderRepository,

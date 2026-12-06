@@ -18,6 +18,8 @@ const envSchema = z.object({
   DB_PING_TIMEOUT_MS: z.coerce.number().int().positive().default(1_000),
   // Prazo da vitrine para ler o catálogo no ERP; estourou, a resposta é 503 (nunca requisição pendurada).
   ERP_CATALOG_TIMEOUT_MS: z.coerce.number().int().positive().default(1_500),
+  // Prazo do checkout para confirmar preços no ERP; estourou, a resposta é 503 e nada é reservado.
+  ERP_PRICING_TIMEOUT_MS: z.coerce.number().int().positive().default(1_500),
 });
 
 export type Config = z.infer<typeof envSchema>;

@@ -96,4 +96,15 @@ describe('database config', () => {
       DB_PING_TIMEOUT_MS: 1_000,
     });
   });
+
+  it('applies ERP timeout defaults for the catalog and the checkout pricing', () => {
+    // Arrange
+    const env = {};
+
+    // Act
+    const config = loadConfig(env);
+
+    // Assert
+    expect(config).toMatchObject({ ERP_CATALOG_TIMEOUT_MS: 1_500, ERP_PRICING_TIMEOUT_MS: 1_500 });
+  });
 });

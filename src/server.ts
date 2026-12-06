@@ -35,7 +35,13 @@ try {
 // TODO: trocar pelo cliente do ERP real quando houver; casos de uso dependem só do contrato ErpService.
 const erp = new FakeErpService();
 
-const app = createApp({ logger, database, erp, erpCatalogTimeoutMs: config.ERP_CATALOG_TIMEOUT_MS });
+const app = createApp({
+  logger,
+  database,
+  erp,
+  erpCatalogTimeoutMs: config.ERP_CATALOG_TIMEOUT_MS,
+  erpPricingTimeoutMs: config.ERP_PRICING_TIMEOUT_MS,
+});
 
 const server = serve({ fetch: app.fetch, port: config.PORT }, (info) => {
   logger.info({ event: 'server.started', port: info.port }, 'servidor ouvindo');

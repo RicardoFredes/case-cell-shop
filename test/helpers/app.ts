@@ -46,6 +46,7 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     database: databaseWithoutData,
     erp: new FakeErpService(),
     erpCatalogTimeoutMs: TEST_ERP_TIMEOUT_MS,
+    erpPricingTimeoutMs: TEST_ERP_TIMEOUT_MS,
   };
   const database: AppDeps['database'] = { ...databaseWithoutData, ...overrides?.database };
   const merged = { ...defaults, ...overrides, database };

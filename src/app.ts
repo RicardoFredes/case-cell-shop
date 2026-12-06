@@ -4,6 +4,7 @@ import type { AppDatabase } from './infra/database/client.js';
 import type { ErpService } from './infra/erp/index.js';
 import type { Logger } from './infra/telemetry/logger.js';
 import { DrizzleStockRepository } from './modules/inventory/index.js';
+import { DrizzleOrderRepository, PlaceOrderUseCase, registerCheckoutRoutes } from './modules/orders/index.js';
 import { ListProductsUseCase, registerProductRoutes } from './modules/products/index.js';
 import { ValidationError } from './shared/errors/index.js';
 import { type HealthDeps, registerHealthRoutes } from './shared/http/health.routes.js';
@@ -20,9 +21,11 @@ export type AppDeps = {
   erp: ErpService;
   /** Prazo da leitura do catálogo no ERP pela vitrine. O padrão vive só no `config.ts`. */
   erpCatalogTimeoutMs: number;
+  /** Prazo da confirmação de preços no ERP pelo checkout. O padrão vive só no `config.ts`. */
+  erpPricingTimeoutMs: number;
 };
 
-export function createApp({ logger, database, erp, erpCatalogTimeoutMs }: AppDeps) {
+export function createApp({ logger, database, erp, erpCatalogTimeoutMs, erpPricingTimeoutMs }: AppDeps) {
   const app = new OpenAPIHono({
     // Falha de validação do zod (body, query, params) vira 422 com erros por campo, via onError.
     defaultHook: (result) => {
@@ -53,6 +56,15 @@ export function createApp({ logger, database, erp, erpCatalogTimeoutMs }: AppDep
     erpTimeoutMs: erpCatalogTimeoutMs,
   });
   registerProductRoutes(app, { listProducts });
+
+  // Checkout: preço confirmado no ERP; reserva de estoque e pedido numa transação do módulo orders.
+  const placeOrder = new PlaceOrderUseCase({
+    erp,
+    orders: new DrizzleOrderRepository(database.db),
+    logger,
+    erpTimeoutMs: erpPricingTimeoutMs,
+  });
+  registerCheckoutRoutes(app, { placeOrder });
 
   app.doc31('/openapi.json', {
     openapi: '3.1.0',
