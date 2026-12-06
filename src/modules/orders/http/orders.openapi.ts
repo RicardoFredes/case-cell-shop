@@ -8,6 +8,7 @@ import {
   OrderAcceptedSchema,
   OrderIdParamsSchema,
   OrderStatusSchema,
+  ReconciliationSummarySchema,
 } from './order.schema.js';
 
 export const checkoutRoute = createRoute({
@@ -85,5 +86,19 @@ export const forceOrderStatusRoute = createRoute({
     404: problemResponse('Pedido inexistente (`ORDER_NOT_FOUND`)'),
     409: problemResponse('Pedido fora de `PENDING` (`ORDER_NOT_PENDING`)'),
     422: problemResponse('`orderId` ou `status` inválido (`VALIDATION_ERROR`)'),
+  },
+});
+
+export const runReconciliationRoute = createRoute({
+  method: 'post',
+  path: '/devtools/reconciliation/run',
+  tags: ['devtools'],
+  summary: 'Roda um ciclo de reconciliação na hora (só fora de produção)',
+  description:
+    'Pega todos os pedidos incertos (`RECONCILING`, ou `PENDING` com faturamento iniciado), ignorando a janela ' +
+    'de acomodação e o backoff, e decide cada um consultando a nota no ERP. Também pega um pedido cuja ' +
+    'chamada ao ERP ainda está em andamento: use depois do timeout do faturamento.',
+  responses: {
+    200: okResponse(ReconciliationSummarySchema, 'Resumo do ciclo'),
   },
 });

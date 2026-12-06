@@ -70,6 +70,9 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     erpCatalogTimeoutMs: TEST_ERP_TIMEOUT_MS,
     erpPricingTimeoutMs: TEST_ERP_TIMEOUT_MS,
     erpInvoiceTimeoutMs: TEST_ERP_TIMEOUT_MS,
+    erpLookupTimeoutMs: TEST_ERP_TIMEOUT_MS,
+    // No settle window: tests run cycles by hand, right after the ERP call they set up.
+    reconciliation: { batchSize: 20, settleMs: 0, maxAttempts: 5, retry: { baseMs: 1_000, maxMs: 10_000 } },
     // A fresh cache per app: no test sees entries cached by another.
     catalogCache: new MemoryCache({ maxEntries: 1_000 }),
     catalogCacheStrategy: TEST_CATALOG_CACHE_STRATEGY,

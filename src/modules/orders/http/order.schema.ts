@@ -102,3 +102,17 @@ export const ForcedOrderStatusSchema = z
     status: z.enum(FORCED_STATUSES).meta({ example: 'FAILED' }),
   })
   .meta({ id: 'ForcedOrderStatus' });
+
+const count = (description: string) => z.number().int().min(0).meta({ description, example: 0 });
+
+export const ReconciliationSummarySchema = z
+  .object({
+    invoiced: count('O ERP já tinha a nota: pedido `INVOICED` sem faturar de novo'),
+    reinvoiced: count('O ERP não tinha a nota e faturou agora'),
+    failed: count(
+      '`FAILED` com o estoque devolvido: ERP rejeitou ou confirmou que não há nota na última tentativa',
+    ),
+    retried: count('Sem desfecho (timeout ou erro do ERP): volta num ciclo seguinte'),
+    exhausted: count('Tentativas esgotadas sem confirmação do ERP: fica para operação'),
+  })
+  .meta({ id: 'ReconciliationSummary' });

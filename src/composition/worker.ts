@@ -3,15 +3,25 @@ import type { UseCases } from '@/composition/use-cases.js';
 import type { Config } from '@/config.js';
 import { OutboxRelay } from '@/infra/database/outbox-relay.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
+import { PeriodicTask } from '@/shared/async/periodic-task.js';
 
 type WorkerDeps = {
   infra: Pick<Infra, 'database' | 'queue'>;
-  useCases: Pick<UseCases, 'handleOrderPlaced'>;
-  config: Pick<Config, 'OUTBOX_POLL_INTERVAL_MS' | 'OUTBOX_BATCH_SIZE' | 'OUTBOX_PUBLISH_TIMEOUT_MS'>;
+  useCases: Pick<UseCases, 'handleOrderPlaced' | 'reconcileOrders'>;
+  config: Pick<
+    Config,
+    | 'OUTBOX_POLL_INTERVAL_MS'
+    | 'OUTBOX_BATCH_SIZE'
+    | 'OUTBOX_PUBLISH_TIMEOUT_MS'
+    | 'RECONCILIATION_INTERVAL_MS'
+  >;
   logger: Logger;
 };
 
-/** Asynchronous side of the service: the relay moves outbox events to the queue and the consumer handles them. */
+/**
+ * Asynchronous side of the service: the relay moves outbox events to the queue, the consumer handles them,
+ * and the reconciliation settles orders whose invoice outcome is unknown.
+ */
 export function startWorker({ infra, useCases, config, logger }: WorkerDeps): { stop(): Promise<void> } {
   infra.queue.consume((message) => useCases.handleOrderPlaced.execute(message));
 
@@ -24,7 +34,22 @@ export function startWorker({ infra, useCases, config, logger }: WorkerDeps): { 
     publishTimeoutMs: config.OUTBOX_PUBLISH_TIMEOUT_MS,
   });
   relay.start();
-  logger.info({ event: 'worker.started' }, 'worker iniciado: relay do outbox e consumidor da fila');
 
-  return { stop: () => relay.stop() };
+  const reconciliation = new PeriodicTask({
+    name: 'reconciliation',
+    intervalMs: config.RECONCILIATION_INTERVAL_MS,
+    run: () => useCases.reconcileOrders.runOnce(),
+    logger,
+  });
+  reconciliation.start();
+  logger.info(
+    { event: 'worker.started' },
+    'worker iniciado: relay do outbox, consumidor da fila e reconciliação',
+  );
+
+  return {
+    stop: async () => {
+      await Promise.all([relay.stop(), reconciliation.stop()]);
+    },
+  };
 }

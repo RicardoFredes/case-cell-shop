@@ -32,6 +32,8 @@ const envSchema = z.object({
   ERP_PRICING_TIMEOUT_MS: z.coerce.number().int().positive().default(1_500),
   // Worker deadline for the ERP to issue the invoice; when exceeded the order goes to RECONCILING, never FAILED.
   ERP_INVOICE_TIMEOUT_MS: z.coerce.number().int().positive().default(3_000),
+  // Reconciliation deadline for the ERP to say whether an order has an invoice; past it nothing is decided.
+  ERP_LOOKUP_TIMEOUT_MS: z.coerce.number().int().positive().default(1_500),
   // With REDIS_URL the catalog cache is Redis (shared between instances); without it, in memory.
   REDIS_URL: z
     .string()
@@ -51,6 +53,15 @@ const envSchema = z.object({
   QUEUE_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
   QUEUE_RETRY_BASE_MS: z.coerce.number().int().positive().default(1_000),
   QUEUE_RETRY_MAX_MS: z.coerce.number().int().positive().default(30_000),
+  // Reconciliation of orders with an unknown invoice outcome. The settle window is the minimum age of the
+  // last ERP call before the order is checked: the ERP may finish a call after our timeout, and checking
+  // too soon would invoice twice. It is also the lease of a cycle, so it must exceed ERP_INVOICE_TIMEOUT_MS.
+  RECONCILIATION_INTERVAL_MS: z.coerce.number().int().positive().default(10_000),
+  RECONCILIATION_BATCH_SIZE: z.coerce.number().int().positive().default(20),
+  RECONCILIATION_SETTLE_MS: z.coerce.number().int().positive().default(30_000),
+  RECONCILIATION_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
+  RECONCILIATION_RETRY_BASE_MS: z.coerce.number().int().positive().default(30_000),
+  RECONCILIATION_RETRY_MAX_MS: z.coerce.number().int().positive().default(600_000),
 });
 
 export type Config = z.infer<typeof envSchema>;

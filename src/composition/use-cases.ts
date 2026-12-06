@@ -11,11 +11,23 @@ import {
   GetOrderStatusUseCase,
   HandleOrderPlacedUseCase,
   PlaceOrderUseCase,
+  ReconcileOrdersUseCase,
 } from '@/modules/orders/index.js';
 import { ListProductsUseCase } from '@/modules/products/index.js';
 
 type UseCasesSources = {
-  config: Pick<Config, 'ERP_CATALOG_TIMEOUT_MS' | 'ERP_PRICING_TIMEOUT_MS' | 'ERP_INVOICE_TIMEOUT_MS'>;
+  config: Pick<
+    Config,
+    | 'ERP_CATALOG_TIMEOUT_MS'
+    | 'ERP_PRICING_TIMEOUT_MS'
+    | 'ERP_INVOICE_TIMEOUT_MS'
+    | 'ERP_LOOKUP_TIMEOUT_MS'
+    | 'RECONCILIATION_BATCH_SIZE'
+    | 'RECONCILIATION_SETTLE_MS'
+    | 'RECONCILIATION_MAX_ATTEMPTS'
+    | 'RECONCILIATION_RETRY_BASE_MS'
+    | 'RECONCILIATION_RETRY_MAX_MS'
+  >;
   infra: Pick<Infra, 'database' | 'erp' | 'catalogCache'>;
   logger: Logger;
 };
@@ -31,6 +43,15 @@ export type UseCasesDeps = {
   erpPricingTimeoutMs: number;
   /** Worker deadline for the ERP to issue the invoice. The default lives only in `config.ts`. */
   erpInvoiceTimeoutMs: number;
+  /** Reconciliation deadline for the ERP to say whether an order has an invoice. */
+  erpLookupTimeoutMs: number;
+  reconciliation: {
+    batchSize: number;
+    /** Minimum age of the last ERP call before an uncertain order is checked; also the cycle lease. */
+    settleMs: number;
+    maxAttempts: number;
+    retry: { baseMs: number; maxMs: number };
+  };
   /** One instance per process (or a shared Redis): requests only see each other's entries through it. */
   catalogCache: Cache;
   /** Fresh, stale-while-revalidate and stale-if-error times for the ERP catalog. */
@@ -46,6 +67,13 @@ export function useCasesDepsFrom({ config, infra, logger }: UseCasesSources): Us
     erpCatalogTimeoutMs: config.ERP_CATALOG_TIMEOUT_MS,
     erpPricingTimeoutMs: config.ERP_PRICING_TIMEOUT_MS,
     erpInvoiceTimeoutMs: config.ERP_INVOICE_TIMEOUT_MS,
+    erpLookupTimeoutMs: config.ERP_LOOKUP_TIMEOUT_MS,
+    reconciliation: {
+      batchSize: config.RECONCILIATION_BATCH_SIZE,
+      settleMs: config.RECONCILIATION_SETTLE_MS,
+      maxAttempts: config.RECONCILIATION_MAX_ATTEMPTS,
+      retry: { baseMs: config.RECONCILIATION_RETRY_BASE_MS, maxMs: config.RECONCILIATION_RETRY_MAX_MS },
+    },
     catalogCache: infra.catalogCache,
     // The catalog carries prices, which change often: short strategy.
     catalogCacheStrategy: CACHE_STRATEGIES.short,
@@ -81,10 +109,20 @@ export function createUseCases(deps: UseCasesDeps) {
     logger,
   });
 
+  // Worker: settles orders whose invoice outcome is unknown, asking the ERP before invoicing again.
+  const reconcileOrders = new ReconcileOrdersUseCase({
+    orders,
+    erp,
+    logger,
+    lookupTimeoutMs: deps.erpLookupTimeoutMs,
+    invoiceTimeoutMs: deps.erpInvoiceTimeoutMs,
+    ...deps.reconciliation,
+  });
+
   // Devtools: forces a worker outcome; the app exposes it only outside production.
   const forceOrderStatus = new ForceOrderStatusUseCase({ orders });
 
-  return { listProducts, placeOrder, getOrderStatus, handleOrderPlaced, forceOrderStatus };
+  return { listProducts, placeOrder, getOrderStatus, handleOrderPlaced, reconcileOrders, forceOrderStatus };
 }
 
 export type UseCases = ReturnType<typeof createUseCases>;

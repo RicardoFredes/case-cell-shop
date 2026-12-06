@@ -59,7 +59,10 @@ export function createApp({
 
   // The only place that decides whether development tools exist: every `/devtools` route goes here.
   if (devtools) {
-    registerOrderDevtoolsRoutes(app, { forceOrderStatus: useCases.forceOrderStatus });
+    registerOrderDevtoolsRoutes(app, {
+      forceOrderStatus: useCases.forceOrderStatus,
+      reconcileOrders: useCases.reconcileOrders,
+    });
     if (erpFaults) registerErpDevtoolsRoutes(app, { faults: erpFaults });
   }
 
