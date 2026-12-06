@@ -43,6 +43,8 @@ Estruturar a base de uma aplicação backend em Node.js com TypeScript utilizand
 
 ## Estrutura de Pastas a Criar
 ```text
+├── db/
+│   └── migrations/                      # SQL gerado pelo drizzle-kit (artefato, não código)
 ├── Dockerfile
 ├── Makefile
 ├── docker-compose.yml
@@ -54,8 +56,7 @@ Estruturar a base de uma aplicação backend em Node.js com TypeScript utilizand
     ├── infra/
     │   ├── database/
     │   │   ├── client.ts                # Conexão Pool (pg) + Drizzle (PGlite em teste ou sem DATABASE_URL)
-    │   │   ├── schema.ts                # Reexporta schemas dos módulos para o drizzle-kit
-    │   │   └── migrations/              # Pasta para migrations geradas
+    │   │   └── schema.ts                # Reexporta schemas dos módulos para o drizzle-kit
     │   └── telemetry/
     │       └── logger.ts                # Logger Pino com mixin de requestId e correlationId
     │

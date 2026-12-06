@@ -11,7 +11,8 @@ import { withTimeout } from '../../shared/async/with-timeout.js';
 import type { Logger } from '../telemetry/logger.js';
 import * as schema from './schema.js';
 
-const MIGRATIONS_FOLDER = fileURLToPath(new URL('./migrations', import.meta.url));
+// <root>/db/migrations, three levels up from both src/infra/database/ (tsx) and dist/infra/database/ (build).
+const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../../db/migrations', import.meta.url));
 
 // Result shape common to both drivers: only `rows`. Avoids depending on fields only one of them has
 // (`rowCount` in pg, `affectedRows` in PGlite).

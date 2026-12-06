@@ -40,7 +40,9 @@ com commit atômico.
 - [ ] O contrato fica no módulo dono da implementação; outro módulo importa só o tipo pelo `index.ts`.
 - [ ] Operação atômica inteira dentro de um método do repositório; não exponha `tx` ao caso de uso.
 - [ ] Tabela nova: schema em `<módulo>/database/`, reexportado em `src/infra/database/schema.ts`, e
-      migration gerada com `pnpm db:generate`.
+      migration gerada com `pnpm db:generate`. Artefatos de banco que não são código (SQL gerado,
+      `meta/` do Drizzle) ficam em `db/` na raiz (`db/migrations/`), fora do `src/`; o
+      `drizzle.config.ts` fica na raiz por convenção. Seed em TypeScript é código e fica em `src/`.
 - [ ] Todo I/O com timeout; erros classificados (transitório, timeout, permanente).
 - [ ] Interface com mais de uma implementação? Mesma suíte de teste para todas.
 
