@@ -150,6 +150,8 @@ que só termina quando o `signal` aborta), já que o `FakeErpService` não simul
 - Com dublê que não responde → `503` dentro do prazo configurado (timeout curto no teste).
 - **Sem cache:** duas requisições iguais chamam o ERP duas vezes (`vi.spyOn(erp, 'listProducts')`).
   O passo 07 inverte esta asserção.
+- **Sem cache:** preço alterado no ERP (`erp.updateProduct`) aparece já na requisição seguinte. O passo
+  07 troca para "aparece depois do TTL".
 - `/openapi.json` documenta `GET /products` com `200`, `422` e `503`.
 
 ## Restrições
