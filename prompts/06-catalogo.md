@@ -47,9 +47,10 @@ src/modules/inventory/
   - `updated_at timestamptz not null default now()`.
 - Reexportada em `src/infra/database/schema.ts`; migration gerada com `pnpm db:generate` (a `0000_init`
   fica como está).
-- **Só o dono escreve SQL na tabela:** o `DrizzleStockRepository` de `inventory` implementa
-  `findAvailability`, e o composition root o injeta no caso de uso de `products`, que declara a porta
-  `StockReader` e não importa nada de `inventory`.
+- **Só o dono escreve SQL na tabela:** `inventory` exporta a `interface StockReader`
+  (`findAvailability`) e o `DrizzleStockRepository implements StockReader`. O caso de uso de `products`
+  importa só o tipo pelo `index.ts` de `inventory` (regra de portas do `prompts/01-setup.md`), e o
+  composition root injeta o repositório.
 - **Exceção consciente (passo 09):** o `OrderRepository.placeOrder` do módulo `orders` faz o `UPDATE`
   condicional em `product_stock` dentro da transação do pedido, usando o schema público de `inventory`.
   Reserva, pedido e outbox precisam ser atômicos, e a regra "não expor `tx`" impede passar a transação
@@ -80,7 +81,7 @@ src/modules/inventory/
 ### 4. Módulo `products`
 ```text
 src/modules/products/
-├── use-cases/list-products.use-case.ts  # ListProductsUseCase + porta StockReader
+├── use-cases/list-products.use-case.ts  # ListProductsUseCase
 ├── http/products.routes.ts              # GET /products
 ├── errors.ts                            # CatalogUnavailableError
 └── index.ts                             # registerProductRoutes, ListProductsUseCase, tipos
@@ -89,8 +90,8 @@ src/modules/products/
 **Dependências do caso de uso** (só o que ele usa):
 - ERP: `Pick<ErpService, 'listProducts'>`, com `import type` de `src/infra/erp/index.js` (contrato do 04).
   Só tipo: o caso de uso nunca instancia nem importa o `FakeErpService`.
-- `StockReader = { findAvailability(productIds: string[]): Promise<Map<string, number>> }`, declarada no
-  módulo. Lista vazia devolve mapa vazio sem ir ao banco.
+- Estoque: `StockReader` (`findAvailability(productIds): Promise<Map<string, number>>`), com
+  `import type` do `index.ts` de `inventory`. Lista vazia devolve mapa vazio sem ir ao banco.
 
 **Caso de uso** `ListProductsUseCase.execute({ page, limit })`:
 1. Chama `erp.listProducts` com `withTimeout` (`ERP_CATALOG_TIMEOUT_MS`, operação `erp.listProducts`),
