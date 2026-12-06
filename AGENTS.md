@@ -59,6 +59,8 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
    métrica e span).
 7. **Mudança de comportamento vem com teste** no mesmo commit. Concorrência se testa com concorrência real.
 8. **Contrato primeiro:** toda rota é declarada com schema zod/OpenAPI, e todo erro sai como Problem Details (RFC 9457).
+   Em `http/`, o schema do recurso, o contrato (`createRoute`) e o handler ficam em arquivos separados
+   (`<recurso>.schema.ts`, `<módulo>.openapi.ts`, `<módulo>.routes.ts`); detalhes na skill `backend-feature`.
 
 ## Como trabalhar
 

@@ -48,6 +48,19 @@ com commit atômico.
 
 - [ ] Rota com `createRoute` + schemas zod declarando **todos** os responses (sucesso e erro), usando
       os envelopes e o `ProblemDetailsSchema` de `src/shared/http`.
+- [ ] Um arquivo por responsabilidade em `http/` (referência: `src/modules/products/http/`):
+
+      | Arquivo | Contém | Muda quando |
+      |---|---|---|
+      | `<recurso>.schema.ts` | schemas zod/OpenAPI do recurso (`ProductSchema`) e de entrada (body, params) | o recurso ganha ou perde campo |
+      | `<módulo>.openapi.ts` | um `createRoute` por operação (`listProductsRoute`): método, caminho, entrada e respostas | muda status, erro ou header |
+      | `<módulo>.routes.ts` | `register<Módulo>Routes(app, deps)`: só os handlers | muda o caso de uso chamado |
+
+- [ ] Respostas do `createRoute` com os helpers de `src/shared/http/openapi/responses.ts`
+      (`paginatedResponse`, `problemResponse(desc, { retryAfter })`), sem repetir `content` e
+      `ProblemDetailsSchema` à mão. Formato que se repete em dois módulos vira helper novo ali.
+- [ ] Schemas e contratos são **importados**, nunca injetados: são declarativos e sem segunda
+      implementação. Injeção (`deps`) é só para comportamento (casos de uso).
 - [ ] Rota fina: valida, chama o caso de uso, mapeia o resultado. Erro sai pelo error handler global.
 - [ ] Worker: valida a mensagem com zod, restaura `correlationId` e é idempotente.
 
