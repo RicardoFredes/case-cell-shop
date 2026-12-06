@@ -9,6 +9,14 @@ export type {
 } from './erp.service.js';
 export { ERP_FAULT_SCENARIOS, type ErpFaultScenario, isErpFaultScenario } from './erp-fault-scenarios.js';
 export {
+  ErpHeldCallInvalidOutcomeError,
+  ErpHeldCallNotFoundError,
+  ErpHeldCalls,
+  HELD_CALL_OUTCOMES,
+  type HeldCall,
+  type HeldCallOutcome,
+} from './erp-held-calls.js';
+export {
   ERP_REJECTED_REASON,
   ErpInvalidResponseError,
   ErpInvoiceRejectedError,

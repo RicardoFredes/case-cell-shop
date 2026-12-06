@@ -2,7 +2,7 @@ import { createApp } from '@/app.js';
 import { createUseCases, type UseCasesDeps } from '@/composition/use-cases.js';
 import { MemoryCache } from '@/infra/cache/index.js';
 import type { AppDatabase } from '@/infra/database/client.js';
-import { type ErpFaultSettings, FakeErpService } from '@/infra/erp/index.js';
+import { type ErpFaultSettings, type ErpHeldCalls, FakeErpService } from '@/infra/erp/index.js';
 import type { HealthDeps } from '@/shared/http/health.routes.js';
 import { createTestClient } from './client.js';
 import { healthyDatabase } from './database.js';
@@ -16,6 +16,8 @@ type AppDeps = Omit<UseCasesDeps, 'db'> & {
   devtools: boolean;
   /** Only tests of the ERP fault route pass it; the ERP must be an `UnstableErpService` sharing it. */
   erpFaults?: ErpFaultSettings;
+  /** Only tests of the held-calls route pass it; the ERP must be an `UnstableErpService` sharing it. */
+  erpHeldCalls?: ErpHeldCalls;
 };
 
 type DefaultDeps = Omit<AppDeps, 'erp'> & { erp: FakeErpService };
@@ -90,6 +92,7 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     corsOrigins: merged.corsOrigins,
     devtools: merged.devtools,
     erpFaults: merged.erpFaults,
+    erpHeldCalls: merged.erpHeldCalls,
     useCases,
   });
   return {

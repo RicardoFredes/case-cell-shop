@@ -23,6 +23,7 @@ faturar é o que torna a segunda chamada segura.
 - Consulta de nota por pedido no contrato `ErpService` e no `FakeErpService`.
 - Use case de reconciliação, job periódico no worker e o estado de tentativas no pedido.
 - Rota de devtools para rodar um ciclo na hora.
+- Modo manual no ERP simulado: a chamada fica presa até alguém escolher o desfecho por uma rota de devtools.
 - Fica de fora:
   - reprocessar mensagens da DLQ e resolver pedido à mão (passo 22, operação);
   - métricas e alertas de pedidos em reconciliação (passo 20, observabilidade);
@@ -97,7 +98,43 @@ risco, não o elimina: o README documenta.
   Serve ao teste manual sem esperar o intervalo. Registrada no bloco `if (devtools)` do `app.ts`, tag
   `devtools`.
 
-### 6. Montagem e config
+### 6. Modo manual do ERP (`src/infra/erp/`)
+Com taxas aleatórias, o caso mais perigoso da reconciliação (o ERP termina a chamada **depois** do nosso
+timeout) não se reproduz quando se quer. No modo manual, a chamada fica presa no ERP simulado e o desfecho
+é escolhido à mão, antes ou depois do timeout de quem chamou. Os cenários do passo 17 continuam: latência
+e falha aleatória servem à vitrine e ao retry da queue, que não se testam pedido a pedido.
+
+- `ErpFaults` ganha `holdRate`: fração das chamadas que ficam presas. Entra no sorteio do
+  `UnstableErpService` como mais uma faixa, depois de `lostResponseRate`; a soma das quatro taxas continua
+  no máximo 1 (`ErpFaultsSchema`).
+- `ErpHeldCalls` (`src/infra/erp/erp-held-calls.ts`): registro em memória das chamadas presas, uma
+  instância por processo, criada ao lado do `ErpFaultSettings` e injetada no `UnstableErpService`. Cada
+  chamada tem `id` (UUID), `operation`, `orderId` (quando a operação tem um; `null` nas do catálogo),
+  `heldAt` e `callerWaiting` (`false` depois que o `signal` de quem chamou abortou).
+- Chamada presa não executa no ERP. Quando o `signal` aborta, quem chamou recebe o erro do timeout, como no
+  `hangRate`, mas a chamada **continua presa**: o ERP ainda está processando.
+- Desfecho, escolhido pela rota:
+
+  | `outcome` | No ERP | Quem chamou ainda espera | Quem chamou já desistiu |
+  |---|---|---|---|
+  | `answer` | Executa a chamada no `inner` (o `createInvoice` emite a nota) | Recebe o resultado | Ninguém recebe: nota emitida depois do timeout |
+  | `reject` | Nada emitido. Só para `createInvoice` | `ErpInvoiceRejectedError` | Ninguém recebe |
+  | `fail` | Nada executado | `ErpUnavailableError` | Ninguém recebe |
+
+- Cenário novo `manual-invoicing` (`holdRate: 1`, só `createInvoice`) em `erp-fault-scenarios.ts`.
+- `DELETE /devtools/erp/faults` não solta as chamadas já presas: param de prender as próximas, e as
+  presas esperam um desfecho.
+- Rotas, no padrão das rotas de falhas do ERP (`src/infra/erp/http/erp-held-calls.{schema,openapi,routes}.ts`,
+  tag `devtools`, registradas no bloco `if (devtools)` do `app.ts` só quando existe `ErpHeldCalls`):
+  - `GET /devtools/erp/held-calls`: `200` com as chamadas presas, mais antiga primeiro, em `{ data }`;
+  - `POST /devtools/erp/held-calls/{callId}/release` com `{ "outcome": "answer" | "reject" | "fail" }`:
+    aplica o desfecho e responde `200` com a chamada e o `outcome`. `404` `ERP_HELD_CALL_NOT_FOUND` para
+    id inexistente ou já solto; `409` `ERP_HELD_CALL_INVALID_OUTCOME` para `reject` fora do
+    `createInvoice`; `422` `VALIDATION_ERROR` para `outcome` inválido.
+- Logs: `erp.call_held` (`info`, com `callId`, `operation` e `orderId`) e `erp.held_call_released`
+  (`warn`, com `callId`, `operation`, `orderId`, `outcome` e `callerWaiting`).
+
+### 7. Montagem e config
 | Variável | Padrão | O que faz |
 |---|---|---|
 | `ERP_LOOKUP_TIMEOUT_MS` | `1500` | Prazo da consulta da nota no ERP |
@@ -147,6 +184,25 @@ Seguindo a skill `testing`; relógio e `random` injetados.
 
 **ERP:** `findInvoiceByOrderId` no `fake-erp.service.spec.ts` (sem nota → `null`; duas notas → a primeira).
 
+**Modo manual, unit test** (`src/infra/erp/unstable-erp.service.spec.ts` e `src/infra/erp/erp-held-calls.spec.ts`):
+- Invalid input: soltar id inexistente ou já solto falha; `reject` fora do `createInvoice` falha.
+- Business rules:
+  - chamada presa não chama o `inner` até ser solta;
+  - `signal` abortado: quem chamou recebe o erro do timeout e a chamada continua listada com
+    `callerWaiting: false`;
+  - `answer` depois do abort chama o `inner` uma vez (a nota é emitida) e não resolve ninguém.
+- Happy path: `answer`, `reject` e `fail` com quem chamou esperando entregam o resultado,
+  `ErpInvoiceRejectedError` e `ErpUnavailableError`.
+
+**Rotas do modo manual, integration test** (`test/erp/erp-held-calls.test.ts`):
+- `404` `ERP_HELD_CALL_NOT_FOUND`, `409` `ERP_HELD_CALL_INVALID_OUTCOME` e `422` para `outcome` inválido;
+- com `manual-invoicing`, um `createInvoice` aparece no `GET` com o `orderId` e sai da lista depois do `release`.
+
+**Fluxo com o modo manual** (`test/orders/reconciliation-flow.test.ts`):
+- `manual-invoicing`: o worker estoura o timeout e o pedido vai a `RECONCILING`; `release` com `answer`
+  emite a nota depois do timeout; o ciclo leva a `INVOICED` com essa nota (`found_invoice`) e o fake tem
+  **uma** nota para o pedido.
+
 ## Restrições
 - **NÃO** chamar `createInvoice` sem consultar a nota no mesmo ciclo e sem claim commitado: é o que
   impede a nota duplicada.
@@ -154,7 +210,10 @@ Seguindo a skill `testing`; relógio e `random` injetados.
   esgotar as tentativas.
 - **NÃO** mudar o `HandleOrderPlacedUseCase` nem as transições do worker.
 - **NÃO** fazer retry em loop dentro de um ciclo: a próxima tentativa é sempre no ciclo seguinte.
-- **NÃO** registrar `/devtools/reconciliation/run` em produção.
+- **NÃO** registrar `/devtools/reconciliation/run` nem `/devtools/erp/held-calls` em produção.
+- **NÃO** remover nem trocar os cenários do passo 17 pelo modo manual: cobrem latência e falha aleatória.
+- **NÃO** mudar o contrato do `ErpService` por causa do modo manual: a chamada presa é só uma resposta
+  que demora.
 
 ## Critérios de Conclusão
 1. `pnpm typecheck`, `pnpm lint` e `pnpm test` passam.
@@ -165,3 +224,8 @@ Seguindo a skill `testing`; relógio e `random` injetados.
 4. Com `lookup-down`, o ciclo loga `reconciliation.attempt_failed` `stage: lookup` e o pedido continua
    `RECONCILING`.
 5. Sem a rota, o job resolve sozinho depois de `RECONCILIATION_SETTLE_MS` (com o valor reduzido no `.env`).
+6. Com `manual-invoicing`, um checkout deixa um `createInvoice` em `GET /devtools/erp/held-calls`. Depois
+   do timeout (`RECONCILING`), `release` com `answer` loga `erp.held_call_released` `callerWaiting: false`,
+   e `POST /devtools/reconciliation/run` leva a `INVOICED` com `outcome: found_invoice`.
+7. Com `manual-invoicing` e `ERP_INVOICE_TIMEOUT_MS` alto no `.env` (ex.: `60000`), `release` com
+   `reject` antes do timeout leva o pedido a `FAILED` e devolve o estoque.

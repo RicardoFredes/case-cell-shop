@@ -27,6 +27,7 @@ const app = createApp({
   corsOrigins: config.CORS_ORIGINS,
   devtools: config.NODE_ENV !== 'production',
   erpFaults: infra.erpFaults,
+  erpHeldCalls: infra.erpHeldCalls,
   useCases,
 });
 

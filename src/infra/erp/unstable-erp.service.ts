@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import type { ErpCallOptions, ErpInvoiceRequest, ErpService } from './erp.service.js';
+import type { ErpHeldCalls } from './erp-held-calls.js';
 import { ErpUnavailableError } from './errors.js';
 
 export const ERP_OPERATIONS = [
@@ -12,7 +13,7 @@ export const ERP_OPERATIONS = [
 
 export type ErpOperation = (typeof ERP_OPERATIONS)[number];
 
-/** Rates are fractions of the affected calls (0 to 1); `failureRate + hangRate + lostResponseRate <= 1`. */
+/** Rates are fractions of the affected calls (0 to 1) and add up to at most 1. */
 export type ErpFaults = {
   latencyMs: number;
   /** Extra latency, uniform between 0 and this value. */
@@ -23,6 +24,8 @@ export type ErpFaults = {
   hangRate: number;
   /** Runs the call on the ERP (the side effect happens), then never answers. */
   lostResponseRate: number;
+  /** Held in `ErpHeldCalls` until someone picks the outcome by hand; outlives the caller's timeout. */
+  holdRate: number;
   /** Operations affected; the others pass straight through. */
   operations: ErpOperation[];
 };
@@ -33,6 +36,7 @@ export const HEALTHY_ERP_FAULTS: ErpFaults = {
   failureRate: 0,
   hangRate: 0,
   lostResponseRate: 0,
+  holdRate: 0,
   operations: [...ERP_OPERATIONS],
 };
 
@@ -66,11 +70,13 @@ export class ErpFaultSettings {
   }
 }
 
-type Fault = 'failure' | 'hang' | 'lost_response';
+type Fault = 'failure' | 'hang' | 'lost_response' | 'hold';
 
 type UnstableErpOptions = {
   inner: ErpService;
   faults: ErpFaultSettings;
+  /** Where calls drawn in `holdRate` wait for their outcome. */
+  heldCalls: ErpHeldCalls;
   logger: Logger;
   /** Uniform in [0, 1). */
   random?: () => number;
@@ -85,41 +91,55 @@ type UnstableErpOptions = {
 export class UnstableErpService implements ErpService {
   private readonly inner: ErpService;
   private readonly faults: ErpFaultSettings;
+  private readonly heldCalls: ErpHeldCalls;
   private readonly logger: Logger;
   private readonly random: () => number;
   private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
 
-  constructor({ inner, faults, logger, random = Math.random, sleep = defaultSleep }: UnstableErpOptions) {
+  constructor({
+    inner,
+    faults,
+    heldCalls,
+    logger,
+    random = Math.random,
+    sleep = defaultSleep,
+  }: UnstableErpOptions) {
     this.inner = inner;
     this.faults = faults;
+    this.heldCalls = heldCalls;
     this.logger = logger;
     this.random = random;
     this.sleep = sleep;
   }
 
   listProducts(page: { page: number; limit: number }, options?: ErpCallOptions) {
-    return this.run('listProducts', options?.signal, () => this.inner.listProducts(page, options));
+    return this.run('listProducts', null, options, (opts) => this.inner.listProducts(page, opts));
   }
 
   getProductsByIds(ids: string[], options?: ErpCallOptions) {
-    return this.run('getProductsByIds', options?.signal, () => this.inner.getProductsByIds(ids, options));
+    return this.run('getProductsByIds', null, options, (opts) => this.inner.getProductsByIds(ids, opts));
   }
 
   createInvoice(request: ErpInvoiceRequest, options?: ErpCallOptions) {
-    return this.run('createInvoice', options?.signal, () => this.inner.createInvoice(request, options));
+    return this.run('createInvoice', request.orderId, options, (opts) =>
+      this.inner.createInvoice(request, opts),
+    );
   }
 
   findInvoiceByOrderId(orderId: string, options?: ErpCallOptions) {
-    return this.run('findInvoiceByOrderId', options?.signal, () =>
-      this.inner.findInvoiceByOrderId(orderId, options),
+    return this.run('findInvoiceByOrderId', orderId, options, (opts) =>
+      this.inner.findInvoiceByOrderId(orderId, opts),
     );
   }
 
   private async run<T>(
     operation: ErpOperation,
-    signal: AbortSignal | undefined,
-    call: () => Promise<T>,
+    orderId: string | null,
+    options: ErpCallOptions | undefined,
+    callWith: (options?: ErpCallOptions) => Promise<T>,
   ): Promise<T> {
+    const signal = options?.signal;
+    const call = () => callWith(options);
     const faults = this.faults.current();
     if (!faults.operations.includes(operation)) return call();
 
@@ -128,7 +148,7 @@ export class UnstableErpService implements ErpService {
       faults.latencyMs + (faults.latencyJitterMs > 0 ? this.random() * faults.latencyJitterMs : 0);
     if (latencyMs > 0) await this.sleep(latencyMs, signal);
 
-    // One draw per call, over cumulative bands: failure, then hang, then lost response.
+    // One draw per call, over cumulative bands: failure, hang, lost response, then hold.
     const draw = this.random();
     const fault = pickFault(draw, faults);
     if (fault) this.logger.debug({ event: 'erp.fault_injected', operation, fault }, 'falha simulada no ERP');
@@ -140,14 +160,20 @@ export class UnstableErpService implements ErpService {
       await call().catch(() => undefined);
       return waitForAbort(signal);
     }
+    // Released after the caller gave up, the call still runs on the ERP: without the caller's signal.
+    if (fault === 'hold') return this.heldCalls.hold(operation, orderId, signal, () => callWith());
     return call();
   }
 }
 
-function pickFault(draw: number, { failureRate, hangRate, lostResponseRate }: ErpFaults): Fault | undefined {
+function pickFault(
+  draw: number,
+  { failureRate, hangRate, lostResponseRate, holdRate }: ErpFaults,
+): Fault | undefined {
   if (draw < failureRate) return 'failure';
   if (draw < failureRate + hangRate) return 'hang';
   if (draw < failureRate + hangRate + lostResponseRate) return 'lost_response';
+  if (draw < failureRate + hangRate + lostResponseRate + holdRate) return 'hold';
   return undefined;
 }
 

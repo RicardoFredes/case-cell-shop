@@ -6,6 +6,7 @@ import type { Database } from '@/infra/database/client.js';
 import {
   ErpFaultSettings,
   type ErpFaults,
+  ErpHeldCalls,
   FakeErpService,
   HEALTHY_ERP_FAULTS,
   UnstableErpService,
@@ -27,7 +28,12 @@ describe('ERP faults devtools routes', () => {
   const makeSut = ({ devtools = true }: { devtools?: boolean } = {}) => {
     const { logger } = createTestLogger();
     const erpFaults = new ErpFaultSettings({ logger });
-    const erp = new UnstableErpService({ inner: new FakeErpService(), faults: erpFaults, logger });
+    const erp = new UnstableErpService({
+      inner: new FakeErpService(),
+      faults: erpFaults,
+      heldCalls: new ErpHeldCalls({ logger }),
+      logger,
+    });
     return createTestApp({ database, erp, erpFaults, devtools });
   };
 

@@ -2,7 +2,8 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
 import type { UseCases } from './composition/use-cases.js';
 import { registerErpDevtoolsRoutes } from './infra/erp/http/erp-faults.routes.js';
-import type { ErpFaultSettings } from './infra/erp/index.js';
+import { registerErpHeldCallsRoutes } from './infra/erp/http/erp-held-calls.routes.js';
+import type { ErpFaultSettings, ErpHeldCalls } from './infra/erp/index.js';
 import type { Logger } from './infra/telemetry/logger.js';
 import { registerOrderDevtoolsRoutes, registerOrderRoutes } from './modules/orders/index.js';
 import { registerProductRoutes } from './modules/products/index.js';
@@ -25,6 +26,8 @@ export type AppDeps = {
   devtools: boolean;
   /** Simulated ERP faults, controlled by a devtools route; absent when the ERP is not wrapped. */
   erpFaults?: ErpFaultSettings;
+  /** ERP calls held for a manual outcome, controlled by a devtools route; absent like `erpFaults`. */
+  erpHeldCalls?: ErpHeldCalls;
   useCases: UseCases;
 };
 
@@ -35,6 +38,7 @@ export function createApp({
   corsOrigins,
   devtools,
   erpFaults,
+  erpHeldCalls,
   useCases,
 }: AppDeps) {
   const app = new OpenAPIHono({
@@ -64,6 +68,7 @@ export function createApp({
       reconcileOrders: useCases.reconcileOrders,
     });
     if (erpFaults) registerErpDevtoolsRoutes(app, { faults: erpFaults });
+    if (erpHeldCalls) registerErpHeldCallsRoutes(app, { heldCalls: erpHeldCalls });
   }
 
   app.doc31('/openapi.json', {

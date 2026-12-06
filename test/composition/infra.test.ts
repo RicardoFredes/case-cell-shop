@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createInfra, type Infra } from '@/composition/infra.js';
 import { loadConfig } from '@/config.js';
 import { MemoryCache } from '@/infra/cache/index.js';
-import { ErpFaultSettings, FakeErpService, UnstableErpService } from '@/infra/erp/index.js';
+import { ErpFaultSettings, ErpHeldCalls, FakeErpService, UnstableErpService } from '@/infra/erp/index.js';
 
 const opened: Infra[] = [];
 
@@ -51,11 +51,12 @@ describe('createInfra', () => {
     const { sut } = await makeSut({ NODE_ENV: 'production' });
 
     // Act
-    const { erp, erpFaults } = sut;
+    const { erp, erpFaults, erpHeldCalls } = sut;
 
     // Assert
     expect(erp).toBeInstanceOf(FakeErpService);
     expect(erpFaults).toBeUndefined();
+    expect(erpHeldCalls).toBeUndefined();
   });
 
   it('wraps the ERP in the healthy UnstableErpService outside production, so faults can be turned on at runtime', async () => {
@@ -63,15 +64,17 @@ describe('createInfra', () => {
     const { sut } = await makeSut();
 
     // Act
-    const { erp, erpFaults } = sut;
+    const { erp, erpFaults, erpHeldCalls } = sut;
 
     // Assert
     expect(erp).toBeInstanceOf(UnstableErpService);
     expect(erpFaults).toBeInstanceOf(ErpFaultSettings);
+    expect(erpHeldCalls).toBeInstanceOf(ErpHeldCalls);
     expect(erpFaults?.current()).toMatchObject({
       failureRate: 0,
       hangRate: 0,
       lostResponseRate: 0,
+      holdRate: 0,
       latencyMs: 0,
     });
   });

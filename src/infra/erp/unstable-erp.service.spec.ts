@@ -1,6 +1,7 @@
 import { createTestLogger } from '@test/helpers/logger.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { ErpService } from './erp.service.js';
+import { ErpHeldCalls } from './erp-held-calls.js';
 import { ErpUnavailableError } from './errors.js';
 import {
   ErpFaultSettings,
@@ -15,6 +16,8 @@ const CATALOG = { items: [], totalItems: 0 };
 type SutTypes = {
   sut: UnstableErpService;
   listProducts: ReturnType<typeof vi.fn<ErpService['listProducts']>>;
+  createInvoice: ReturnType<typeof vi.fn<ErpService['createInvoice']>>;
+  heldCalls: ErpHeldCalls;
   sleep: ReturnType<typeof vi.fn<(ms: number, signal?: AbortSignal) => Promise<void>>>;
   lines: ReturnType<typeof createTestLogger>['lines'];
 };
@@ -25,17 +28,19 @@ const makeSut = (faults: Partial<ErpFaults> = {}, draws: number[] = [0.99]): Sut
   const settings = new ErpFaultSettings({ logger });
   settings.update({ ...HEALTHY_ERP_FAULTS, ...faults });
   const listProducts = vi.fn<ErpService['listProducts']>().mockResolvedValue(CATALOG);
+  const createInvoice = vi.fn<ErpService['createInvoice']>().mockResolvedValue({ invoiceId: 'nf-1' });
   const inner: ErpService = {
     listProducts,
     getProductsByIds: vi.fn(),
-    createInvoice: vi.fn(),
+    createInvoice,
     findInvoiceByOrderId: vi.fn(),
   };
+  const heldCalls = new ErpHeldCalls({ logger });
   const sleep = vi.fn<(ms: number, signal?: AbortSignal) => Promise<void>>().mockResolvedValue(undefined);
   const random = vi.fn<() => number>();
   for (const draw of draws) random.mockReturnValueOnce(draw);
-  const sut = new UnstableErpService({ inner, faults: settings, logger, random, sleep });
-  return { sut, listProducts, sleep, lines };
+  const sut = new UnstableErpService({ inner, faults: settings, heldCalls, logger, random, sleep });
+  return { sut, listProducts, createInvoice, heldCalls, sleep, lines };
 };
 
 describe('UnstableErpService', () => {
@@ -83,6 +88,24 @@ describe('UnstableErpService', () => {
       await expect(promise).rejects.toThrow('timeout do chamador');
       expect(listProducts).toHaveBeenCalledTimes(1);
     });
+
+    it('holds the call with its orderId and, released after the timeout, runs it without the aborted signal', async () => {
+      // Arrange
+      const { sut, createInvoice, heldCalls } = makeSut({ lostResponseRate: 0.2, holdRate: 0.5 }, [0.5]);
+      const request = { orderId: 'pedido-1', items: [], totalCents: 0, currency: 'BRL' as const };
+      const controller = new AbortController();
+      const promise = sut.createInvoice(request, { signal: controller.signal });
+      const [held] = heldCalls.list();
+      controller.abort(new Error('timeout do chamador'));
+      await expect(promise).rejects.toThrow('timeout do chamador');
+
+      // Act
+      await heldCalls.release(held?.id ?? '', 'answer');
+
+      // Assert
+      expect(held).toMatchObject({ operation: 'createInvoice', orderId: 'pedido-1' });
+      expect(createInvoice).toHaveBeenCalledExactlyOnceWith(request, undefined);
+    });
   });
 
   describe('edge cases', () => {
@@ -110,6 +133,7 @@ describe('UnstableErpService', () => {
       settings.update({ ...HEALTHY_ERP_FAULTS, latencyMs: 60_000 });
       const listProducts = vi.fn<ErpService['listProducts']>().mockResolvedValue(CATALOG);
       const sut = new UnstableErpService({
+        heldCalls: new ErpHeldCalls({ logger }),
         inner: {
           listProducts,
           getProductsByIds: vi.fn(),

@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
 import { outboxEvents } from '@/infra/database/schema.js';
-import { ErpFaultSettings, FakeErpService, UnstableErpService } from '@/infra/erp/index.js';
+import { ErpFaultSettings, ErpHeldCalls, FakeErpService, UnstableErpService } from '@/infra/erp/index.js';
 import { productStock, seedStock } from '@/modules/inventory/index.js';
 import type { ReconciliationSummary } from '@/modules/orders/index.js';
 
@@ -31,8 +31,9 @@ describe('reconciliation flow: uncertain invoice → devtools cycle → final st
     const { logger } = createTestLogger();
     const fake = new FakeErpService();
     const erpFaults = new ErpFaultSettings({ logger });
-    const erp = new UnstableErpService({ inner: fake, faults: erpFaults, logger });
-    const app = createTestApp({ database, erp, erpFaults, erpInvoiceTimeoutMs: 50 });
+    const erpHeldCalls = new ErpHeldCalls({ logger });
+    const erp = new UnstableErpService({ inner: fake, faults: erpFaults, heldCalls: erpHeldCalls, logger });
+    const app = createTestApp({ database, erp, erpFaults, erpHeldCalls, erpInvoiceTimeoutMs: 50 });
     return { ...app, fake };
   };
 
@@ -122,6 +123,31 @@ describe('reconciliation flow: uncertain invoice → devtools cycle → final st
       expect(sut.fake.issuedInvoices()).toHaveLength(1);
       expect(sut.lines).toContainEqual(
         expect.objectContaining({ event: 'order.reconciled', orderId, outcome: 'found_invoice' }),
+      );
+    });
+
+    it('confirms an invoice the ERP issued by hand after the worker timed out', async () => {
+      // Arrange
+      const sut = makeSut();
+      await sut.client.put('/devtools/erp/faults/scenarios/manual-invoicing', {});
+      const orderId = await placeAndInvoice(sut);
+      await sut.client.delete('/devtools/erp/faults');
+      const held = await sut.client.get<{ data: { items: { id: string; orderId: string }[] } }>(
+        '/devtools/erp/held-calls',
+      );
+      const [call] = held.body.data.items;
+      await sut.client.post(`/devtools/erp/held-calls/${call?.id}/release`, { outcome: 'answer' });
+
+      // Act
+      const run = await sut.client.post<{ data: ReconciliationSummary }>(RUN_PATH, {});
+
+      // Assert
+      expect(call?.orderId).toBe(orderId);
+      expect(run.body.data.invoiced).toBe(1);
+      const [invoice] = sut.fake.issuedInvoices();
+      expect(sut.fake.issuedInvoices()).toHaveLength(1);
+      expect(sut.lines).toContainEqual(
+        expect.objectContaining({ event: 'order.reconciled', orderId, invoiceId: invoice?.invoiceId }),
       );
     });
 

@@ -22,15 +22,22 @@ export const ErpFaultsSchema = z
     failureRate: rate('Fração das chamadas que falham com ERP indisponível (0 a 1)'),
     hangRate: rate('Fração das chamadas que nunca respondem: caem no timeout de quem chamou'),
     lostResponseRate: rate('Fração das chamadas que executam no ERP e não respondem'),
+    holdRate: rate(
+      'Fração das chamadas que ficam presas até um desfecho manual em `/devtools/erp/held-calls`',
+    ),
     operations: z
       .array(z.enum(ERP_OPERATIONS))
       .default([...ERP_OPERATIONS])
       .meta({ description: 'Operações afetadas; as outras passam direto', example: ['createInvoice'] }),
   })
-  .refine(({ failureRate, hangRate, lostResponseRate }) => failureRate + hangRate + lostResponseRate <= 1, {
-    message: 'A soma de failureRate, hangRate e lostResponseRate deve ser no máximo 1',
-    path: ['failureRate'],
-  })
+  .refine(
+    ({ failureRate, hangRate, lostResponseRate, holdRate }) =>
+      failureRate + hangRate + lostResponseRate + holdRate <= 1,
+    {
+      message: 'A soma de failureRate, hangRate, lostResponseRate e holdRate deve ser no máximo 1',
+      path: ['failureRate'],
+    },
+  )
   .meta({ id: 'ErpFaults' });
 
 export const ErpFaultScenarioParamsSchema = z.object({

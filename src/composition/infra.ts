@@ -3,7 +3,13 @@ import type { Config } from '@/config.js';
 import { type Cache, createRedisCache, MemoryCache } from '@/infra/cache/index.js';
 import { createDatabase, type Database, migrateDatabase } from '@/infra/database/client.js';
 import { DrizzleDeadLetterStore } from '@/infra/database/dead-letter.store.js';
-import { ErpFaultSettings, type ErpService, FakeErpService, UnstableErpService } from '@/infra/erp/index.js';
+import {
+  ErpFaultSettings,
+  ErpHeldCalls,
+  type ErpService,
+  FakeErpService,
+  UnstableErpService,
+} from '@/infra/erp/index.js';
 import { MemoryQueue, type Queue } from '@/infra/queue/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import type { HealthDeps } from '@/shared/http/health.routes.js';
@@ -18,6 +24,8 @@ export type Infra = {
   erp: ErpService;
   /** Runtime control of the simulated ERP faults; only outside production, where the devtools route exists. */
   erpFaults?: ErpFaultSettings;
+  /** ERP calls held until someone picks their outcome by hand; only outside production, like `erpFaults`. */
+  erpHeldCalls?: ErpHeldCalls;
   /** Carries outbox events to the worker. In memory: the worker runs in the API process. */
   queue: Queue;
   /**
@@ -47,7 +55,7 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
 
   const { cache: catalogCache, health: cacheHealth } = createCatalogCache(config, logger, resources);
 
-  const { erp, erpFaults } = createErp(config, logger);
+  const { erp, erpFaults, erpHeldCalls } = createErp(config, logger);
 
   // Created last so it closes first: the worker finishes its messages while database and cache are open.
   // Failed messages get a retry with backoff; the ones that give up are kept in the database (DLQ).
@@ -68,6 +76,7 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
     cacheHealth,
     erp,
     erpFaults,
+    erpHeldCalls,
     queue,
     close: async () => {
       let ok = true;
@@ -85,13 +94,18 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
 }
 
 // TODO: swap for the real ERP client once it exists; use cases depend only on the ErpService contract.
-function createErp(config: Config, logger: Logger): { erp: ErpService; erpFaults?: ErpFaultSettings } {
+function createErp(config: Config, logger: Logger): Pick<Infra, 'erp' | 'erpFaults' | 'erpHeldCalls'> {
   const fake = new FakeErpService();
   if (config.NODE_ENV === 'production') return { erp: fake };
-  // Always wrapped outside production: healthy, it only passes calls through, and the devtools route can
+  // Always wrapped outside production: healthy, it only passes calls through, and the devtools routes can
   // turn faults on without a restart.
   const erpFaults = new ErpFaultSettings({ logger });
-  return { erp: new UnstableErpService({ inner: fake, faults: erpFaults, logger }), erpFaults };
+  const erpHeldCalls = new ErpHeldCalls({ logger });
+  return {
+    erp: new UnstableErpService({ inner: fake, faults: erpFaults, heldCalls: erpHeldCalls, logger }),
+    erpFaults,
+    erpHeldCalls,
+  };
 }
 
 /** Redis when configured (shared between instances); the in-memory cache serves dev and a single instance. */
