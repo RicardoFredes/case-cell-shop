@@ -2,18 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../src/infra/database/client.js';
-import { CATALOG_SEED, type ErpService, FakeErpService } from '../../src/infra/erp/index.js';
+import { type ErpService, FakeErpService } from '../../src/infra/erp/index.js';
 import { productStock, seedStock } from '../../src/modules/inventory/index.js';
 import { createTestApp } from '../helpers/app.js';
 import type { TestClient } from '../helpers/client.js';
 import { createTestDatabase } from '../helpers/database.js';
-
-/** ERP seed product by position; fails early if the seed shrinks. */
-const seedProduct = (index: number) => {
-  const product = CATALOG_SEED[index];
-  if (!product) throw new Error(`CATALOG_SEED não tem o produto ${index}`);
-  return product;
-};
+import { makeErpDouble, seedProduct } from '../helpers/erp.js';
 
 const IN_STOCK = seedProduct(0);
 const SOLD_OUT = seedProduct(1);
@@ -31,12 +25,6 @@ const makeCheckoutItem = (overrides: Partial<CheckoutItem> = {}): CheckoutItem =
   quantity: 2,
   expectedUnitPriceCents: IN_STOCK.priceCents,
   ...overrides,
-});
-
-/** Contract double for failures the FakeErpService does not simulate. */
-const makeErpDouble = (getProductsByIds: ErpService['getProductsByIds']): ErpService => ({
-  listProducts: async () => ({ items: [], totalItems: 0 }),
-  getProductsByIds,
 });
 
 describe('POST /checkout', () => {
@@ -276,8 +264,10 @@ describe('POST /checkout', () => {
   describe('dependency failures', () => {
     it('returns 503 PRICING_UNAVAILABLE with Retry-After when the ERP fails', async () => {
       // Arrange
-      const erp = makeErpDouble(async () => {
-        throw new Error('ERP fora do ar');
+      const erp = makeErpDouble({
+        getProductsByIds: async () => {
+          throw new Error('ERP fora do ar');
+        },
       });
       const { client } = makeSut({ erp });
 
@@ -293,7 +283,7 @@ describe('POST /checkout', () => {
 
     it('returns 503 at the configured deadline when the ERP never answers', async () => {
       // Arrange
-      const erp = makeErpDouble(() => new Promise(() => {}));
+      const erp = makeErpDouble({ getProductsByIds: () => new Promise(() => {}) });
       const { client } = makeSut({ erp });
 
       // Act

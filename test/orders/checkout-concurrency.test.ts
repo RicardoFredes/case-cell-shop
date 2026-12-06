@@ -2,19 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, type Database, migrateDatabase } from '../../src/infra/database/client.js';
-import { CATALOG_SEED, FakeErpService } from '../../src/infra/erp/index.js';
+import { FakeErpService } from '../../src/infra/erp/index.js';
 import { createLogger } from '../../src/infra/telemetry/logger.js';
 import { productStock, seedStock } from '../../src/modules/inventory/index.js';
 import { orderItems, orders } from '../../src/modules/orders/index.js';
 import { createTestApp } from '../helpers/app.js';
 import type { TestClient } from '../helpers/client.js';
-
-/** ERP seed product by position; fails early if the seed shrinks. */
-const seedProduct = (index: number) => {
-  const product = CATALOG_SEED[index];
-  if (!product) throw new Error(`CATALOG_SEED não tem o produto ${index}`);
-  return product;
-};
+import { seedProduct } from '../helpers/erp.js';
 
 const A = seedProduct(0);
 const B = seedProduct(1);

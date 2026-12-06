@@ -6,6 +6,7 @@ import { CATALOG_SEED, type ErpService, FakeErpService } from '../../src/infra/e
 import { productStock, seedStock } from '../../src/modules/inventory/index.js';
 import { createTestApp } from '../helpers/app.js';
 import { createTestDatabase } from '../helpers/database.js';
+import { makeErpDouble, seedProduct } from '../helpers/erp.js';
 
 const CACHE_TTL_MS = 1_000;
 
@@ -20,13 +21,6 @@ const makeClock = () => {
   };
 };
 
-/** ERP seed product by position; fails early if the seed shrinks. */
-const seedProduct = (index: number) => {
-  const product = CATALOG_SEED[index];
-  if (!product) throw new Error(`CATALOG_SEED não tem o produto ${index}`);
-  return product;
-};
-
 const FIRST = seedProduct(0);
 const SECOND = seedProduct(1);
 const THIRD = seedProduct(2);
@@ -36,12 +30,6 @@ type ProductsBody = {
   data: { items: Array<Record<string, unknown>> };
   meta: { requestId: string; pagination: Record<string, unknown> };
 };
-
-/** Contract double for failures the FakeErpService does not simulate. */
-const makeErpDouble = (listProducts: ErpService['listProducts']): ErpService => ({
-  listProducts,
-  getProductsByIds: async () => [],
-});
 
 describe('GET /products', () => {
   let database: Database;
@@ -103,7 +91,7 @@ describe('GET /products', () => {
   describe('dependency failures', () => {
     it('returns 503 CATALOG_UNAVAILABLE with Retry-After when the ERP fails', async () => {
       // Arrange
-      const erp = makeErpDouble(() => Promise.reject(new Error('ERP fora do ar')));
+      const erp = makeErpDouble({ listProducts: () => Promise.reject(new Error('ERP fora do ar')) });
       const { client, lines } = makeSut({ erp });
 
       // Act
@@ -140,7 +128,9 @@ describe('GET /products', () => {
     it('returns 503 at the configured deadline when the ERP never answers', async () => {
       // Arrange
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      const { client } = makeSut({ erp: makeErpDouble(() => new Promise<never>(() => {})) });
+      const { client } = makeSut({
+        erp: makeErpDouble({ listProducts: () => new Promise<never>(() => {}) }),
+      });
 
       try {
         // Act
