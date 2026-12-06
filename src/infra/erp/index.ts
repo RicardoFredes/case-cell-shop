@@ -7,5 +7,19 @@ export type {
   ErpProductImage,
   ErpService,
 } from './erp.service.js';
-export { ERP_REJECTED_REASON, ErpInvalidResponseError, ErpInvoiceRejectedError } from './errors.js';
+export { ERP_FAULT_SCENARIOS, type ErpFaultScenario } from './erp-fault-scenarios.js';
+export {
+  ERP_REJECTED_REASON,
+  ErpInvalidResponseError,
+  ErpInvoiceRejectedError,
+  ErpUnavailableError,
+} from './errors.js';
 export { type ErpProductChanges, FakeErpService, type IssuedInvoice } from './fake-erp.service.js';
+export {
+  ERP_OPERATIONS,
+  ErpFaultSettings,
+  type ErpFaults,
+  type ErpOperation,
+  HEALTHY_ERP_FAULTS,
+  UnstableErpService,
+} from './unstable-erp.service.js';

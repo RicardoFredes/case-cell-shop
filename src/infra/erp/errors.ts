@@ -27,3 +27,17 @@ export class ErpInvalidResponseError extends Error {
     this.name = 'ErpInvalidResponseError';
   }
 }
+
+/**
+ * The ERP answered with a failure (like an HTTP 5xx). Unlike a timeout, the ERP said it failed; for a
+ * write, callers still treat it as an uncertain outcome, because a failing ERP may have applied part of it.
+ */
+export class ErpUnavailableError extends Error {
+  readonly operation: string;
+
+  constructor(operation: string) {
+    super(`ERP indisponível em ${operation}`);
+    this.name = 'ErpUnavailableError';
+    this.operation = operation;
+  }
+}

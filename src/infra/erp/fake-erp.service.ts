@@ -16,8 +16,7 @@ type FakeErpOptions = {
 
 /**
  * In-memory ERP injected in place of the real one. Answers instantly and never fails technically; it only
- * rejects an invoice whose data is invalid.
- * TODO: simulate latency, timeouts and errors.
+ * rejects an invoice whose data is invalid. Latency, timeouts and failures come from `UnstableErpService`.
  */
 export class FakeErpService implements ErpService {
   // Map keeps insertion order, so listing stays stable after updateProduct. Products go in and out as
