@@ -5,6 +5,7 @@ import { seedProduct } from '@test/helpers/erp.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
+import { DrizzleDeadLetterStore } from '@/infra/database/dead-letter.store.js';
 import { OutboxRelay } from '@/infra/database/outbox-relay.js';
 import { ErpInvoiceRejectedError, FakeErpService } from '@/infra/erp/index.js';
 import { MemoryQueue } from '@/infra/queue/index.js';
@@ -25,7 +26,11 @@ describe('order.placed flow: checkout → outbox → relay → queue → worker'
   /** Checkout, one relay cycle and the worker draining the queue; then the status the client would poll. */
   const placeAndProcess = async (erp: FakeErpService) => {
     const { client, lines, useCases, deps } = createTestApp({ database, erp });
-    const queue = new MemoryQueue(deps.logger);
+    const queue = new MemoryQueue({
+      logger: deps.logger,
+      retry: { maxAttempts: 3, baseDelayMs: 1, maxDelayMs: 5 },
+      deadLetters: new DrizzleDeadLetterStore(database.db),
+    });
     queue.consume((message) => useCases.handleOrderPlaced.execute(message));
     const relay = new OutboxRelay({
       db: database.db,

@@ -1,3 +1,4 @@
 export type { DeadLetter, DeadLetterReason, DeadLetterStore } from './dead-letter.js';
-export { MemoryQueue } from './memory-queue.js';
-export type { MessageHandler, Queue, QueueMessage } from './queue.js';
+export { NonRetryableMessageError } from './errors.js';
+export { MemoryQueue, type MemoryQueueDeps, type SetTimer } from './memory-queue.js';
+export type { DeliveryInfo, MessageHandler, Queue, QueueMessage, RetryPolicy } from './queue.js';

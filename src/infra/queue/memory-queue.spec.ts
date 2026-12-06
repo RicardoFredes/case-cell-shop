@@ -1,7 +1,9 @@
 import { createTestLogger } from '@test/helpers/logger.js';
 import { describe, expect, it } from 'vitest';
-import { MemoryQueue } from './memory-queue.js';
-import type { QueueMessage } from './queue.js';
+import type { DeadLetter, DeadLetterStore } from './dead-letter.js';
+import { NonRetryableMessageError } from './errors.js';
+import { MemoryQueue, type SetTimer } from './memory-queue.js';
+import type { QueueMessage, RetryPolicy } from './queue.js';
 
 const makeMessage = (id: string): QueueMessage => ({
   id,
@@ -19,9 +21,50 @@ function deferred() {
   return { promise, resolve };
 }
 
-const makeSut = () => {
+const RETRY: RetryPolicy = { maxAttempts: 3, baseDelayMs: 100, maxDelayMs: 1_000 };
+
+/** Timers the test fires by hand, so a retry happens only when the test says so. */
+function manualTimers() {
+  const scheduled: { fn: () => void; ms: number; cancelled: boolean }[] = [];
+  const setTimer: SetTimer = (fn, ms) => {
+    const entry = { fn, ms, cancelled: false };
+    scheduled.push(entry);
+    return {
+      cancel: () => {
+        entry.cancelled = true;
+      },
+    };
+  };
+  /** Fires every pending timer, as if their delay had passed. */
+  const fireAll = () => {
+    for (const entry of scheduled.splice(0)) if (!entry.cancelled) entry.fn();
+  };
+  return { setTimer, scheduled, fireAll };
+}
+
+/** Lets the queue deliver what is ready (`setImmediate` hop and handler). */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+const makeSut = ({ save }: { save?: DeadLetterStore['save'] } = {}) => {
   const { logger, lines } = createTestLogger();
-  return { sut: new MemoryQueue(logger), lines };
+  const deadLetters: DeadLetter[] = [];
+  const store: DeadLetterStore = {
+    save:
+      save ??
+      (async (letter) => {
+        deadLetters.push(letter);
+      }),
+  };
+  const timers = manualTimers();
+  // random 0.5: the delay is half the exponential ceiling (attempt 1 → 50 ms, attempt 2 → 100 ms).
+  const sut = new MemoryQueue({
+    logger,
+    retry: RETRY,
+    deadLetters: store,
+    random: () => 0.5,
+    setTimer: timers.setTimer,
+  });
+  return { sut, lines, deadLetters, timers };
 };
 
 describe('MemoryQueue', () => {
@@ -52,29 +95,135 @@ describe('MemoryQueue', () => {
   });
 
   describe('dependency failures', () => {
-    it('logs queue.handler_failed and goes on to the next message', async () => {
+    it('sends a NonRetryableMessageError straight to the DLQ, without retry', async () => {
       // Arrange
-      const { sut, lines } = makeSut();
+      const { sut, deadLetters, timers } = makeSut();
+      sut.consume(async () => {
+        throw new NonRetryableMessageError('invalid_payload');
+      });
+
+      // Act
+      await sut.publish(makeMessage('1'));
+      await settle();
+
+      // Assert
+      expect(timers.scheduled).toHaveLength(0);
+      expect(deadLetters).toEqual([
+        {
+          message: makeMessage('1'),
+          attempts: 1,
+          reason: 'non_retryable',
+          lastError: 'mensagem sem retry: invalid_payload',
+        },
+      ]);
+    });
+
+    it('retries with backoff up to maxAttempts, then sends the message to the DLQ', async () => {
+      // Arrange
+      const { sut, deadLetters, timers, lines } = makeSut();
+      const attempts: number[] = [];
+      sut.consume(async (_, { attempt }) => {
+        attempts.push(attempt);
+        throw new Error(`falha ${attempt}`);
+      });
+
+      // Act
+      await sut.publish(makeMessage('1'));
+      await settle();
+      const firstDelay = timers.scheduled[0]?.ms;
+      timers.fireAll();
+      await settle();
+      const secondDelay = timers.scheduled[0]?.ms;
+      timers.fireAll();
+      await settle();
+
+      // Assert
+      expect(attempts).toEqual([1, 2, 3]);
+      expect([firstDelay, secondDelay]).toEqual([50, 100]);
+      expect(timers.scheduled).toHaveLength(0);
+      expect(deadLetters).toEqual([
+        { message: makeMessage('1'), attempts: 3, reason: 'max_attempts', lastError: 'falha 3' },
+      ]);
+      expect(lines).toContainEqual(
+        expect.objectContaining({
+          level: 'error',
+          event: 'queue.dead_lettered',
+          messageId: '1',
+          correlationId: 'corr-1',
+          reason: 'max_attempts',
+        }),
+      );
+    });
+
+    it('logs the whole message at fatal level when the DLQ cannot save it, and goes on', async () => {
+      // Arrange
+      const { sut, lines } = makeSut({
+        save: async () => {
+          throw new Error('banco fora');
+        },
+      });
       const handled: string[] = [];
       sut.consume(async (message) => {
-        if (message.id === '1') throw new Error('boom');
+        if (message.id === '1') throw new NonRetryableMessageError('invalid_payload');
         handled.push(message.id);
       });
 
       // Act
       await sut.publish(makeMessage('1'));
       await sut.publish(makeMessage('2'));
-      await sut.close();
+      await settle();
 
       // Assert
       expect(handled).toEqual(['2']);
       expect(lines).toContainEqual(
-        expect.objectContaining({ level: 'error', event: 'queue.handler_failed', messageId: '1' }),
+        expect.objectContaining({
+          level: 'fatal',
+          event: 'queue.dead_letter_failed',
+          message: makeMessage('1'),
+        }),
       );
     });
   });
 
   describe('edge cases', () => {
+    it('sends a message waiting for retry to the DLQ on close, without waiting for its delay', async () => {
+      // Arrange
+      const { sut, deadLetters, timers } = makeSut();
+      sut.consume(async () => {
+        throw new Error('banco fora');
+      });
+      await sut.publish(makeMessage('1'));
+      await settle();
+
+      // Act
+      await sut.close();
+
+      // Assert
+      expect(timers.scheduled[0]?.cancelled).toBe(true);
+      expect(deadLetters).toEqual([
+        { message: makeMessage('1'), attempts: 1, reason: 'shutdown', lastError: 'banco fora' },
+      ]);
+    });
+
+    it('keeps delivering other messages while one waits for its retry', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      const handled: string[] = [];
+      sut.consume(async (message) => {
+        if (message.id === '1') throw new Error('banco fora');
+        handled.push(message.id);
+      });
+
+      // Act
+      await sut.publish(makeMessage('1'));
+      await sut.publish(makeMessage('2'));
+      await sut.publish(makeMessage('3'));
+      await settle();
+
+      // Assert
+      expect(handled).toEqual(['2', '3']);
+    });
+
     it('close waits for the message being handled', async () => {
       // Arrange
       const { sut } = makeSut();
@@ -132,6 +281,36 @@ describe('MemoryQueue', () => {
   });
 
   describe('happy path', () => {
+    it('delivers again with attempt 2 after one failure, without the DLQ', async () => {
+      // Arrange
+      const { sut, deadLetters, timers, lines } = makeSut();
+      const attempts: number[] = [];
+      sut.consume(async (_, { attempt }) => {
+        attempts.push(attempt);
+        if (attempt === 1) throw new Error('banco fora');
+      });
+
+      // Act
+      await sut.publish(makeMessage('1'));
+      await settle();
+      timers.fireAll();
+      await settle();
+
+      // Assert
+      expect(attempts).toEqual([1, 2]);
+      expect(deadLetters).toEqual([]);
+      expect(lines).toContainEqual(
+        expect.objectContaining({
+          level: 'warn',
+          event: 'queue.retry_scheduled',
+          messageId: '1',
+          correlationId: 'corr-1',
+          attempt: 1,
+          delayMs: 50,
+        }),
+      );
+    });
+
     it('delivers in publish order, one message at a time', async () => {
       // Arrange
       const { sut } = makeSut();

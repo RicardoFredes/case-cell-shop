@@ -2,6 +2,7 @@ import { seedDemoStock } from '@/composition/demo-seed.js';
 import type { Config } from '@/config.js';
 import { type Cache, createRedisCache, MemoryCache } from '@/infra/cache/index.js';
 import { createDatabase, type Database, migrateDatabase } from '@/infra/database/client.js';
+import { DrizzleDeadLetterStore } from '@/infra/database/dead-letter.store.js';
 import { ErpFaultSettings, type ErpService, FakeErpService, UnstableErpService } from '@/infra/erp/index.js';
 import { MemoryQueue, type Queue } from '@/infra/queue/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
@@ -49,7 +50,16 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
   const { erp, erpFaults } = createErp(config, logger);
 
   // Created last so it closes first: the worker finishes its messages while database and cache are open.
-  const queue = new MemoryQueue(logger);
+  // Failed messages get a retry with backoff; the ones that give up are kept in the database (DLQ).
+  const queue = new MemoryQueue({
+    logger,
+    retry: {
+      maxAttempts: config.QUEUE_MAX_ATTEMPTS,
+      baseDelayMs: config.QUEUE_RETRY_BASE_MS,
+      maxDelayMs: config.QUEUE_RETRY_MAX_MS,
+    },
+    deadLetters: new DrizzleDeadLetterStore(database.db),
+  });
   resources.push({ name: 'queue', close: () => queue.close() });
 
   return {

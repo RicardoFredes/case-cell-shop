@@ -46,6 +46,11 @@ const envSchema = z.object({
   OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(500),
   OUTBOX_BATCH_SIZE: z.coerce.number().int().positive().default(50),
   OUTBOX_PUBLISH_TIMEOUT_MS: z.coerce.number().int().positive().default(2_000),
+  // Queue retry: deliveries before the DLQ (first one included) and the backoff bounds. With the defaults
+  // the delays are up to 1, 2, 4 and 8 s (full jitter), about 15 s in the worst case.
+  QUEUE_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
+  QUEUE_RETRY_BASE_MS: z.coerce.number().int().positive().default(1_000),
+  QUEUE_RETRY_MAX_MS: z.coerce.number().int().positive().default(30_000),
 });
 
 export type Config = z.infer<typeof envSchema>;
