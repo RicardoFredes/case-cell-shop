@@ -1,4 +1,4 @@
-<!-- Itens vindos do prompt 01 e do 03. Antecipado para antes dos módulos (ver 00-plano). Métricas entram na revisão deste prompt. -->
+<!-- Itens vindos do prompt 01 e do 03. Antecipado para antes dos módulos. Métricas entram na revisão deste prompt. -->
 
 # 04 - Observabilidade: Tracing com OpenTelemetry
 
