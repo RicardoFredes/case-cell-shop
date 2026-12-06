@@ -75,16 +75,41 @@ Cada dado tem uma fonte só:
 
 | Dado | Fonte | Como a vitrine usa |
 |---|---|---|
-| Nome, categoria, atributos e preço | ERP (fake em memória, contrato `ErpService`) | Lido a cada requisição, com timeout (`ERP_CATALOG_TIMEOUT_MS`, padrão 1500 ms) |
+| Nome, SKU, descrição, marca, categoria, atributos, imagens, preço e preço "de" | ERP (fake em memória, contrato `ErpService`) | Lido a cada requisição, com timeout (`ERP_CATALOG_TIMEOUT_MS`, padrão 1500 ms) |
 | Disponibilidade | Banco da loja, tabela `product_stock` do módulo `inventory` | Uma consulta por página (`IN`), nunca uma por item |
 
 ```bash
 curl 'http://localhost:3000/products?page=1&limit=2'
 ```
 
+Cada item (resumido):
+
+```json
+{
+  "id": "case-iphone-15-silicone",
+  "sku": "CCS-IP15-SIL",
+  "name": "Capinha de Silicone iPhone 15",
+  "description": "Silicone macio com toque aveludado e interior em microfibra que protege contra riscos. Compatível com iPhone 15.",
+  "brand": "CaseCell",
+  "category": "phone-case",
+  "attributes": { "deviceModel": "iPhone 15", "material": "Silicone", "color": "Azul" },
+  "images": [
+    {
+      "url": "https://images.casecellshop.example/products/case-iphone-15-silicone/1.webp",
+      "alt": "Capinha de Silicone iPhone 15, vista frontal"
+    }
+  ],
+  "priceCents": 5990,
+  "compareAtPriceCents": null,
+  "currency": "BRL",
+  "availableQuantity": 50,
+  "inStock": true
+}
+```
+
 - **Baseline sem cache:** toda requisição vai ao ERP. É de propósito: é a referência que o cache (passos
-  07 e 08) precisa superar. Com `LOG_LEVEL=debug`, o log `products.listed` mostra `durationMs` e
-  `erpDurationMs` de cada listagem. Enquanto o ERP fake não simula latência (passo 15), o baseline
+  08 e 09) precisa superar. Com `LOG_LEVEL=debug`, o log `products.listed` mostra `durationMs` e
+  `erpDurationMs` de cada listagem. Enquanto o ERP fake não simula latência (passo 16), o baseline
   mostra o caminho (uma ida ao ERP por acesso), não a lentidão.
 - **ERP fora ou lento:** a resposta é `503` em Problem Details (`CATALOG_UNAVAILABLE`) com
   `Retry-After: 5`, nunca `500` nem requisição pendurada. Não há retry dentro da requisição.
@@ -92,6 +117,15 @@ curl 'http://localhost:3000/products?page=1&limit=2'
   `products.stock_missing`. Na dúvida, não se vende o que não se sabe se existe.
 - **Quantidade exata (`availableQuantity`):** exposta por decisão consciente, sabendo que concorrentes
   podem coletá-la. A evolução é trocar o número por uma faixa (`available`, `low`, `sold_out`).
+- **Preço "de" (`compareAtPriceCents`):** só aparece quando é maior que o preço de venda. Se o ERP mandar
+  um valor menor ou igual, a vitrine devolve `null` e registra `products.invalid_compare_at_price`:
+  "de R$ 59,90 por R$ 69,90" seria informação errada ao cliente. O checkout cobra só o `priceCents`.
+- **Imagens:** na ordem do ERP (a primeira é a principal), com `alt` para acessibilidade. Produto sem foto
+  sai com `images: []` e o front decide o placeholder. As URLs da demo usam o domínio reservado
+  `images.casecellshop.example` (RFC 2606) e não carregam arquivo.
+- **Evoluções fora do escopo:** status ativo/inativo para esconder produtos descontinuados (o filtro tem
+  de ser no ERP, senão a paginação quebra), rota de detalhe `GET /products/{id}` e imagens numa CDN real
+  com tamanhos por dispositivo.
 - **Estoque de demonstração:** maioria com 50 unidades, alguns esgotados, alguns com 1 a 3 (para a demo
   de concorrência do checkout) e um produto sem linha de estoque. A API nunca insere dados ao subir com
   PostgreSQL: a seed é um comando (`make seed`), não migration, e rodar de novo não repõe estoque vendido.
