@@ -24,8 +24,9 @@ com commit atômico.
 
 ## 2. Caso de uso (`<módulo>/use-cases/`)
 
-- [ ] Classe com dependências no construtor; dependa de **portas** (tipos declarados pelo módulo) que
-      recebem e devolvem tipos de domínio, e peça só o que usa.
+- [ ] Classe com dependências no construtor; dependa de **portas** (`interface`, importada com
+      `import type` do próprio módulo ou do `index.ts` do módulo dono) que recebem e devolvem tipos de
+      domínio, e peça só o que usa.
 - [ ] Sem Hono, sem Drizzle, sem `process.env`, sem `new` de infraestrutura (o `pnpm lint` barra imports).
 - [ ] Recurso disputado? Update condicional ou compare-and-set no repositório, **nunca** check-then-act.
 - [ ] Efeito colateral? Defina a chave de idempotência.
@@ -34,8 +35,9 @@ com commit atômico.
 
 ## 3. Repositório e infraestrutura (`<módulo>/repositories/`, `<módulo>/database/`, `src/infra/`)
 
-- [ ] Repositório implementa a porta do caso de uso e recebe o `db` pelo construtor; nunca devolve
-      linhas do Drizzle (`InferSelectModel`).
+- [ ] Repositório declara `implements` da porta (`class DrizzleXRepository implements XRepository`) e
+      recebe o `db` pelo construtor; nunca devolve linhas do Drizzle (`InferSelectModel`).
+- [ ] O contrato fica no módulo dono da implementação; outro módulo importa só o tipo pelo `index.ts`.
 - [ ] Operação atômica inteira dentro de um método do repositório; não exponha `tx` ao caso de uso.
 - [ ] Tabela nova: schema em `<módulo>/database/`, reexportado em `src/infra/database/schema.ts`, e
       migration gerada com `pnpm db:generate`.

@@ -47,7 +47,7 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
    pelo `index.ts`. Dependências entram pelo construtor e só o composition root (`app.ts`/`server.ts`)
    instancia. Hono e Drizzle nunca chegam aos casos de uso: a fronteira é fiscalizada pelo `pnpm lint`
    (ver "Fronteiras e Acoplamento" em `prompts/01-setup.md`). Interface só onde há segunda
-   implementação real.
+   implementação real; contrato é `interface`, e toda classe que o implementa declara `implements`.
 2. **Cache é dica, não verdade.** Checkout nunca lê preço ou estoque do cache: preço vem da fonte e
    estoque é decidido pela reserva atômica.
 3. **Todo efeito colateral é idempotente:** checkout (`Idempotency-Key`), consumidor da fila
