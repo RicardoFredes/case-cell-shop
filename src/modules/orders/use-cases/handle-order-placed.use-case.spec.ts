@@ -1,5 +1,6 @@
 import { createTestLogger } from '@test/helpers/logger.js';
 import { describe, expect, it, vi } from 'vitest';
+import { ErpInvoiceRejectedError, type ErpService } from '@/infra/erp/index.js';
 import type { QueueMessage } from '@/infra/queue/index.js';
 import type { OrderPlacedEvent } from '@/modules/orders/events/order-placed.event.js';
 import type { OrderRepository, PlacedOrder } from '@/modules/orders/repositories/order.repository.js';
@@ -37,11 +38,26 @@ const makePlacedOrder = (overrides: Partial<PlacedOrder> = {}): PlacedOrder => (
   ...overrides,
 });
 
+const INVOICE_ID = 'nf-1';
+const ERP_TIMEOUT_MS = 20;
+
 const makeSut = () => {
-  const findById = vi.fn<OrderRepository['findById']>().mockResolvedValue(makePlacedOrder());
+  const orders = {
+    findById: vi.fn<OrderRepository['findById']>().mockResolvedValue(makePlacedOrder()),
+    claimInvoicing: vi.fn<OrderRepository['claimInvoicing']>().mockResolvedValue(true),
+    markInvoiced: vi.fn<OrderRepository['markInvoiced']>().mockResolvedValue(true),
+    markReconciling: vi.fn<OrderRepository['markReconciling']>().mockResolvedValue(true),
+    markFailed: vi.fn<OrderRepository['markFailed']>().mockResolvedValue(true),
+  };
+  const createInvoice = vi.fn<ErpService['createInvoice']>().mockResolvedValue({ invoiceId: INVOICE_ID });
   const { logger, lines } = createTestLogger();
-  const sut = new HandleOrderPlacedUseCase({ orders: { findById }, logger });
-  return { sut, findById, lines };
+  const sut = new HandleOrderPlacedUseCase({
+    orders,
+    erp: { createInvoice },
+    erpTimeoutMs: ERP_TIMEOUT_MS,
+    logger,
+  });
+  return { sut, findById: orders.findById, orders, createInvoice, lines };
 };
 
 describe('HandleOrderPlacedUseCase', () => {
@@ -93,6 +109,82 @@ describe('HandleOrderPlacedUseCase', () => {
       );
       expect(lines).not.toContainEqual(expect.objectContaining({ event: 'order_event.received' }));
     });
+
+    it('does not call the ERP when another delivery already claimed the order', async () => {
+      // Arrange
+      const { sut, orders, createInvoice, lines } = makeSut();
+      orders.claimInvoicing.mockResolvedValue(false);
+
+      // Act
+      await sut.execute(makeMessage());
+
+      // Assert
+      expect(createInvoice).not.toHaveBeenCalled();
+      expect(lines).toContainEqual(
+        expect.objectContaining({ event: 'order_event.duplicate', orderId: ORDER_ID }),
+      );
+    });
+
+    it('marks the order FAILED with our reason when the ERP rejects it', async () => {
+      // Arrange
+      const { sut, orders, createInvoice, lines } = makeSut();
+      createInvoice.mockRejectedValue(new ErpInvoiceRejectedError('total difere da soma dos itens'));
+
+      // Act
+      await sut.execute(makeMessage());
+
+      // Assert
+      expect(orders.markFailed).toHaveBeenCalledWith(ORDER_ID, 'erp_rejected');
+      expect(orders.markInvoiced).not.toHaveBeenCalled();
+      expect(orders.markReconciling).not.toHaveBeenCalled();
+      expect(lines).toContainEqual(
+        expect.objectContaining({
+          level: 'warn',
+          event: 'order.invoice_rejected',
+          orderId: ORDER_ID,
+          reason: 'erp_rejected',
+          erpMessage: 'total difere da soma dos itens',
+        }),
+      );
+    });
+
+    it('moves the order to RECONCILING, aborts the call and does not rethrow when the ERP times out', async () => {
+      // Arrange
+      const { sut, orders, createInvoice, lines } = makeSut();
+      let signal: AbortSignal | undefined;
+      createInvoice.mockImplementation((_, options) => {
+        signal = options?.signal;
+        return new Promise<never>(() => {});
+      });
+
+      // Act
+      const run = sut.execute(makeMessage());
+
+      // Assert
+      await expect(run).resolves.toBeUndefined();
+      expect(signal?.aborted).toBe(true);
+      expect(orders.markReconciling).toHaveBeenCalledWith(ORDER_ID, 'timeout');
+      expect(orders.markFailed).not.toHaveBeenCalled();
+      expect(lines).toContainEqual(
+        expect.objectContaining({ level: 'warn', event: 'order.invoice_uncertain', reason: 'timeout' }),
+      );
+    });
+
+    it('moves the order to RECONCILING when the ERP fails technically', async () => {
+      // Arrange
+      const { sut, orders, createInvoice, lines } = makeSut();
+      createInvoice.mockRejectedValue(new Error('conexão recusada'));
+
+      // Act
+      await sut.execute(makeMessage());
+
+      // Assert
+      expect(orders.markReconciling).toHaveBeenCalledWith(ORDER_ID, 'error');
+      expect(orders.markFailed).not.toHaveBeenCalled();
+      expect(lines).toContainEqual(
+        expect.objectContaining({ level: 'warn', event: 'order.invoice_uncertain', reason: 'error' }),
+      );
+    });
   });
 
   describe('happy path', () => {
@@ -111,6 +203,36 @@ describe('HandleOrderPlacedUseCase', () => {
           event: 'order_event.received',
           orderId: ORDER_ID,
           eventId: EVENT_ID,
+          correlationId: CORRELATION_ID,
+        }),
+      );
+    });
+
+    it('claims the order, invoices it with the event data and marks it INVOICED', async () => {
+      // Arrange
+      const { sut, orders, createInvoice, lines } = makeSut();
+
+      // Act
+      await sut.execute(makeMessage());
+
+      // Assert
+      expect(orders.claimInvoicing).toHaveBeenCalledWith(ORDER_ID);
+      expect(createInvoice).toHaveBeenCalledWith(
+        {
+          orderId: ORDER_ID,
+          items: [{ productId: 'a', quantity: 2, unitPriceCents: 4990 }],
+          totalCents: 9980,
+          currency: 'BRL',
+        },
+        { signal: expect.any(AbortSignal) },
+      );
+      expect(orders.markInvoiced).toHaveBeenCalledWith(ORDER_ID, INVOICE_ID);
+      expect(lines).toContainEqual(
+        expect.objectContaining({
+          level: 'info',
+          event: 'order.invoiced',
+          orderId: ORDER_ID,
+          invoiceId: INVOICE_ID,
           correlationId: CORRELATION_ID,
         }),
       );

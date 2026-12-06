@@ -97,7 +97,7 @@ describe('database config', () => {
     });
   });
 
-  it('applies ERP timeout defaults for the catalog and the checkout pricing', () => {
+  it('applies ERP timeout defaults for the catalog, the checkout pricing and the invoice', () => {
     // Arrange
     const env = {};
 
@@ -105,7 +105,11 @@ describe('database config', () => {
     const config = loadConfig(env);
 
     // Assert
-    expect(config).toMatchObject({ ERP_CATALOG_TIMEOUT_MS: 1_500, ERP_PRICING_TIMEOUT_MS: 1_500 });
+    expect(config).toMatchObject({
+      ERP_CATALOG_TIMEOUT_MS: 1_500,
+      ERP_PRICING_TIMEOUT_MS: 1_500,
+      ERP_INVOICE_TIMEOUT_MS: 3_000,
+    });
   });
 });
 

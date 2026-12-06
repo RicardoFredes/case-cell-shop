@@ -30,6 +30,8 @@ const envSchema = z.object({
   ERP_CATALOG_TIMEOUT_MS: z.coerce.number().int().positive().default(1_500),
   // Checkout deadline for confirming ERP prices; when exceeded the response is 503 and nothing is reserved.
   ERP_PRICING_TIMEOUT_MS: z.coerce.number().int().positive().default(1_500),
+  // Worker deadline for the ERP to issue the invoice; when exceeded the order goes to RECONCILING, never FAILED.
+  ERP_INVOICE_TIMEOUT_MS: z.coerce.number().int().positive().default(3_000),
   // With REDIS_URL the catalog cache is Redis (shared between instances); without it, in memory.
   REDIS_URL: z
     .string()

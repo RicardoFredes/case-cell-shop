@@ -66,6 +66,7 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     erp: new FakeErpService(),
     erpCatalogTimeoutMs: TEST_ERP_TIMEOUT_MS,
     erpPricingTimeoutMs: TEST_ERP_TIMEOUT_MS,
+    erpInvoiceTimeoutMs: TEST_ERP_TIMEOUT_MS,
     // A fresh cache per app: no test sees entries cached by another.
     catalogCache: new MemoryCache({ maxEntries: 1_000 }),
     catalogCacheStrategy: TEST_CATALOG_CACHE_STRATEGY,

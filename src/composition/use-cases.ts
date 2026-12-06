@@ -14,7 +14,7 @@ import {
 import { ListProductsUseCase } from '@/modules/products/index.js';
 
 type UseCasesSources = {
-  config: Pick<Config, 'ERP_CATALOG_TIMEOUT_MS' | 'ERP_PRICING_TIMEOUT_MS'>;
+  config: Pick<Config, 'ERP_CATALOG_TIMEOUT_MS' | 'ERP_PRICING_TIMEOUT_MS' | 'ERP_INVOICE_TIMEOUT_MS'>;
   infra: Pick<Infra, 'database' | 'erp' | 'catalogCache'>;
   logger: Logger;
 };
@@ -28,6 +28,8 @@ export type UseCasesDeps = {
   erpCatalogTimeoutMs: number;
   /** Checkout deadline for confirming prices in the ERP. The default lives only in `config.ts`. */
   erpPricingTimeoutMs: number;
+  /** Worker deadline for the ERP to issue the invoice. The default lives only in `config.ts`. */
+  erpInvoiceTimeoutMs: number;
   /** One instance per process (or a shared Redis): requests only see each other's entries through it. */
   catalogCache: Cache;
   /** Fresh, stale-while-revalidate and stale-if-error times for the ERP catalog. */
@@ -42,6 +44,7 @@ export function useCasesDepsFrom({ config, infra, logger }: UseCasesSources): Us
     erp: infra.erp,
     erpCatalogTimeoutMs: config.ERP_CATALOG_TIMEOUT_MS,
     erpPricingTimeoutMs: config.ERP_PRICING_TIMEOUT_MS,
+    erpInvoiceTimeoutMs: config.ERP_INVOICE_TIMEOUT_MS,
     catalogCache: infra.catalogCache,
     // The catalog carries prices, which change often: short strategy.
     catalogCacheStrategy: CACHE_STRATEGIES.short,
@@ -69,8 +72,13 @@ export function createUseCases(deps: UseCasesDeps) {
   const orders = new DrizzleOrderRepository(db);
   const placeOrder = new PlaceOrderUseCase({ erp, orders, logger, erpTimeoutMs: deps.erpPricingTimeoutMs });
   const getOrderStatus = new GetOrderStatusUseCase({ orders });
-  // Worker: consumes order.placed from the queue.
-  const handleOrderPlaced = new HandleOrderPlacedUseCase({ orders, logger });
+  // Worker: consumes order.placed from the queue and invoices the order in the ERP.
+  const handleOrderPlaced = new HandleOrderPlacedUseCase({
+    orders,
+    erp,
+    erpTimeoutMs: deps.erpInvoiceTimeoutMs,
+    logger,
+  });
 
   return { listProducts, placeOrder, getOrderStatus, handleOrderPlaced };
 }

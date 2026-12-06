@@ -1,11 +1,21 @@
 import { randomUUID } from 'node:crypto';
+import { seedProduct } from '@test/helpers/erp.js';
+import { createTestLogger } from '@test/helpers/logger.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, type Database, migrateDatabase } from '@/infra/database/client.js';
 import { outboxEvents } from '@/infra/database/schema.js';
+import { FakeErpService } from '@/infra/erp/index.js';
 import { createLogger } from '@/infra/telemetry/logger.js';
 import { productStock, seedStock } from '@/modules/inventory/index.js';
-import { DrizzleOrderRepository, orderItems, orders } from '@/modules/orders/index.js';
+import {
+  DrizzleOrderRepository,
+  HandleOrderPlacedUseCase,
+  orderItems,
+  orders,
+} from '@/modules/orders/index.js';
+
+const PRODUCT = seedProduct(3);
 
 /**
  * PGlite serves one connection at a time, so there the test proves the rule. Real concurrency is proven
@@ -93,5 +103,47 @@ describe.each(backends)('order invoicing under concurrency ($name)', ({ url }) =
 
     // Assert
     expect(results.filter(Boolean)).toHaveLength(1);
+  });
+
+  it('calls the ERP once when five deliveries of the same event run at the same time', async () => {
+    // Arrange
+    await seedStock(database, [{ productId: PRODUCT.id, available: 5 }]);
+    const repository = new DrizzleOrderRepository(database.db);
+    const erp = new FakeErpService();
+    const { logger, lines } = createTestLogger();
+    const consumer = new HandleOrderPlacedUseCase({ orders: repository, erp, erpTimeoutMs: 5_000, logger });
+    const orderId = randomUUID();
+    await repository.placeOrder({
+      orderId,
+      idempotencyKey: randomUUID(),
+      requestHash: 'hash',
+      totalCents: PRODUCT.priceCents,
+      currency: 'BRL',
+      items: [{ productId: PRODUCT.id, quantity: 1, unitPriceCents: PRODUCT.priceCents }],
+      correlationId: 'corr',
+    });
+    const [event] = await database.db
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, orderId));
+    if (!event) throw new Error('esperava o evento do pedido no outbox');
+    const message = {
+      id: event.id,
+      type: event.type,
+      payload: event.payload,
+      correlationId: event.correlationId,
+    };
+
+    // Act
+    await Promise.all(Array.from({ length: 5 }, () => consumer.execute(message)));
+
+    // Assert
+    expect(erp.issuedInvoices()).toHaveLength(1);
+    const [order] = await database.db
+      .select({ status: orders.status })
+      .from(orders)
+      .where(eq(orders.id, orderId));
+    expect(order?.status).toBe('INVOICED');
+    expect(lines.filter((line) => line.event === 'order.invoiced')).toHaveLength(1);
   });
 });
