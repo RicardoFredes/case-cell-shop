@@ -52,6 +52,7 @@ Com a API de pé em `http://localhost:3000`:
 | `POST /checkout` | Inicia a compra: confirma preços, reserva o estoque e responde `202` com o pedido `PENDING` |
 | `GET /orders/{orderId}/status` | Acompanha o pedido (destino do `Location` do checkout) |
 | `PUT /devtools/orders/{orderId}/status` | Só fora de produção: força um desfecho do worker num pedido `PENDING` |
+| `GET`/`PUT`/`DELETE /devtools/erp/faults` | Só fora de produção: liga e desliga falhas simuladas do ERP com a API no ar |
 | `GET /health` | Liveness: o processo está de pé |
 | `GET /ready` | Readiness: estado do banco e do cache em `checks`; só o banco fora dá `503` (Problem Details com os mesmos `checks`) |
 | `GET /docs` | Documentação interativa (Scalar) |
@@ -450,6 +451,38 @@ Para acompanhar cada caminho à mão:
 
 As rotas `/devtools` só existem fora de produção (`NODE_ENV !== 'production'`) e aparecem no `/docs` com a
 tag `devtools`.
+
+### ERP instável
+
+O `FakeErpService` responde em menos de 1 ms e nunca falha. Para ver os caminhos de falha rodando a API
+(timeout, `503`, fallback do cache, `RECONCILING`), fora de produção o ERP passa pelo `UnstableErpService`,
+um decorator que injeta latência e falhas. A configuração muda com a API no ar e vale na hora para a vitrine,
+o checkout e o worker. A API sempre sobe com o ERP saudável, e um restart zera as falhas.
+
+```bash
+curl -X PUT localhost:3000/devtools/erp/faults/scenarios/down   # aplica um cenário pronto
+curl localhost:3000/devtools/erp/faults                         # configuração em vigor
+curl -X DELETE localhost:3000/devtools/erp/faults               # volta ao ERP saudável
+```
+
+| Cenário | Configuração | O que mostra |
+|---|---|---|
+| `slow` | Latência de 800 ms + jitter de até 400 ms | Ganho do cache: `erp;dur` alto no `miss` e `0` no `hit` do `Server-Timing` |
+| `down` | Toda chamada falha | Vitrine em `stale-if-error` (ou `503` sem cache); checkout `503` sem reservar estoque |
+| `no-response` | Nenhuma chamada responde | Os timeouts: a vitrine e o checkout respondem `503` no prazo, nada fica pendurado |
+| `flaky` | 20% de falha, 10% sem resposta, 200 ms de latência | Mistura realista: backoff do refresh do cache |
+| `slow-invoicing` | Latência de 5 s só no `createInvoice` | Pedido `PENDING` por 3 s no status, até o timeout da fatura levar a `RECONCILING` |
+| `invoice-down` | Falha só no `createInvoice` | `RECONCILING` por erro do ERP |
+| `invoice-lost-response` | O ERP emite a nota e a resposta se perde | `RECONCILING`: a nota existe e a loja não sabe |
+
+Para uma combinação própria, `PUT /devtools/erp/faults` com `latencyMs`, `latencyJitterMs`, `failureRate`,
+`hangRate`, `lostResponseRate` (frações de 0 a 1, soma até 1) e `operations` (`listProducts`,
+`getProductsByIds`, `createInvoice`); campo ausente fica saudável. O log `erp.faults_changed` registra cada
+mudança, e `erp.fault_injected` (`debug`) registra cada falha sorteada.
+
+- **Só nesta instância:** a configuração fica em memória, então com várias instâncias cada uma tem a sua.
+- **Sem rejeição simulada:** o caminho `FAILED` se testa com `PUT /devtools/orders/{orderId}/status`.
+- **Em produção** não há decorator nem rota: o ERP entra direto.
 
 **Simplificações** (cada uma com o passo que a resolve):
 - **Worker no processo da API:** a fila em memória não atravessa processos, então API e worker sobem
