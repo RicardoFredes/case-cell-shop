@@ -69,8 +69,8 @@ Nunca commite direto na `main`, exceto o merge da `develop`.
 | `chore` | ferramental, dependências, configuração de build |
 | `ci` | pipeline de CI |
 
-**Escopos:** `catalog`, `checkout`, `orders`, `billing`, `db`, `erp`, `observability`, `http`, `infra`,
-`lib`, `docs`, `agents` (arquivos para agentes de IA). Mudança transversal sem escopo claro: omita o escopo.
+**Escopos:** `catalog`, `inventory`, `checkout`, `orders`, `billing`, `db`, `erp`, `observability`, `http`,
+`infra`, `lib`, `docs`, `prompts` (arquivos de `prompts/`), `agents` (AGENTS.md e skills em `.claude/skills/`). Mudança transversal sem escopo claro: omita o escopo.
 
 **Breaking change:** `!` depois do escopo e rodapé `BREAKING CHANGE: <o que quebra e como migrar>`.
 
