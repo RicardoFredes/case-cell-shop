@@ -132,6 +132,47 @@
           }
         }
       }
+    },
+    {
+      "includes": ["src/composition/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["hono", "hono/*", "@hono/*"],
+                    "message": "Fronteira (prompts/01-setup.md): composition/ monta o grafo de objetos sem o framework HTTP; Hono só entra em http/, app.ts e server.ts."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/app.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["./modules/*/index.js"],
+                    "importNamePattern": "(Drizzle[A-Za-z]+Repository|[A-Za-z]+UseCase)",
+                    "message": "Fronteira (prompts/01-setup.md): o app.ts recebe os casos de uso prontos de createUseCases (src/composition/use-cases.ts); não instancie repositório nem caso de uso aqui."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }
