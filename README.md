@@ -490,6 +490,41 @@ mudança, e `erp.fault_injected` (`debug`) registra cada falha sorteada.
 - **Sem rejeição simulada:** o caminho `FAILED` se testa com `PUT /devtools/orders/{orderId}/status`.
 - **Em produção** não há decorator nem rota: o ERP entra direto.
 
+### Retry e DLQ
+
+Quando o worker lança erro, a queue faz retry com **backoff exponencial e full jitter** e, esgotados os
+attempts, guarda a mensagem numa **DLQ** no banco. Nenhuma mensagem some em silêncio.
+
+- **O retry repete o handler, não a chamada ao ERP.** O claim do faturamento impede a segunda chamada:
+
+  | Situação | Tratamento |
+  |---|---|
+  | Banco fora antes do claim | Retry: nada foi feito ainda |
+  | ERP com timeout ou erro técnico | Sem retry: `RECONCILING` (chamar de novo poderia faturar duas vezes) |
+  | ERP rejeita o pedido | Sem retry: `FAILED` |
+  | Falha ao gravar o desfecho depois da resposta do ERP | Retry: a nova delivery encontra o claim e deixa o pedido para a reconciliação. O log `order.outcome_not_recorded` guarda o `invoiceId` |
+  | Payload inválido ou pedido inexistente | Direto para a DLQ (`NonRetryableMessageError`) |
+
+- **Backoff com jitter:** o delay antes do attempt `n + 1` é sorteado entre 0 e
+  `min(QUEUE_RETRY_MAX_MS, QUEUE_RETRY_BASE_MS × 2^(n−1))`. O jitter espalha os retries: sem ele, as
+  mensagens que falharam juntas (o banco caiu para todas) voltariam todas no mesmo instante. Com os padrões
+  (`QUEUE_MAX_ATTEMPTS=5`, base 1 s), são até cerca de 15 s antes da DLQ.
+- **Sem bloquear a queue:** a mensagem espera o retry fora da queue, e as outras seguem sendo entregues.
+- **DLQ no banco** (`dead_letter_messages`): guarda a mensagem inteira (payload, `correlation_id`), os
+  attempts, o motivo (`max_attempts`, `non_retryable` ou `shutdown`) e o último erro. No shutdown, o que
+  aguardava retry vai para a DLQ em vez de se perder. Se nem a DLQ gravar, a mensagem vai inteira para um
+  log `fatal` (`queue.dead_letter_failed`).
+- **Logs:** `queue.retry_scheduled` e `queue.dead_lettered`, com o `correlationId` do checkout.
+
+Para consultar a DLQ com `make psql`:
+
+```sql
+select message_id, type, reason, attempts, last_error, dead_lettered_at
+from dead_letter_messages order by dead_lettered_at desc;
+```
+
+O reprocessamento das mensagens da DLQ vem num passo seguinte (operação).
+
 **Simplificações** (cada uma com o passo que a resolve):
 - **Worker no processo da API:** a fila em memória não atravessa processos, então API e worker sobem
   juntos no `server.ts`. Em produção, o padrão é separar em dois entrypoints (API e worker), para escalar,
@@ -498,8 +533,6 @@ mudança, e `erp.fault_injected` (`debug`) registra cada falha sorteada.
   vem junto com o RabbitMQ: um novo entrypoint só para o worker.
 - **Mensagens só em memória:** se o processo cair, as mensagens já publicadas e não processadas se perdem
   (o outbox já as marcou como publicadas). O RabbitMQ, com fila durável e confirmação, fecha essa lacuna.
-- **Falha no worker descarta a mensagem:** fica registrada no log (`queue.handler_failed`). O retry com
-  backoff e a DLQ vêm num passo seguinte desta série.
 - **Pedido parado até a reconciliação:** um pedido em `RECONCILING`, ou `PENDING` com a reivindicação
   feita e sem resposta (o processo caiu durante a chamada ao ERP), fica parado até o job de reconciliação,
   que vem num passo seguinte. Nenhuma entrega chama o ERP de novo para ele.
