@@ -6,6 +6,7 @@ import { createLogger } from '../../src/infra/telemetry/logger.js';
 import { productStock, seedStock } from '../../src/modules/inventory/index.js';
 import { orderItems, orders } from '../../src/modules/orders/index.js';
 import { createTestApp } from '../helpers/app.js';
+import type { TestClient } from '../helpers/client.js';
 
 /** Produto da seed do ERP pela posição; falha cedo se a seed encolher. */
 const seedProduct = (index: number) => {
@@ -42,17 +43,13 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
 
   const makeSut = () => createTestApp({ database, erp: new FakeErpService() });
 
-  const checkout = (app: ReturnType<typeof makeSut>['app'], products: (typeof A)[]) =>
-    app.request('/checkout', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        items: products.map((product) => ({
-          productId: product.id,
-          quantity: 1,
-          expectedUnitPriceCents: product.priceCents,
-        })),
-      }),
+  const checkout = (client: TestClient, products: (typeof A)[]) =>
+    client.post('/checkout', {
+      items: products.map((product) => ({
+        productId: product.id,
+        quantity: 1,
+        expectedUnitPriceCents: product.priceCents,
+      })),
     });
 
   const availableOf = async (productId: string) => {
@@ -66,10 +63,10 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
   it('never sells beyond the stock: 50 simultaneous checkouts for 5 units', async () => {
     // Arrange
     await seedStock(database, [{ productId: A.id, available: 5 }]);
-    const { app } = makeSut();
+    const { client } = makeSut();
 
     // Act
-    const responses = await Promise.all(Array.from({ length: 50 }, () => checkout(app, [A])));
+    const responses = await Promise.all(Array.from({ length: 50 }, () => checkout(client, [A])));
 
     // Assert
     const statuses = responses.map((res) => res.status);
@@ -85,10 +82,10 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
       { productId: A.id, available: 1 },
       { productId: B.id, available: 1 },
     ]);
-    const { app } = makeSut();
+    const { client } = makeSut();
 
     // Act
-    const responses = await Promise.all([checkout(app, [A, B]), checkout(app, [B, A])]);
+    const responses = await Promise.all([checkout(client, [A, B]), checkout(client, [B, A])]);
 
     // Assert
     expect(responses.map((res) => res.status).sort()).toEqual([202, 409]);

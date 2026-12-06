@@ -17,24 +17,24 @@ describe('GET /ready', () => {
     // Arrange
     const database = await createTestDatabase();
     await database.close();
-    const { app, lines } = makeSut(database);
+    const { client, lines } = makeSut(database);
 
     // Act
-    const res = await app.request('/ready');
+    const res = await client.get('/ready');
 
     // Assert
     expect(res.status).toBe(503);
     expect(res.headers.get('content-type')).toBe('application/problem+json');
-    expect(await res.json()).toMatchObject({ status: 503, code: 'NOT_READY' });
+    expect(res.body).toMatchObject({ status: 503, code: 'NOT_READY' });
     expect(lines).toContainEqual(expect.objectContaining({ event: 'readiness.failed', check: 'database' }));
   });
 
   it('returns 503 when ping times out', async () => {
     // Arrange
-    const { app } = makeSut({ ping: () => Promise.reject(new TimeoutError('db.ping', 1_000)) });
+    const { client } = makeSut({ ping: () => Promise.reject(new TimeoutError('db.ping', 1_000)) });
 
     // Act
-    const res = await app.request('/ready');
+    const res = await client.get('/ready');
 
     // Assert
     expect(res.status).toBe(503);
@@ -42,10 +42,10 @@ describe('GET /ready', () => {
 
   it('GET /health still returns 200 with the database down (liveness only)', async () => {
     // Arrange
-    const { app } = makeSut({ ping: () => Promise.reject(new Error('banco fora')) });
+    const { client } = makeSut({ ping: () => Promise.reject(new Error('banco fora')) });
 
     // Act
-    const res = await app.request('/health');
+    const res = await client.get('/health');
 
     // Assert
     expect(res.status).toBe(200);
@@ -53,12 +53,12 @@ describe('GET /ready', () => {
 
   it('appears in the OpenAPI spec with 200 and 503 responses', async () => {
     // Arrange
-    const { app } = makeSut();
+    const { client } = makeSut();
 
     // Act
-    const spec = (await (await app.request('/openapi.json')).json()) as {
+    const { body: spec } = await client.get<{
       paths: Record<string, { get: { responses: Record<string, unknown> } }>;
-    };
+    }>('/openapi.json');
 
     // Assert
     expect(Object.keys(spec.paths['/ready']?.get.responses ?? {})).toEqual(['200', '503']);
@@ -66,13 +66,13 @@ describe('GET /ready', () => {
 
   it('returns 200 when the database answers ping', async () => {
     // Arrange
-    const { app } = makeSut(await makeTestDatabase());
+    const { client } = makeSut(await makeTestDatabase());
 
     // Act
-    const res = await app.request('/ready');
+    const res = await client.get('/ready');
 
     // Assert
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ status: 'ready', checks: { database: 'ok' } });
+    expect(res.body).toEqual({ status: 'ready', checks: { database: 'ok' } });
   });
 });

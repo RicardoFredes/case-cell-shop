@@ -79,7 +79,7 @@ skill `.claude/skills/testing/SKILL.md`.
 
 - [ ] Caso de uso com implementações falsas das portas e relógio controlado (`<caso>.use-case.spec.ts`).
 - [ ] Repositório com SQL real no PGlite (`createTestDatabase`), em `test/<área>/`.
-- [ ] Integração HTTP via `app.request()` cobrindo sucesso e cada erro do contrato, em `test/<área>/`.
+- [ ] Integração HTTP via `client` do `createTestApp` cobrindo sucesso e cada erro do contrato, em `test/<área>/`.
 - [ ] Concorrência real (`Promise.all`) quando houver recurso disputado, com asserção da invariante;
       rode também contra PostgreSQL real (`TEST_DATABASE_URL`), porque o PGlite serializa conexões.
 - [ ] Caminho de falha: timeout, retry, DLQ ou fallback, conforme o caso.

@@ -3,24 +3,24 @@ import { createTestApp } from '../helpers/app.js';
 
 /** App com uma rota parametrizada e uma que falha, para observar o log de cada requisição. */
 function makeSut() {
-  const { app, lines } = createTestApp();
+  const { app, client, lines } = createTestApp();
   app.get('/items/:id', (c) => c.json({ id: c.req.param('id') }));
   app.get('/boom', () => {
     throw new Error('falha');
   });
   const levelOf = (path: string) => lines.find((l) => l.event === 'http.request' && l.path === path)?.level;
-  return { app, lines, levelOf };
+  return { client, lines, levelOf };
 }
 
 describe('structured logger', () => {
   it('uses warn for 4xx, error for 5xx and debug for the health check', async () => {
     // Arrange
-    const { app, levelOf } = makeSut();
+    const { client, levelOf } = makeSut();
 
     // Act
-    await app.request('/nao-existe');
-    await app.request('/boom');
-    await app.request('/health');
+    await client.get('/nao-existe');
+    await client.get('/boom');
+    await client.get('/health');
 
     // Assert
     expect(levelOf('/nao-existe')).toBe('warn');
@@ -30,10 +30,10 @@ describe('structured logger', () => {
 
   it('logs the request with event, route, status, duration and correlation ids', async () => {
     // Arrange
-    const { app, lines } = makeSut();
+    const { client, lines } = makeSut();
 
     // Act
-    const res = await app.request('/items/7', { headers: { 'x-correlation-id': 'jornada-1' } });
+    const res = await client.get('/items/7', { headers: { 'x-correlation-id': 'jornada-1' } });
 
     // Assert
     const log = lines.find((l) => l.event === 'http.request');

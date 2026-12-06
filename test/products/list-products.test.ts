@@ -52,14 +52,14 @@ describe('GET /products', () => {
       // Arrange
       const erp = new FakeErpService();
       const listProducts = vi.spyOn(erp, 'listProducts');
-      const { app } = makeSut({ erp });
+      const { client } = makeSut({ erp });
 
       // Act
-      const res = await app.request(`/products?${query}`);
+      const res = await client.get(`/products?${query}`);
 
       // Assert
       expect(res.status).toBe(422);
-      expect(await res.json()).toMatchObject({
+      expect(res.body).toMatchObject({
         code: 'VALIDATION_ERROR',
         errors: [expect.objectContaining({ field })],
       });
@@ -70,10 +70,10 @@ describe('GET /products', () => {
   describe('business rules', () => {
     it('shows a product without a stock row as out of stock', async () => {
       // Arrange
-      const { app } = makeSut();
+      const { client } = makeSut();
 
       // Act
-      const body = (await (await app.request('/products')).json()) as ProductsBody;
+      const { body } = await client.get<ProductsBody>('/products');
 
       // Assert
       expect(body.data.items[2]).toMatchObject({ id: THIRD.id, availableQuantity: 0, inStock: false });
@@ -84,16 +84,16 @@ describe('GET /products', () => {
     it('returns 503 CATALOG_UNAVAILABLE with Retry-After when the ERP fails', async () => {
       // Arrange
       const erp = makeErpDouble(() => Promise.reject(new Error('ERP fora do ar')));
-      const { app, lines } = makeSut({ erp });
+      const { client, lines } = makeSut({ erp });
 
       // Act
-      const res = await app.request('/products');
+      const res = await client.get('/products');
 
       // Assert
       expect(res.status).toBe(503);
       expect(res.headers.get('content-type')).toBe('application/problem+json');
       expect(res.headers.get('retry-after')).toBe('5');
-      expect(await res.json()).toMatchObject({
+      expect(res.body).toMatchObject({
         status: 503,
         code: 'CATALOG_UNAVAILABLE',
         title: 'Catalog Unavailable',
@@ -105,17 +105,17 @@ describe('GET /products', () => {
     it('returns 503 at the configured deadline when the ERP never answers', async () => {
       // Arrange
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      const { app } = makeSut({ erp: makeErpDouble(() => new Promise<never>(() => {})) });
+      const { client } = makeSut({ erp: makeErpDouble(() => new Promise<never>(() => {})) });
 
       try {
         // Act
-        const pending = app.request('/products');
+        const pending = client.get('/products');
         await vi.advanceTimersByTimeAsync(ERP_TIMEOUT_MS);
         const res = await pending;
 
         // Assert
         expect(res.status).toBe(503);
-        expect(await res.json()).toMatchObject({ code: 'CATALOG_UNAVAILABLE' });
+        expect(res.body).toMatchObject({ code: 'CATALOG_UNAVAILABLE' });
       } finally {
         vi.useRealTimers();
       }
@@ -125,10 +125,10 @@ describe('GET /products', () => {
   describe('edge cases', () => {
     it('uses the default pagination (page 1, limit 20) without query params', async () => {
       // Arrange
-      const { app } = makeSut();
+      const { client } = makeSut();
 
       // Act
-      const body = (await (await app.request('/products')).json()) as ProductsBody;
+      const { body } = await client.get<ProductsBody>('/products');
 
       // Assert
       expect(body.meta.pagination).toMatchObject({ page: 1, limit: 20 });
@@ -138,11 +138,11 @@ describe('GET /products', () => {
       // Arrange
       const erp = new FakeErpService();
       const listProducts = vi.spyOn(erp, 'listProducts');
-      const { app } = makeSut({ erp });
+      const { client } = makeSut({ erp });
 
       // Act
-      await app.request('/products');
-      await app.request('/products');
+      await client.get('/products');
+      await client.get('/products');
 
       // Assert
       expect(listProducts).toHaveBeenCalledTimes(2);
@@ -151,11 +151,11 @@ describe('GET /products', () => {
     it('shows a compare-at price changed in the ERP on the very next request', async () => {
       // Arrange
       const erp = new FakeErpService();
-      const { app } = makeSut({ erp });
+      const { client } = makeSut({ erp });
       erp.updateProduct(FIRST.id, { compareAtPriceCents: FIRST.priceCents + 2000 });
 
       // Act
-      const body = (await (await app.request('/products')).json()) as ProductsBody;
+      const { body } = await client.get<ProductsBody>('/products');
 
       // Assert
       expect(body.data.items[0]).toMatchObject({
@@ -167,12 +167,12 @@ describe('GET /products', () => {
     it('shows a price changed in the ERP on the very next request (no cache yet)', async () => {
       // Arrange
       const erp = new FakeErpService();
-      const { app } = makeSut({ erp });
-      await app.request('/products');
+      const { client } = makeSut({ erp });
+      await client.get('/products');
       erp.updateProduct(FIRST.id, { priceCents: 1990 });
 
       // Act
-      const body = (await (await app.request('/products')).json()) as ProductsBody;
+      const { body } = await client.get<ProductsBody>('/products');
 
       // Assert
       expect(body.data.items[0]).toMatchObject({ id: FIRST.id, priceCents: 1990 });
@@ -182,13 +182,13 @@ describe('GET /products', () => {
   describe('happy path', () => {
     it('documents GET /products with 200, 422 and 503 in OpenAPI', async () => {
       // Arrange
-      const { app } = makeSut();
+      const { client } = makeSut();
 
       // Act
-      const spec = (await (await app.request('/openapi.json')).json()) as {
+      const { body: spec } = await client.get<{
         paths: Record<string, Record<string, { responses: Record<string, unknown> }>>;
         components: { schemas: Record<string, unknown> };
-      };
+      }>('/openapi.json');
 
       // Assert
       expect(Object.keys(spec.paths['/products']?.get?.responses ?? {})).toEqual(
@@ -199,12 +199,12 @@ describe('GET /products', () => {
 
     it('registers ProductImage in OpenAPI', async () => {
       // Arrange
-      const { app } = makeSut();
+      const { client } = makeSut();
 
       // Act
-      const spec = (await (await app.request('/openapi.json')).json()) as {
+      const { body: spec } = await client.get<{
         components: { schemas: Record<string, unknown> };
-      };
+      }>('/openapi.json');
 
       // Assert
       expect(spec.components.schemas).toHaveProperty('ProductImage');
@@ -212,14 +212,14 @@ describe('GET /products', () => {
 
     it('returns 200 with the paginated envelope, ERP data and store availability', async () => {
       // Arrange
-      const { app } = makeSut();
+      const { client } = makeSut();
 
       // Act
-      const res = await app.request('/products?page=1&limit=20');
+      const res = await client.get<ProductsBody>('/products?page=1&limit=20');
 
       // Assert
       expect(res.status).toBe(200);
-      const body = (await res.json()) as ProductsBody;
+      const { body } = res;
       expect(body.data.items).toHaveLength(20);
       expect(body.data.items[0]).toEqual({
         id: FIRST.id,

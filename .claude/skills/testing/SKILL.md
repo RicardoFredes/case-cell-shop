@@ -13,8 +13,8 @@ Copilot, Gemini) e para pessoas. A decisão de onde cada teste fica está em `pr
 | Tipo | Onde | O que é |
 |---|---|---|
 | Unidade | `src/**/<arquivo>.spec.ts`, ao lado do arquivo testado | Uma classe ou função isolada, com dublês. Sem app HTTP, banco, rede, arquivo ou `process.env`. |
-| Integração | `test/<área>/*.test.ts` (`test/http/`, `test/products/`...) | Atravessa camadas: `app.request()`, SQL real no PGlite ou no PostgreSQL. |
-| Helpers | `test/helpers/` | `createTestApp`, `createTestDatabase`, `createTestLogger`. |
+| Integração | `test/<área>/*.test.ts` (`test/http/`, `test/products/`...) | Atravessa camadas: requisições pelo `client` do `createTestApp`, SQL real no PGlite ou no PostgreSQL. |
+| Helpers | `test/helpers/` | `createTestApp`, `createTestClient`, `createTestDatabase`, `createTestLogger`. |
 
 - Nomes de `describe`/`it` em inglês, **sem** o prefixo "should": `'returns 503 when the ERP times out'`.
 - Comentários dentro do teste em português; os rótulos `// Arrange`, `// Act` e `// Assert` ficam em inglês.
@@ -36,8 +36,18 @@ Copilot, Gemini) e para pessoas. A decisão de onde cada teste fica está em `pr
   própria função. Use `makeSut` quando houver construção, dependências ou estado a montar.
 - Na integração, `createTestApp(overrides?: Partial<AppDeps>)` (`test/helpers/app.ts`) faz o papel de
   `makeSut`: monta a app com as dependências padrão de teste (logger de teste, banco saudável,
-  `FakeErpService`) e devolve `{ app, lines, deps }`. Dependência que o teste precisa controlar é criada
-  no próprio teste e passada no override (ex.: `const erp = new FakeErpService(); createTestApp({ erp })`).
+  `FakeErpService`) e devolve `{ app, client, lines, deps }`. Dependência que o teste precisa controlar é
+  criada no próprio teste e passada no override (ex.: `const erp = new FakeErpService(); createTestApp({ erp })`).
+
+### Cliente HTTP dos testes (`client`)
+- Toda requisição de teste passa pelo `client` (`test/helpers/client.ts`), nunca por `app.request()`:
+  `client.get<T>(path, { headers })` e `client.post<T>(path, body, { headers })` devolvem
+  `{ status, headers, body }`, com o corpo já lido (JSON, inclusive `problem+json`, ou texto) e tipado
+  pelo genérico: `const { body } = await client.get<ProductsBody>('/products')`, sem `await res.json()`
+  nem cast. O `post` serializa o corpo e põe o `content-type`.
+- O `client` é o único ponto dos testes de rota que conhece o framework HTTP: trocar o Hono muda só o
+  `send()` dele. O `app` fica só para quem registra uma rota de teste (ex.: `app.get('/probe', ...)`).
+- Método novo (`put`, `delete`...) entra no `client` quando o primeiro teste precisar.
 
 ### Builders de entrada
 - `make<Algo>Input(overrides)` devolve uma entrada **válida** por padrão.
@@ -164,10 +174,10 @@ describe('PlaceOrderUseCase', () => {
 describe('GET /products', () => {
   it('returns 422 when limit is above 100', async () => {
     // Arrange
-    const { app } = createTestApp();
+    const { client } = createTestApp();
 
     // Act
-    const res = await app.request('/products?limit=101');
+    const res = await client.get('/products?limit=101');
 
     // Assert
     expect(res.status).toBe(422);
@@ -177,13 +187,14 @@ describe('GET /products', () => {
     // Arrange
     const erp = new FakeErpService();
     erp.updateProduct('case-iphone-15-silicone', { priceCents: 5990 });
-    const { app } = createTestApp({ erp });
+    const { client } = createTestApp({ erp });
 
     // Act
-    const res = await app.request('/products');
+    const res = await client.get<ProductsBody>('/products');
 
     // Assert
     expect(res.status).toBe(200);
+    expect(res.body.data.items[0]).toMatchObject({ priceCents: 5990 });
   });
 });
 ```

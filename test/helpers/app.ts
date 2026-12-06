@@ -1,6 +1,7 @@
 import { type AppDeps, createApp } from '../../src/app.js';
 import type { AppDatabase } from '../../src/infra/database/client.js';
 import { FakeErpService } from '../../src/infra/erp/index.js';
+import { createTestClient } from './client.js';
 import { healthyDatabase } from './database.js';
 import { createTestLogger } from './logger.js';
 
@@ -34,8 +35,9 @@ export type TestAppDeps<TOverrides extends TestAppOverrides> = Omit<DefaultDeps,
 
 /**
  * Monta o app com as dependências padrão dos testes de integração; cada teste sobrescreve só o que
- * importa para ele. Dependência nova do `createApp` muda só este helper. `lines` traz os logs do logger
- * de teste (vazio se o teste passar o próprio `logger`).
+ * importa para ele. Dependência nova do `createApp` muda só este helper. `client` faz as requisições
+ * (`client.get`, `client.post`); `app` fica para quem registra rota de teste. `lines` traz os logs do
+ * logger de teste (vazio se o teste passar o próprio `logger`).
  */
 export function createTestApp<TOverrides extends TestAppOverrides = Record<never, never>>(
   overrides?: TOverrides,
@@ -50,5 +52,6 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
   };
   const database: AppDeps['database'] = { ...databaseWithoutData, ...overrides?.database };
   const merged = { ...defaults, ...overrides, database };
-  return { app: createApp(merged), lines, deps: merged as unknown as TestAppDeps<TOverrides> };
+  const app = createApp(merged);
+  return { app, client: createTestClient(app), lines, deps: merged as unknown as TestAppDeps<TOverrides> };
 }

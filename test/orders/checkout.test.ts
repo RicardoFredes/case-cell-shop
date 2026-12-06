@@ -4,6 +4,7 @@ import type { Database } from '../../src/infra/database/client.js';
 import { CATALOG_SEED, type ErpService, FakeErpService } from '../../src/infra/erp/index.js';
 import { productStock, seedStock } from '../../src/modules/inventory/index.js';
 import { createTestApp } from '../helpers/app.js';
+import type { TestClient } from '../helpers/client.js';
 import { createTestDatabase } from '../helpers/database.js';
 
 /** Produto da seed do ERP pela posição; falha cedo se a seed encolher. */
@@ -52,12 +53,7 @@ describe('POST /checkout', () => {
   const makeSut = (overrides: { erp?: ErpService } = {}) =>
     createTestApp({ database, erpPricingTimeoutMs: ERP_TIMEOUT_MS, ...overrides });
 
-  const postCheckout = (app: ReturnType<typeof makeSut>['app'], body: unknown) =>
-    app.request('/checkout', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+  const postCheckout = (client: TestClient, body: unknown) => client.post<CheckoutBody>('/checkout', body);
 
   const availableOf = async (productId: string) => {
     const [row] = await database.db
@@ -92,14 +88,14 @@ describe('POST /checkout', () => {
       // Arrange
       const erp = new FakeErpService();
       const getProductsByIds = vi.spyOn(erp, 'getProductsByIds');
-      const { app } = makeSut({ erp });
+      const { client } = makeSut({ erp });
 
       // Act
-      const res = await postCheckout(app, body);
+      const res = await postCheckout(client, body);
 
       // Assert
       expect(res.status).toBe(422);
-      expect(await res.json()).toMatchObject({
+      expect(res.body).toMatchObject({
         code: 'VALIDATION_ERROR',
         errors: expect.arrayContaining([expect.objectContaining({ field })]),
       });
@@ -111,16 +107,16 @@ describe('POST /checkout', () => {
   describe('business rules', () => {
     it('returns 422 PRODUCT_NOT_FOUND for a product the ERP does not know', async () => {
       // Arrange
-      const { app } = makeSut();
+      const { client } = makeSut();
 
       // Act
-      const res = await postCheckout(app, {
+      const res = await postCheckout(client, {
         items: [makeCheckoutItem(), makeCheckoutItem({ productId: 'nao-existe' })],
       });
 
       // Assert
       expect(res.status).toBe(422);
-      expect(await res.json()).toMatchObject({
+      expect(res.body).toMatchObject({
         code: 'PRODUCT_NOT_FOUND',
         errors: [expect.objectContaining({ field: 'items.1.productId' })],
       });
@@ -129,10 +125,10 @@ describe('POST /checkout', () => {
 
     it('returns 409 OUT_OF_STOCK per item and reserves nothing from the other items', async () => {
       // Arrange
-      const { app } = makeSut();
+      const { client } = makeSut();
 
       // Act
-      const res = await postCheckout(app, {
+      const res = await postCheckout(client, {
         items: [
           makeCheckoutItem(),
           makeCheckoutItem({
@@ -145,7 +141,7 @@ describe('POST /checkout', () => {
 
       // Assert
       expect(res.status).toBe(409);
-      expect(await res.json()).toMatchObject({
+      expect(res.body).toMatchObject({
         code: 'OUT_OF_STOCK',
         title: 'Out Of Stock',
         errors: [expect.objectContaining({ field: 'items.1.quantity' })],
@@ -157,14 +153,14 @@ describe('POST /checkout', () => {
       // Arrange
       const erp = new FakeErpService();
       erp.updateProduct(IN_STOCK.id, { priceCents: IN_STOCK.priceCents + 1000 });
-      const { app } = makeSut({ erp });
+      const { client } = makeSut({ erp });
 
       // Act
-      const res = await postCheckout(app, { items: [makeCheckoutItem()] });
+      const res = await postCheckout(client, { items: [makeCheckoutItem()] });
 
       // Assert
       expect(res.status).toBe(409);
-      expect(await res.json()).toMatchObject({
+      expect(res.body).toMatchObject({
         code: 'PRICE_CHANGED',
         title: 'Price Changed',
         errors: [expect.objectContaining({ field: 'items.0.expectedUnitPriceCents' })],
@@ -179,29 +175,29 @@ describe('POST /checkout', () => {
       const erp = makeErpDouble(async () => {
         throw new Error('ERP fora do ar');
       });
-      const { app } = makeSut({ erp });
+      const { client } = makeSut({ erp });
 
       // Act
-      const res = await postCheckout(app, { items: [makeCheckoutItem()] });
+      const res = await postCheckout(client, { items: [makeCheckoutItem()] });
 
       // Assert
       expect(res.status).toBe(503);
       expect(res.headers.get('retry-after')).toBe('5');
-      expect(await res.json()).toMatchObject({ code: 'PRICING_UNAVAILABLE', title: 'Pricing Unavailable' });
+      expect(res.body).toMatchObject({ code: 'PRICING_UNAVAILABLE', title: 'Pricing Unavailable' });
       expect(await availableOf(IN_STOCK.id)).toBe(5);
     });
 
     it('returns 503 at the configured deadline when the ERP never answers', async () => {
       // Arrange
       const erp = makeErpDouble(() => new Promise(() => {}));
-      const { app } = makeSut({ erp });
+      const { client } = makeSut({ erp });
 
       // Act
-      const res = await postCheckout(app, { items: [makeCheckoutItem()] });
+      const res = await postCheckout(client, { items: [makeCheckoutItem()] });
 
       // Assert
       expect(res.status).toBe(503);
-      expect(await res.json()).toMatchObject({ code: 'PRICING_UNAVAILABLE' });
+      expect(res.body).toMatchObject({ code: 'PRICING_UNAVAILABLE' });
     });
   });
 
@@ -211,27 +207,27 @@ describe('POST /checkout', () => {
       const newPrice = IN_STOCK.priceCents + 1000;
       const erp = new FakeErpService();
       erp.updateProduct(IN_STOCK.id, { priceCents: newPrice });
-      const { app } = makeSut({ erp });
-      const refused = await postCheckout(app, { items: [makeCheckoutItem()] });
+      const { client } = makeSut({ erp });
+      const refused = await postCheckout(client, { items: [makeCheckoutItem()] });
 
       // Act
-      const res = await postCheckout(app, {
+      const res = await postCheckout(client, {
         items: [makeCheckoutItem({ expectedUnitPriceCents: newPrice })],
       });
 
       // Assert
       expect(refused.status).toBe(409);
       expect(res.status).toBe(202);
-      expect(((await res.json()) as CheckoutBody).data.totalCents).toBe(2 * newPrice);
+      expect(res.body.data.totalCents).toBe(2 * newPrice);
     });
 
     it('sells the exact remaining stock and refuses the next unit', async () => {
       // Arrange
-      const { app } = makeSut();
-      const lastUnits = await postCheckout(app, { items: [makeCheckoutItem({ quantity: 5 })] });
+      const { client } = makeSut();
+      const lastUnits = await postCheckout(client, { items: [makeCheckoutItem({ quantity: 5 })] });
 
       // Act
-      const res = await postCheckout(app, { items: [makeCheckoutItem({ quantity: 1 })] });
+      const res = await postCheckout(client, { items: [makeCheckoutItem({ quantity: 1 })] });
 
       // Assert
       expect(lastUnits.status).toBe(202);
@@ -243,12 +239,12 @@ describe('POST /checkout', () => {
   describe('happy path', () => {
     it('documents POST /checkout with 202, 409, 422 and 503 in OpenAPI', async () => {
       // Arrange
-      const { app } = makeSut();
+      const { client } = makeSut();
 
       // Act
-      const spec = (await (await app.request('/openapi.json')).json()) as {
+      const { body: spec } = await client.get<{
         paths: Record<string, { post?: { responses: Record<string, unknown> } }>;
-      };
+      }>('/openapi.json');
 
       // Assert
       expect(Object.keys(spec.paths['/checkout']?.post?.responses ?? {})).toEqual(
@@ -258,10 +254,10 @@ describe('POST /checkout', () => {
 
     it('logs checkout.placed with the orderId and the requestId', async () => {
       // Arrange
-      const { app, lines } = makeSut();
+      const { client, lines } = makeSut();
 
       // Act
-      const body = (await (await postCheckout(app, { items: [makeCheckoutItem()] })).json()) as CheckoutBody;
+      const { body } = await postCheckout(client, { items: [makeCheckoutItem()] });
 
       // Assert
       expect(lines).toContainEqual(
@@ -275,14 +271,14 @@ describe('POST /checkout', () => {
 
     it('returns 202 with the pending order, its Location, and reserves the stock', async () => {
       // Arrange
-      const { app } = makeSut();
+      const { client } = makeSut();
 
       // Act
-      const res = await postCheckout(app, { items: [makeCheckoutItem()] });
+      const res = await postCheckout(client, { items: [makeCheckoutItem()] });
 
       // Assert
       expect(res.status).toBe(202);
-      const body = (await res.json()) as CheckoutBody;
+      const { body } = res;
       expect(body.data).toEqual({
         orderId: expect.stringMatching(/^[0-9a-f-]{36}$/),
         status: 'PENDING',
