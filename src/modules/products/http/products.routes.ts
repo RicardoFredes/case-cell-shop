@@ -8,7 +8,8 @@ export type ProductRoutesDeps = { listProducts: Pick<ListProductsUseCase, 'execu
 export function registerProductRoutes(app: OpenAPIHono, { listProducts }: ProductRoutesDeps): void {
   app.openapi(listProductsRoute, async (c) => {
     const { page, limit } = c.req.valid('query');
-    const { items, totalItems } = await listProducts.execute({ page, limit });
-    return HttpResponse.paginated(c, { items, page, limit, totalItems });
+    const { items, totalItems, cache } = await listProducts.execute({ page, limit });
+    c.header('Age', String(cache.ageSeconds));
+    return HttpResponse.paginated(c, { items, page, limit, totalItems }, { cache });
   });
 }

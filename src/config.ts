@@ -20,8 +20,6 @@ const envSchema = z.object({
   ERP_CATALOG_TIMEOUT_MS: z.coerce.number().int().positive().default(1_500),
   // Checkout deadline for confirming ERP prices; when exceeded the response is 503 and nothing is reserved.
   ERP_PRICING_TIMEOUT_MS: z.coerce.number().int().positive().default(1_500),
-  // How long a storefront price may lag behind the ERP; checkout still confirms the price in the ERP.
-  CATALOG_CACHE_TTL_MS: z.coerce.number().int().positive().default(30_000),
   // In-memory cache only: the key includes the client-chosen page, so the number of keys is unbounded.
   CATALOG_CACHE_MAX_ENTRIES: z.coerce.number().int().positive().default(1_000),
 });

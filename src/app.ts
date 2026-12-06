@@ -1,6 +1,6 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
-import type { Cache } from './infra/cache/index.js';
+import type { Cache, CacheStrategy } from './infra/cache/index.js';
 import type { AppDatabase } from './infra/database/client.js';
 import type { ErpService } from './infra/erp/index.js';
 import type { Logger } from './infra/telemetry/logger.js';
@@ -31,8 +31,8 @@ export type AppDeps = {
   erpPricingTimeoutMs: number;
   /** One instance per process (or a shared Redis): requests only see each other's entries through it. */
   catalogCache: Cache;
-  /** The default lives only in `config.ts`. */
-  catalogCacheTtlMs: number;
+  /** Fresh, stale-while-revalidate and stale-if-error times for the ERP catalog. */
+  catalogCacheStrategy: CacheStrategy;
 };
 
 export function createApp({
@@ -42,7 +42,7 @@ export function createApp({
   erpCatalogTimeoutMs,
   erpPricingTimeoutMs,
   catalogCache,
-  catalogCacheTtlMs,
+  catalogCacheStrategy,
 }: AppDeps) {
   const app = new OpenAPIHono({
     // zod validation failures (body, query, params) become a 422 with per-field errors, via onError.
@@ -66,7 +66,7 @@ export function createApp({
     logger,
     erpTimeoutMs: erpCatalogTimeoutMs,
     cache: catalogCache,
-    cacheTtlMs: catalogCacheTtlMs,
+    cacheStrategy: catalogCacheStrategy,
   });
   registerProductRoutes(app, { listProducts });
 

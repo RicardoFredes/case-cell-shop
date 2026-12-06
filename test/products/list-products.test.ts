@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Cache, MemoryCache } from '../../src/infra/cache/index.js';
+import type { Cache } from '../../src/infra/cache/index.js';
 import type { Database } from '../../src/infra/database/client.js';
 import { CATALOG_SEED, type ErpService, FakeErpService } from '../../src/infra/erp/index.js';
 import { productStock, seedStock } from '../../src/modules/inventory/index.js';
@@ -8,18 +8,7 @@ import { createTestApp } from '../helpers/app.js';
 import { createTestDatabase } from '../helpers/database.js';
 import { makeErpDouble, seedProduct } from '../helpers/erp.js';
 
-const CACHE_TTL_MS = 1_000;
-
-/** Manual clock for the cache: TTL tests never wait for real time. */
-const makeClock = () => {
-  let current = 0;
-  return {
-    now: () => current,
-    tick: (ms: number) => {
-      current += ms;
-    },
-  };
-};
+const STRATEGY = { freshMs: 1_000, staleWhileRevalidateMs: 9_000, staleIfErrorMs: 60_000 };
 
 const FIRST = seedProduct(0);
 const SECOND = seedProduct(1);
@@ -28,27 +17,38 @@ const ERP_TIMEOUT_MS = 30;
 
 type ProductsBody = {
   data: { items: Array<Record<string, unknown>> };
-  meta: { requestId: string; pagination: Record<string, unknown> };
+  meta: {
+    requestId: string;
+    pagination: Record<string, unknown>;
+    cache: { stale: boolean; ageSeconds: number };
+  };
 };
 
 describe('GET /products', () => {
   let database: Database;
 
-  // Stock only for the first two products: the third exercises "no stock row".
+  // Stock only for the first two products: the third exercises "no stock row". Date is faked so tests
+  // age cache entries with vi.setSystemTime instead of waiting.
   beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     database = await createTestDatabase();
     await seedStock(database, [
       { productId: FIRST.id, available: 12 },
       { productId: SECOND.id, available: 0 },
     ]);
   });
-  afterEach(() => database.close());
+  afterEach(async () => {
+    vi.useRealTimers();
+    await database.close();
+  });
+
+  const advanceClock = (ms: number) => vi.setSystemTime(Date.now() + ms);
 
   const makeSut = (overrides: { erp?: ErpService; catalogCache?: Cache } = {}) =>
     createTestApp({
       database,
       erpCatalogTimeoutMs: ERP_TIMEOUT_MS,
-      catalogCacheTtlMs: CACHE_TTL_MS,
+      catalogCacheStrategy: STRATEGY,
       ...overrides,
     });
 
@@ -110,7 +110,7 @@ describe('GET /products', () => {
       expect(lines).toContainEqual(expect.objectContaining({ event: 'products.catalog_unavailable' }));
     });
 
-    it('does not cache an ERP failure: the next request succeeds once the ERP is back', async () => {
+    it('does not cache an ERP failure: once the backoff passes, the next request succeeds', async () => {
       // Arrange
       const erp = new FakeErpService();
       vi.spyOn(erp, 'listProducts').mockRejectedValueOnce(new Error('ERP fora do ar'));
@@ -118,11 +118,46 @@ describe('GET /products', () => {
 
       // Act
       const failed = await client.get('/products');
+      advanceClock(1_000);
       const recovered = await client.get('/products');
 
       // Assert
       expect(failed.status).toBe(503);
       expect(recovered.status).toBe(200);
+    });
+
+    it('serves the stale catalog with meta.cache.stale and Age when the ERP is down', async () => {
+      // Arrange
+      const erp = new FakeErpService();
+      const { client } = makeSut({ erp });
+      await client.get('/products');
+      vi.spyOn(erp, 'listProducts').mockRejectedValue(new Error('ERP fora do ar'));
+      advanceClock(20_000);
+
+      // Act
+      const res = await client.get<ProductsBody>('/products');
+
+      // Assert
+      expect(res.status).toBe(200);
+      expect(res.headers.get('age')).toBe('20');
+      expect(res.body.meta.cache).toEqual({ stale: true, ageSeconds: 20 });
+      expect(res.body.data.items[0]).toMatchObject({ id: FIRST.id, priceCents: FIRST.priceCents });
+    });
+
+    it('returns 503 once the stale catalog is past stale-if-error', async () => {
+      // Arrange
+      const erp = new FakeErpService();
+      const { client } = makeSut({ erp });
+      await client.get('/products');
+      vi.spyOn(erp, 'listProducts').mockRejectedValue(new Error('ERP fora do ar'));
+      advanceClock(STRATEGY.freshMs + STRATEGY.staleIfErrorMs);
+
+      // Act
+      const res = await client.get('/products');
+
+      // Assert
+      expect(res.status).toBe(503);
+      expect(res.body).toMatchObject({ code: 'CATALOG_UNAVAILABLE' });
     });
 
     it('returns 503 at the configured deadline when the ERP never answers', async () => {
@@ -159,7 +194,21 @@ describe('GET /products', () => {
       expect(body.meta.pagination).toMatchObject({ page: 1, limit: 20 });
     });
 
-    it('calls the ERP once for repeated requests within the TTL', async () => {
+    it('makes one ERP call for 20 concurrent requests on an empty cache', async () => {
+      // Arrange
+      const erp = new FakeErpService();
+      const listProducts = vi.spyOn(erp, 'listProducts');
+      const { client } = makeSut({ erp });
+
+      // Act
+      const responses = await Promise.all(Array.from({ length: 20 }, () => client.get('/products')));
+
+      // Assert
+      expect(listProducts).toHaveBeenCalledTimes(1);
+      expect(responses.every((res) => res.status === 200)).toBe(true);
+    });
+
+    it('calls the ERP once for repeated requests while the catalog is fresh', async () => {
       // Arrange
       const erp = new FakeErpService();
       const listProducts = vi.spyOn(erp, 'listProducts');
@@ -221,22 +270,26 @@ describe('GET /products', () => {
       });
     });
 
-    it('shows a price changed in the ERP only after the TTL', async () => {
+    it('shows a price changed in the ERP after one stale response refreshes the cache', async () => {
       // Arrange
-      const clock = makeClock();
       const erp = new FakeErpService();
-      const { client } = makeSut({ erp, catalogCache: new MemoryCache({ maxEntries: 100, now: clock.now }) });
+      const { client, lines } = makeSut({ erp });
       await client.get('/products');
       erp.updateProduct(FIRST.id, { priceCents: 1990 });
+      advanceClock(2_000);
 
       // Act
-      const withinTtl = await client.get<ProductsBody>('/products');
-      clock.tick(CACHE_TTL_MS + 1);
-      const afterTtl = await client.get<ProductsBody>('/products');
+      const stale = await client.get<ProductsBody>('/products');
+      await vi.waitFor(() =>
+        expect(lines).toContainEqual(expect.objectContaining({ event: 'products.cache_refreshed' })),
+      );
+      const refreshed = await client.get<ProductsBody>('/products');
 
       // Assert
-      expect(withinTtl.body.data.items[0]).toMatchObject({ id: FIRST.id, priceCents: FIRST.priceCents });
-      expect(afterTtl.body.data.items[0]).toMatchObject({ id: FIRST.id, priceCents: 1990 });
+      expect(stale.body.data.items[0]).toMatchObject({ id: FIRST.id, priceCents: FIRST.priceCents });
+      expect(stale.body.meta.cache.stale).toBe(true);
+      expect(refreshed.body.data.items[0]).toMatchObject({ id: FIRST.id, priceCents: 1990 });
+      expect(refreshed.body.meta.cache.stale).toBe(false);
     });
   });
 
@@ -256,6 +309,33 @@ describe('GET /products', () => {
         expect.arrayContaining(['200', '422', '503']),
       );
       expect(spec.components.schemas).toHaveProperty('Product');
+    });
+
+    it('documents the Age header and meta.cache in OpenAPI', async () => {
+      // Arrange
+      const { client } = makeSut();
+
+      // Act
+      const { body: spec } = await client.get<{
+        paths: Record<string, Record<string, { responses: Record<string, { headers?: object }> }>>;
+        components: { schemas: Record<string, unknown> };
+      }>('/openapi.json');
+
+      // Assert
+      expect(spec.paths['/products']?.get?.responses['200']?.headers).toHaveProperty('Age');
+      expect(spec.components.schemas).toHaveProperty('CatalogCacheMeta');
+    });
+
+    it('answers Age 0 and a non-stale meta.cache when the catalog comes straight from the ERP', async () => {
+      // Arrange
+      const { client } = makeSut();
+
+      // Act
+      const res = await client.get<ProductsBody>('/products');
+
+      // Assert
+      expect(res.headers.get('age')).toBe('0');
+      expect(res.body.meta.cache).toEqual({ stale: false, ageSeconds: 0 });
     });
 
     it('registers ProductImage in OpenAPI', async () => {

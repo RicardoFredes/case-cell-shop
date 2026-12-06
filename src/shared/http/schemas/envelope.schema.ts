@@ -30,10 +30,16 @@ export function createSingleResponseSchema<T extends z.ZodObject>(dataSchema: T)
   return z.object({ data: dataSchema, meta: RequestMetaSchema });
 }
 
-/** `{ data: { items }, meta: { requestId, pagination } }` for paginated listings. */
-export function createPaginatedResponseSchema<T extends z.ZodType>(itemSchema: T) {
+/**
+ * `{ data: { items }, meta: { requestId, pagination } }` for paginated listings; `extraMeta` adds
+ * route-specific fields to `meta`.
+ */
+export function createPaginatedResponseSchema<T extends z.ZodType>(
+  itemSchema: T,
+  extraMeta: z.ZodRawShape = {},
+) {
   return z.object({
     data: z.object({ items: z.array(itemSchema) }),
-    meta: RequestMetaSchema.extend({ pagination: PaginationMetaSchema }),
+    meta: RequestMetaSchema.extend({ pagination: PaginationMetaSchema, ...extraMeta }),
   });
 }

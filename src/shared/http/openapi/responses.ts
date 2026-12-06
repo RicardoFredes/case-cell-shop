@@ -9,11 +9,21 @@ const RETRY_AFTER_HEADER = {
   schema: { type: 'integer' as const },
 };
 
-/** `200` listing in the paginated envelope (`data.items` + `meta.pagination`). */
-export function paginatedResponse<T extends z.ZodType>(itemSchema: T, description: string) {
+type HeaderSpec = { description: string; schema: { type: 'integer' | 'string' } };
+
+/**
+ * `200` listing in the paginated envelope (`data.items` + `meta.pagination`); `meta` adds route-specific
+ * fields and `headers` documents response headers.
+ */
+export function paginatedResponse<T extends z.ZodType>(
+  itemSchema: T,
+  description: string,
+  { meta = {}, headers }: { meta?: z.ZodRawShape; headers?: Record<string, HeaderSpec> } = {},
+) {
   return {
     description,
-    content: { 'application/json': { schema: createPaginatedResponseSchema(itemSchema) } },
+    ...(headers && { headers }),
+    content: { 'application/json': { schema: createPaginatedResponseSchema(itemSchema, meta) } },
   };
 }
 

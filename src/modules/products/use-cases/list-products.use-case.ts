@@ -1,6 +1,12 @@
-import type { Cache } from '../../../infra/cache/index.js';
+import {
+  CACHE_REFRESH_BACKOFF,
+  type Cache,
+  type CacheStrategy,
+  cacheEntryTtlMs,
+} from '../../../infra/cache/index.js';
 import type { ErpProduct, ErpProductImage, ErpService } from '../../../infra/erp/index.js';
 import type { Logger } from '../../../infra/telemetry/logger.js';
+import { backoffDelayMs } from '../../../shared/async/backoff.js';
 import { TimeoutError, withTimeout } from '../../../shared/async/with-timeout.js';
 import type { StockReader } from '../../inventory/index.js';
 import { CatalogUnavailableError } from '../errors.js';
@@ -26,9 +32,20 @@ export type Product = {
   inStock: boolean;
 };
 
-export type ListProductsOutput = { items: Product[]; totalItems: number };
+export type ListProductsOutput = {
+  items: Product[];
+  totalItems: number;
+  /** `stale`: the catalog was served past its fresh time. `ageSeconds`: age of the catalog served. */
+  cache: { stale: boolean; ageSeconds: number };
+};
 
 type CatalogPage = Awaited<ReturnType<ErpService['listProducts']>>;
+type CatalogEntry = { page: CatalogPage; cachedAt: number };
+type CacheOutcome = 'hit' | 'stale' | 'miss' | 'revalidated' | 'fallback';
+type RefreshFailures = { count: number; retryAt: number };
+
+/** Keys under backoff come from client input (`page`), so this state is bounded. */
+const MAX_TRACKED_FAILURES = 1_000;
 
 type ListProductsDeps = {
   erp: Pick<ErpService, 'listProducts'>;
@@ -37,16 +54,20 @@ type ListProductsDeps = {
   erpTimeoutMs: number;
   /** Holds ERP catalog pages only: availability changes with every sale, so it is always read fresh. */
   cache: Cache;
-  cacheTtlMs: number;
+  cacheStrategy: CacheStrategy;
+  refreshBackoff?: { baseMs: number; maxMs: number };
   /** Millisecond clock for measuring durations (defaults to `performance.now`). */
   now?: () => number;
+  /** Wall clock (epoch ms) for entry age: with a shared cache, every instance must agree on it. */
+  currentTimeMs?: () => number;
+  random?: () => number;
 };
 
 /**
- * Storefront: the ERP catalog page comes from the cache (cache-aside with TTL) or, on a miss, from the ERP
- * with a timeout; store availability is read from the database on every call. An ERP failure becomes
- * `CatalogUnavailableError` and is never cached; a cache failure only skips the cache; a database failure
- * propagates as is.
+ * Storefront. The ERP catalog page comes from the cache with stale-while-revalidate and stale-if-error;
+ * store availability is read from the database on every call. Concurrent ERP fetches for the same page
+ * are shared (single-flight), and failed fetches back off with jitter before the next attempt. No call
+ * ever retries or waits inside the request.
  */
 export class ListProductsUseCase {
   private readonly erp: ListProductsDeps['erp'];
@@ -54,8 +75,13 @@ export class ListProductsUseCase {
   private readonly logger: Logger;
   private readonly erpTimeoutMs: number;
   private readonly cache: Cache;
-  private readonly cacheTtlMs: number;
+  private readonly strategy: CacheStrategy;
+  private readonly refreshBackoff: { baseMs: number; maxMs: number };
   private readonly now: () => number;
+  private readonly currentTimeMs: () => number;
+  private readonly random: () => number;
+  private readonly inFlight = new Map<string, Promise<CatalogPage>>();
+  private readonly failures = new Map<string, RefreshFailures>();
 
   constructor({
     erp,
@@ -63,30 +89,29 @@ export class ListProductsUseCase {
     logger,
     erpTimeoutMs,
     cache,
-    cacheTtlMs,
+    cacheStrategy,
+    refreshBackoff = CACHE_REFRESH_BACKOFF,
     now = () => performance.now(),
+    currentTimeMs = () => Date.now(),
+    random = Math.random,
   }: ListProductsDeps) {
     this.erp = erp;
     this.stock = stock;
     this.logger = logger;
     this.erpTimeoutMs = erpTimeoutMs;
     this.cache = cache;
-    this.cacheTtlMs = cacheTtlMs;
+    this.strategy = cacheStrategy;
+    this.refreshBackoff = refreshBackoff;
     this.now = now;
+    this.currentTimeMs = currentTimeMs;
+    this.random = random;
   }
 
   async execute({ page, limit }: ListProductsInput): Promise<ListProductsOutput> {
     const startedAt = this.now();
-    const cacheKey = `products:catalog:page=${page}:limit=${limit}`;
-    let catalog = await this.readCache(cacheKey);
-    const cacheStatus = catalog ? 'hit' : 'miss';
-    let erpDurationMs = 0;
-    if (!catalog) {
-      const erpStartedAt = this.now();
-      catalog = await this.fetchCatalog({ page, limit });
-      erpDurationMs = this.now() - erpStartedAt;
-      await this.writeCache(cacheKey, catalog);
-    }
+    const input = { page, limit };
+    const key = `products:catalog:page=${page}:limit=${limit}`;
+    const { catalog, outcome, ageMs, erpDurationMs } = await this.resolveCatalog(key, input);
 
     const ids = catalog.items.map((product) => product.id);
     const availability = ids.length > 0 ? await this.stock.findAvailability(ids) : new Map<string, number>();
@@ -109,13 +134,145 @@ export class ListProductsUseCase {
         page,
         limit,
         itemCount: items.length,
-        cache: cacheStatus,
+        cache: outcome,
+        cacheAgeMs: Math.round(ageMs),
         durationMs: Math.round(this.now() - startedAt),
         erpDurationMs: Math.round(erpDurationMs),
       },
       'vitrine listada',
     );
-    return { items, totalItems: catalog.totalItems };
+    return {
+      items,
+      totalItems: catalog.totalItems,
+      cache: { stale: outcome === 'stale' || outcome === 'fallback', ageSeconds: Math.floor(ageMs / 1000) },
+    };
+  }
+
+  private async resolveCatalog(key: string, input: ListProductsInput) {
+    const entry = await this.readCache(key);
+    const nowMs = this.currentTimeMs();
+    const ageMs = entry ? Math.max(0, nowMs - entry.cachedAt) : Number.POSITIVE_INFINITY;
+    const { freshMs, staleWhileRevalidateMs, staleIfErrorMs } = this.strategy;
+
+    if (entry && ageMs < freshMs) {
+      return { catalog: entry.page, outcome: 'hit' as CacheOutcome, ageMs, erpDurationMs: 0 };
+    }
+    if (entry && ageMs < freshMs + staleWhileRevalidateMs) {
+      this.refreshInBackground(key, input, nowMs);
+      return { catalog: entry.page, outcome: 'stale' as CacheOutcome, ageMs, erpDurationMs: 0 };
+    }
+    const fallback = entry && ageMs < freshMs + staleIfErrorMs ? entry : undefined;
+
+    const backoff = this.failures.get(key);
+    if (backoff && nowMs < backoff.retryAt) {
+      // Still backing off from a failed fetch: do not hit the ERP again yet.
+      if (fallback) {
+        this.logCatalogUnavailable('backoff', undefined, true);
+        return { catalog: fallback.page, outcome: 'fallback' as CacheOutcome, ageMs, erpDurationMs: 0 };
+      }
+      const err = new Error('ERP em backoff depois de falha recente');
+      this.logCatalogUnavailable('backoff', err, false);
+      throw new CatalogUnavailableError(err);
+    }
+
+    const erpStartedAt = this.now();
+    try {
+      const catalog = await this.fetchShared(key, input);
+      const outcome: CacheOutcome = fallback ? 'revalidated' : 'miss';
+      return { catalog, outcome, ageMs: 0, erpDurationMs: this.now() - erpStartedAt };
+    } catch (err) {
+      this.logCatalogUnavailable(failureReason(err), err, Boolean(fallback));
+      if (!fallback) throw new CatalogUnavailableError(err);
+      return { catalog: fallback.page, outcome: 'fallback' as CacheOutcome, ageMs, erpDurationMs: 0 };
+    }
+  }
+
+  private refreshInBackground(key: string, input: ListProductsInput, nowMs: number) {
+    const backoff = this.failures.get(key);
+    if (this.inFlight.has(key) || (backoff && nowMs < backoff.retryAt)) return;
+    this.fetchShared(key, input).then(
+      () =>
+        this.logger.debug({ event: 'products.cache_refreshed', key }, 'catálogo atualizado em background'),
+      (err: unknown) =>
+        this.logger.warn(
+          {
+            event: 'products.cache_refresh_failed',
+            key,
+            reason: failureReason(err),
+            attempt: this.failures.get(key)?.count,
+            err,
+          },
+          'refresh do catálogo falhou; seguindo com o dado stale',
+        ),
+    );
+  }
+
+  /** Single-flight: concurrent callers for the same key share one ERP fetch (and its cache write). */
+  private fetchShared(key: string, input: ListProductsInput): Promise<CatalogPage> {
+    const running = this.inFlight.get(key);
+    if (running) return running;
+    const fetching = this.fetchAndStore(key, input).finally(() => this.inFlight.delete(key));
+    this.inFlight.set(key, fetching);
+    return fetching;
+  }
+
+  private async fetchAndStore(key: string, input: ListProductsInput): Promise<CatalogPage> {
+    try {
+      const page = await withTimeout((signal) => this.erp.listProducts(input, { signal }), {
+        ms: this.erpTimeoutMs,
+        operation: 'erp.listProducts',
+      });
+      this.failures.delete(key);
+      await this.writeCache(key, { page, cachedAt: this.currentTimeMs() });
+      return page;
+    } catch (err) {
+      this.recordFailure(key);
+      throw err;
+    }
+  }
+
+  private recordFailure(key: string) {
+    const count = (this.failures.get(key)?.count ?? 0) + 1;
+    const delayMs = backoffDelayMs(count, { ...this.refreshBackoff, random: this.random });
+    this.failures.delete(key);
+    if (this.failures.size >= MAX_TRACKED_FAILURES) {
+      // Map keeps insertion order: drop the oldest key under backoff.
+      const oldest = this.failures.keys().next().value;
+      if (oldest !== undefined) this.failures.delete(oldest);
+    }
+    this.failures.set(key, { count, retryAt: this.currentTimeMs() + delayMs });
+  }
+
+  // The cache is an optimization: when it fails, the storefront still answers straight from the ERP.
+  private async readCache(key: string): Promise<CatalogEntry | undefined> {
+    try {
+      return await this.cache.get<CatalogEntry>(key);
+    } catch (err) {
+      this.logCacheFailure('get', err);
+      return undefined;
+    }
+  }
+
+  private async writeCache(key: string, entry: CatalogEntry): Promise<void> {
+    try {
+      await this.cache.set(key, entry, cacheEntryTtlMs(this.strategy));
+    } catch (err) {
+      this.logCacheFailure('set', err);
+    }
+  }
+
+  private logCacheFailure(operation: 'get' | 'set', err: unknown) {
+    this.logger.warn(
+      { event: 'products.cache_unavailable', operation, err },
+      'cache da vitrine indisponível; seguindo direto para o ERP',
+    );
+  }
+
+  private logCatalogUnavailable(reason: string, err: unknown, fallback: boolean) {
+    this.logger.warn(
+      { event: 'products.catalog_unavailable', reason, fallback, err },
+      fallback ? 'ERP indisponível; vitrine servida com o catálogo stale' : 'ERP indisponível para a vitrine',
+    );
   }
 
   /**
@@ -131,47 +288,10 @@ export class ListProductsUseCase {
     );
     return null;
   }
+}
 
-  // The cache is an optimization: when it fails, the storefront still answers straight from the ERP.
-  private async readCache(key: string): Promise<CatalogPage | undefined> {
-    try {
-      return await this.cache.get<CatalogPage>(key);
-    } catch (err) {
-      this.logCacheFailure('get', err);
-      return undefined;
-    }
-  }
-
-  private async writeCache(key: string, catalog: CatalogPage): Promise<void> {
-    try {
-      await this.cache.set(key, catalog, this.cacheTtlMs);
-    } catch (err) {
-      this.logCacheFailure('set', err);
-    }
-  }
-
-  private logCacheFailure(operation: 'get' | 'set', err: unknown) {
-    this.logger.warn(
-      { event: 'products.cache_unavailable', operation, err },
-      'cache da vitrine indisponível; seguindo direto para o ERP',
-    );
-  }
-
-  private async fetchCatalog(page: ListProductsInput) {
-    try {
-      return await withTimeout((signal) => this.erp.listProducts(page, { signal }), {
-        ms: this.erpTimeoutMs,
-        operation: 'erp.listProducts',
-      });
-    } catch (err) {
-      const reason = err instanceof TimeoutError ? 'timeout' : 'error';
-      this.logger.warn(
-        { event: 'products.catalog_unavailable', reason, err },
-        'ERP indisponível para a vitrine',
-      );
-      throw new CatalogUnavailableError(err);
-    }
-  }
+function failureReason(err: unknown): 'timeout' | 'error' {
+  return err instanceof TimeoutError ? 'timeout' : 'error';
 }
 
 function toProduct(

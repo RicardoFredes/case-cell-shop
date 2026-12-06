@@ -9,8 +9,16 @@ import { CatalogUnavailableError } from '../errors.js';
 import { type ListProductsInput, ListProductsUseCase } from './list-products.use-case.js';
 
 const ERP_TIMEOUT_MS = 100;
-const CACHE_TTL_MS = 30_000;
 const CACHE_KEY = 'products:catalog:page=1:limit=20';
+const STRATEGY = { freshMs: 1_000, staleWhileRevalidateMs: 9_000, staleIfErrorMs: 60_000 };
+const BACKOFF = { baseMs: 1_000, maxMs: 60_000 };
+const ENTRY_TTL_MS = STRATEGY.freshMs + STRATEGY.staleIfErrorMs;
+/** Wall-clock start: entries are aged against it. */
+const T0 = 1_000_000;
+const ERP_PAGE = {
+  items: [makeErpProduct({ id: 'a' }), makeErpProduct({ id: 'b', priceCents: 8990 })],
+  totalItems: 2,
+};
 
 const makeListProductsInput = (overrides: Partial<ListProductsInput> = {}): ListProductsInput => ({
   page: 1,
@@ -34,16 +42,14 @@ type SutTypes = {
   listProducts: ReturnType<typeof vi.fn<ErpService['listProducts']>>;
   findAvailability: ReturnType<typeof vi.fn<StockReader['findAvailability']>>;
   clock: ReturnType<typeof makeClock>;
+  wallClock: ReturnType<typeof makeClock>;
   lines: ReturnType<typeof createTestLogger>['lines'];
   cacheGet: ReturnType<typeof vi.fn<Cache['get']>>;
   cacheSet: ReturnType<typeof vi.fn<Cache['set']>>;
 };
 
 const makeSut = (): SutTypes => {
-  const listProducts = vi.fn<ErpService['listProducts']>().mockResolvedValue({
-    items: [makeErpProduct({ id: 'a' }), makeErpProduct({ id: 'b', priceCents: 8990 })],
-    totalItems: 2,
-  });
+  const listProducts = vi.fn<ErpService['listProducts']>().mockResolvedValue(ERP_PAGE);
   const findAvailability = vi.fn<StockReader['findAvailability']>().mockResolvedValue(
     new Map([
       ['a', 12],
@@ -53,6 +59,8 @@ const makeSut = (): SutTypes => {
   const cacheGet = vi.fn<Cache['get']>().mockResolvedValue(undefined);
   const cacheSet = vi.fn<Cache['set']>().mockResolvedValue(undefined);
   const clock = makeClock();
+  const wallClock = makeClock();
+  wallClock.tick(T0);
   const { logger, lines } = createTestLogger();
   const sut = new ListProductsUseCase({
     erp: { listProducts },
@@ -61,10 +69,25 @@ const makeSut = (): SutTypes => {
     erpTimeoutMs: ERP_TIMEOUT_MS,
     // vi.fn cannot keep the generic `get<T>` signature, so the double is cast back to the contract.
     cache: { get: cacheGet as Cache['get'], set: cacheSet },
-    cacheTtlMs: CACHE_TTL_MS,
+    cacheStrategy: STRATEGY,
+    refreshBackoff: BACKOFF,
     now: clock.now,
+    currentTimeMs: wallClock.now,
+    // Jitter fixed at half the ceiling: backoff delays are predictable.
+    random: () => 0.5,
   });
-  return { sut, listProducts, findAvailability, clock, lines, cacheGet, cacheSet };
+  return { sut, listProducts, findAvailability, clock, wallClock, lines, cacheGet, cacheSet };
+};
+
+/** Cached catalog entry written `ageMs` before T0. */
+const makeEntry = (ageMs: number, page = { items: [makeErpProduct({ id: 'a' })], totalItems: 1 }) => ({
+  page,
+  cachedAt: T0 - ageMs,
+});
+
+/** Lets background work (the refresh promise and its cache write) settle. */
+const flushBackground = async () => {
+  await new Promise((resolve) => setImmediate(resolve));
 };
 
 describe('ListProductsUseCase', () => {
@@ -131,86 +154,260 @@ describe('ListProductsUseCase', () => {
   });
 
   describe('catalog cache', () => {
-    it('does not cache an ERP failure', async () => {
-      // Arrange
-      const { sut, listProducts, cacheSet } = makeSut();
-      listProducts.mockRejectedValue(new Error('ERP fora do ar'));
+    describe('dependency failures', () => {
+      it('goes to the ERP and logs products.cache_unavailable when the cache read fails', async () => {
+        // Arrange
+        const { sut, listProducts, cacheGet, lines } = makeSut();
+        cacheGet.mockRejectedValue(new Error('cache fora do ar'));
 
-      // Act
-      const promise = sut.execute(makeListProductsInput());
+        // Act
+        const result = await sut.execute(makeListProductsInput());
 
-      // Assert
-      await expect(promise).rejects.toBeInstanceOf(CatalogUnavailableError);
-      expect(cacheSet).not.toHaveBeenCalled();
+        // Assert
+        expect(result.items).toHaveLength(2);
+        expect(listProducts).toHaveBeenCalledTimes(1);
+        expect(lines).toContainEqual(
+          expect.objectContaining({ level: 'warn', event: 'products.cache_unavailable', operation: 'get' }),
+        );
+      });
+
+      it('still answers and logs products.cache_unavailable when the cache write fails', async () => {
+        // Arrange
+        const { sut, cacheSet, lines } = makeSut();
+        cacheSet.mockRejectedValue(new Error('cache fora do ar'));
+
+        // Act
+        const result = await sut.execute(makeListProductsInput());
+
+        // Assert
+        expect(result.items).toHaveLength(2);
+        expect(lines).toContainEqual(
+          expect.objectContaining({ level: 'warn', event: 'products.cache_unavailable', operation: 'set' }),
+        );
+      });
+
+      it('does not cache an ERP failure on a miss', async () => {
+        // Arrange
+        const { sut, listProducts, cacheSet } = makeSut();
+        listProducts.mockRejectedValue(new Error('ERP fora do ar'));
+
+        // Act
+        const promise = sut.execute(makeListProductsInput());
+
+        // Assert
+        await expect(promise).rejects.toBeInstanceOf(CatalogUnavailableError);
+        expect(cacheSet).not.toHaveBeenCalled();
+      });
+
+      it('serves a stale entry and logs products.cache_refresh_failed when the background refresh fails', async () => {
+        // Arrange
+        const { sut, listProducts, cacheGet, lines } = makeSut();
+        cacheGet.mockResolvedValue(makeEntry(2_000));
+        listProducts.mockRejectedValue(new Error('ERP fora do ar'));
+
+        // Act
+        const result = await sut.execute(makeListProductsInput());
+        await flushBackground();
+
+        // Assert
+        expect(result.cache).toEqual({ stale: true, ageSeconds: 2 });
+        expect(lines).toContainEqual(
+          expect.objectContaining({ level: 'warn', event: 'products.cache_refresh_failed', attempt: 1 }),
+        );
+      });
+
+      it('falls back to an entry past stale-while-revalidate when the ERP fails', async () => {
+        // Arrange
+        const { sut, listProducts, cacheGet, lines } = makeSut();
+        cacheGet.mockResolvedValue(makeEntry(20_000));
+        listProducts.mockRejectedValue(new Error('ERP fora do ar'));
+
+        // Act
+        const result = await sut.execute(makeListProductsInput());
+
+        // Assert
+        expect(result.items.map((item) => item.id)).toEqual(['a']);
+        expect(result.cache).toEqual({ stale: true, ageSeconds: 20 });
+        expect(lines).toContainEqual(
+          expect.objectContaining({ event: 'products.catalog_unavailable', fallback: true }),
+        );
+      });
+
+      it('fails with CatalogUnavailableError when the only entry is past stale-if-error', async () => {
+        // Arrange
+        const { sut, listProducts, cacheGet } = makeSut();
+        cacheGet.mockResolvedValue(makeEntry(STRATEGY.freshMs + STRATEGY.staleIfErrorMs));
+        listProducts.mockRejectedValue(new Error('ERP fora do ar'));
+
+        // Act
+        const promise = sut.execute(makeListProductsInput());
+
+        // Assert
+        await expect(promise).rejects.toBeInstanceOf(CatalogUnavailableError);
+      });
+
+      it('does not call the ERP again while backing off, and calls it once the backoff ends', async () => {
+        // Arrange
+        const { sut, listProducts, wallClock } = makeSut();
+        listProducts.mockRejectedValueOnce(new Error('ERP fora do ar'));
+        await expect(sut.execute(makeListProductsInput())).rejects.toBeInstanceOf(CatalogUnavailableError);
+
+        // Act
+        const duringBackoff = sut.execute(makeListProductsInput());
+        await expect(duringBackoff).rejects.toBeInstanceOf(CatalogUnavailableError);
+        wallClock.tick(500);
+        const afterBackoff = await sut.execute(makeListProductsInput());
+
+        // Assert
+        expect(listProducts).toHaveBeenCalledTimes(2);
+        expect(afterBackoff.items).toHaveLength(2);
+      });
+
+      it('grows the backoff with consecutive failures and resets it after a success', async () => {
+        // Arrange
+        const { sut, listProducts, wallClock } = makeSut();
+        listProducts.mockRejectedValueOnce(new Error('falha 1')).mockRejectedValueOnce(new Error('falha 2'));
+        await expect(sut.execute(makeListProductsInput())).rejects.toThrow();
+        wallClock.tick(500);
+        await expect(sut.execute(makeListProductsInput())).rejects.toThrow();
+
+        // Act
+        wallClock.tick(500);
+        const stillBackingOff = sut.execute(makeListProductsInput());
+        await expect(stillBackingOff).rejects.toBeInstanceOf(CatalogUnavailableError);
+        wallClock.tick(500);
+        await sut.execute(makeListProductsInput());
+        listProducts.mockRejectedValueOnce(new Error('falha 3'));
+        await sut.execute(makeListProductsInput()).catch(() => undefined);
+        wallClock.tick(500);
+        await sut.execute(makeListProductsInput());
+
+        // Assert
+        expect(listProducts).toHaveBeenCalledTimes(5);
+      });
     });
 
-    it('goes to the ERP and logs products.cache_unavailable when the cache read fails', async () => {
-      // Arrange
-      const { sut, listProducts, cacheGet, lines } = makeSut();
-      cacheGet.mockRejectedValue(new Error('cache fora do ar'));
+    describe('edge cases', () => {
+      it('makes one ERP call for 10 concurrent requests on a miss, and all get the same page', async () => {
+        // Arrange
+        const { sut, listProducts } = makeSut();
 
-      // Act
-      const result = await sut.execute(makeListProductsInput());
+        // Act
+        const results = await Promise.all(
+          Array.from({ length: 10 }, () => sut.execute(makeListProductsInput())),
+        );
 
-      // Assert
-      expect(result.items).toHaveLength(2);
-      expect(listProducts).toHaveBeenCalledTimes(1);
-      expect(lines).toContainEqual(
-        expect.objectContaining({ level: 'warn', event: 'products.cache_unavailable', operation: 'get' }),
-      );
+        // Assert
+        expect(listProducts).toHaveBeenCalledTimes(1);
+        expect(new Set(results.map((result) => result.items.map((item) => item.id).join()))).toEqual(
+          new Set(['a,b']),
+        );
+      });
+
+      it('starts one background refresh for 10 concurrent requests on a stale entry', async () => {
+        // Arrange
+        const { sut, listProducts, cacheGet } = makeSut();
+        cacheGet.mockResolvedValue(makeEntry(2_000));
+
+        // Act
+        await Promise.all(Array.from({ length: 10 }, () => sut.execute(makeListProductsInput())));
+        await flushBackground();
+
+        // Assert
+        expect(listProducts).toHaveBeenCalledTimes(1);
+      });
+
+      it('rejects every request waiting on a shared fetch that fails', async () => {
+        // Arrange
+        const { sut, listProducts } = makeSut();
+        listProducts.mockRejectedValue(new Error('ERP fora do ar'));
+
+        // Act
+        const results = await Promise.allSettled(
+          Array.from({ length: 5 }, () => sut.execute(makeListProductsInput())),
+        );
+
+        // Assert
+        expect(listProducts).toHaveBeenCalledTimes(1);
+        expect(results.every((result) => result.status === 'rejected')).toBe(true);
+      });
     });
 
-    it('still answers and logs products.cache_unavailable when the cache write fails', async () => {
-      // Arrange
-      const { sut, cacheSet, lines } = makeSut();
-      cacheSet.mockRejectedValue(new Error('cache fora do ar'));
+    describe('happy path', () => {
+      it('serves a fresh entry without calling the ERP and still reads stock', async () => {
+        // Arrange
+        const { sut, listProducts, findAvailability, cacheGet, lines } = makeSut();
+        cacheGet.mockResolvedValue(makeEntry(500));
 
-      // Act
-      const result = await sut.execute(makeListProductsInput());
+        // Act
+        const result = await sut.execute(makeListProductsInput());
 
-      // Assert
-      expect(result.items).toHaveLength(2);
-      expect(lines).toContainEqual(
-        expect.objectContaining({ level: 'warn', event: 'products.cache_unavailable', operation: 'set' }),
-      );
-    });
+        // Assert
+        expect(cacheGet).toHaveBeenCalledWith(CACHE_KEY);
+        expect(listProducts).not.toHaveBeenCalled();
+        expect(findAvailability).toHaveBeenCalledWith(['a']);
+        expect(result).toMatchObject({
+          items: [{ id: 'a', availableQuantity: 12 }],
+          totalItems: 1,
+          cache: { stale: false, ageSeconds: 0 },
+        });
+        expect(lines).toContainEqual(
+          expect.objectContaining({
+            event: 'products.listed',
+            cache: 'hit',
+            cacheAgeMs: 500,
+            erpDurationMs: 0,
+          }),
+        );
+      });
 
-    it('serves a cached page without calling the ERP and still reads stock', async () => {
-      // Arrange
-      const { sut, listProducts, findAvailability, cacheGet, lines } = makeSut();
-      cacheGet.mockResolvedValue({ items: [makeErpProduct({ id: 'a' })], totalItems: 1 });
+      it('serves a stale entry at once and stores the refreshed page in the background', async () => {
+        // Arrange
+        const { sut, listProducts, cacheGet, cacheSet, lines } = makeSut();
+        cacheGet.mockResolvedValue(makeEntry(2_000));
 
-      // Act
-      const result = await sut.execute(makeListProductsInput());
+        // Act
+        const result = await sut.execute(makeListProductsInput());
+        await flushBackground();
 
-      // Assert
-      expect(cacheGet).toHaveBeenCalledWith(CACHE_KEY);
-      expect(listProducts).not.toHaveBeenCalled();
-      expect(findAvailability).toHaveBeenCalledWith(['a']);
-      expect(result).toMatchObject({ items: [{ id: 'a', availableQuantity: 12 }], totalItems: 1 });
-      expect(lines).toContainEqual(
-        expect.objectContaining({ event: 'products.listed', cache: 'hit', erpDurationMs: 0 }),
-      );
-    });
+        // Assert
+        expect(result.items.map((item) => item.id)).toEqual(['a']);
+        expect(result.cache).toEqual({ stale: true, ageSeconds: 2 });
+        expect(listProducts).toHaveBeenCalledTimes(1);
+        expect(cacheSet).toHaveBeenCalledWith(CACHE_KEY, { page: ERP_PAGE, cachedAt: T0 }, ENTRY_TTL_MS);
+        expect(lines).toContainEqual(expect.objectContaining({ event: 'products.cache_refreshed' }));
+      });
 
-    it('on a miss reads the ERP and stores the page with the configured key and TTL', async () => {
-      // Arrange
-      const { sut, listProducts, cacheSet, lines } = makeSut();
+      it('revalidates an entry past stale-while-revalidate before answering', async () => {
+        // Arrange
+        const { sut, listProducts, cacheGet, lines } = makeSut();
+        cacheGet.mockResolvedValue(makeEntry(20_000));
 
-      // Act
-      await sut.execute(makeListProductsInput());
+        // Act
+        const result = await sut.execute(makeListProductsInput());
 
-      // Assert
-      expect(listProducts).toHaveBeenCalledTimes(1);
-      expect(cacheSet).toHaveBeenCalledWith(
-        CACHE_KEY,
-        {
-          items: [expect.objectContaining({ id: 'a' }), expect.objectContaining({ id: 'b' })],
-          totalItems: 2,
-        },
-        CACHE_TTL_MS,
-      );
-      expect(lines).toContainEqual(expect.objectContaining({ event: 'products.listed', cache: 'miss' }));
+        // Assert
+        expect(listProducts).toHaveBeenCalledTimes(1);
+        expect(result.items.map((item) => item.id)).toEqual(['a', 'b']);
+        expect(result.cache).toEqual({ stale: false, ageSeconds: 0 });
+        expect(lines).toContainEqual(
+          expect.objectContaining({ event: 'products.listed', cache: 'revalidated' }),
+        );
+      });
+
+      it('on a miss reads the ERP and stores the entry with the strategy TTL', async () => {
+        // Arrange
+        const { sut, listProducts, cacheSet, lines } = makeSut();
+
+        // Act
+        const result = await sut.execute(makeListProductsInput());
+
+        // Assert
+        expect(listProducts).toHaveBeenCalledTimes(1);
+        expect(cacheSet).toHaveBeenCalledWith(CACHE_KEY, { page: ERP_PAGE, cachedAt: T0 }, ENTRY_TTL_MS);
+        expect(result.cache).toEqual({ stale: false, ageSeconds: 0 });
+        expect(lines).toContainEqual(expect.objectContaining({ event: 'products.listed', cache: 'miss' }));
+      });
     });
   });
 
@@ -287,7 +484,7 @@ describe('ListProductsUseCase', () => {
       const result = await sut.execute(makeListProductsInput({ page: 5 }));
 
       // Assert
-      expect(result).toEqual({ items: [], totalItems: 2 });
+      expect(result).toMatchObject({ items: [], totalItems: 2 });
       expect(findAvailability).not.toHaveBeenCalled();
     });
 
@@ -390,6 +587,7 @@ describe('ListProductsUseCase', () => {
       // Assert
       expect(result).toEqual({
         totalItems: 2,
+        cache: { stale: false, ageSeconds: 0 },
         items: [
           {
             id: 'a',

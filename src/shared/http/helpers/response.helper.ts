@@ -39,9 +39,17 @@ export const HttpResponse = {
     return c.json({ data, meta: requestMeta() }, 202);
   },
 
-  paginated<T>(c: Context, { items, ...pagination }: PaginationInput & { items: T[] }) {
+  /** `extraMeta` adds route-specific fields to `meta` (declared in the route's response schema). */
+  paginated<T>(
+    c: Context,
+    { items, ...pagination }: PaginationInput & { items: T[] },
+    extraMeta: Record<string, unknown> = {},
+  ) {
     return c.json(
-      { data: { items }, meta: { ...requestMeta(), pagination: buildPaginationMeta(pagination) } },
+      {
+        data: { items },
+        meta: { ...requestMeta(), pagination: buildPaginationMeta(pagination), ...extraMeta },
+      },
       200,
     );
   },
