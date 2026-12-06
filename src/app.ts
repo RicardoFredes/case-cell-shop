@@ -1,5 +1,13 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
+import { ValidationError } from './shared/errors/index.js';
+import { globalErrorHandler, notFoundHandler } from './shared/http/middlewares/error-handler.js';
+import {
+  CORRELATION_ID_HEADER,
+  REQUEST_ID_HEADER,
+  requestContext,
+} from './shared/http/middlewares/request-context.js';
+import { ProblemDetailsSchema } from './shared/http/problem-details.js';
 
 const HealthResponse = z
   .object({
@@ -7,6 +15,14 @@ const HealthResponse = z
     uptimeSeconds: z.number().openapi({ example: 42.1 }),
   })
   .openapi('HealthResponse');
+
+const traceHeaders = {
+  [REQUEST_ID_HEADER]: { description: 'ID desta requisição', schema: { type: 'string' as const } },
+  [CORRELATION_ID_HEADER]: {
+    description: 'ID da jornada entre serviços (ecoado do cliente ou gerado)',
+    schema: { type: 'string' as const },
+  },
+};
 
 const healthRoute = createRoute({
   method: 'get',
@@ -16,13 +32,27 @@ const healthRoute = createRoute({
   responses: {
     200: {
       description: 'Serviço saudável',
+      headers: traceHeaders,
       content: { 'application/json': { schema: HealthResponse } },
     },
   },
 });
 
 export function createApp() {
-  const app = new OpenAPIHono();
+  const app = new OpenAPIHono({
+    // Falha de validação do zod vira ValidationError e sai como Problem Details pelo onError.
+    defaultHook: (result) => {
+      if (!result.success) {
+        throw new ValidationError('Requisição inválida', z.treeifyError(result.error));
+      }
+    },
+  });
+
+  app.use(requestContext());
+  app.onError(globalErrorHandler);
+  app.notFound(notFoundHandler);
+
+  app.openAPIRegistry.register('ProblemDetails', ProblemDetailsSchema);
 
   app.openapi(healthRoute, (c) => c.json({ status: 'ok' as const, uptimeSeconds: process.uptime() }, 200));
 
@@ -31,7 +61,9 @@ export function createApp() {
     info: {
       title: 'CaseCellShop API',
       version: '0.1.0',
-      description: 'Vitrine com cache, checkout assíncrono e acompanhamento de pedidos.',
+      description:
+        'Vitrine com cache, checkout assíncrono e acompanhamento de pedidos. ' +
+        'Erros seguem Problem Details (RFC 9457) com `application/problem+json`.',
     },
   });
   app.get('/docs', Scalar({ url: '/openapi.json' }));
