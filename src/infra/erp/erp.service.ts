@@ -1,7 +1,20 @@
+/** Imagem do produto, hospedada fora da loja (o ERP só guarda a URL). */
+export type ErpProductImage = {
+  /** URL absoluta https. */
+  url: string;
+  /** Texto alternativo (acessibilidade), em português. */
+  alt: string;
+};
+
 /** Produto como o ERP legado entrega: fonte de catálogo e preço. */
 export type ErpProduct = {
+  /** Chave técnica estável: o estoque da loja a espelha. */
   id: string;
+  /** Código comercial do ERP, ex.: 'CCS-IP15-SIL'. */
+  sku: string;
   name: string;
+  description: string;
+  brand: string;
   /** Tipo do produto, ex.: 'phone-case', 'screen-protector', 'charger'. */
   category: string;
   /**
@@ -9,8 +22,12 @@ export type ErpProduct = {
    * de produto muda só os dados, não o contrato.
    */
   attributes: Record<string, string>;
-  /** Centavos inteiros: sem ponto flutuante em dinheiro. */
+  /** Ordenadas: a primeira é a principal. Pode vir vazia. */
+  images: ErpProductImage[];
+  /** Preço de venda em centavos inteiros (sem ponto flutuante em dinheiro): o único que o checkout cobra. */
   priceCents: number;
+  /** Preço "de" (promoção), em centavos; `null` quando não há promoção. */
+  compareAtPriceCents: number | null;
   /** ISO 8601. */
   updatedAt: string;
 };

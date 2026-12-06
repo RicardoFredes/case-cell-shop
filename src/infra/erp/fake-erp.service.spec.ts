@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CATALOG_SEED } from './catalog.seed.js';
-import type { ErpProduct } from './erp.service.js';
+import type { ErpProduct, ErpProductImage } from './erp.service.js';
 import { FakeErpService } from './fake-erp.service.js';
 
 const FIXED_NOW = '2026-12-06T12:00:00.000Z';
@@ -20,6 +20,11 @@ const makeErpProduct = (overrides: Partial<ErpProduct> = {}): ErpProduct => ({
   attributes: { powerWatts: '20' },
   priceCents: 1990,
   updatedAt: '2026-01-01T00:00:00.000Z',
+  sku: 'CHG-20W',
+  description: 'Carregador de teste',
+  brand: 'CaseCell',
+  images: [{ url: 'https://images.casecellshop.example/products/p1/1.webp', alt: 'Carregador' }],
+  compareAtPriceCents: null,
   ...overrides,
 });
 
@@ -73,6 +78,21 @@ describe('FakeErpService', () => {
     // Assert
     const [again] = await sut.getProductsByIds([first.id]);
     expect(again).toEqual(first);
+  });
+
+  it('returns copies of images so callers cannot change the internal catalog', async () => {
+    // Arrange
+    const { sut } = makeSut();
+    const [product] = (await sut.getProductsByIds([first.id])) as [ErpProduct];
+    const [image] = product.images as [ErpProductImage];
+
+    // Act
+    image.alt = 'alterado';
+    product.images.push({ url: 'https://images.casecellshop.example/x.webp', alt: 'intrusa' });
+
+    // Assert
+    const [again] = await sut.getProductsByIds([first.id]);
+    expect(again?.images).toEqual(first.images);
   });
 
   it('uses a custom catalog injected through the constructor', async () => {

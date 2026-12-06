@@ -1,9 +1,13 @@
 import { CATALOG_SEED } from './catalog.seed.js';
 import type { ErpCallOptions, ErpProduct, ErpService } from './erp.service.js';
 
-/** Cópia profunda o suficiente para o formato do produto (inclui `attributes`). */
+/** Cópia profunda o suficiente para o formato do produto (inclui `attributes` e `images`). */
 function copyProduct(product: ErpProduct): ErpProduct {
-  return { ...product, attributes: { ...product.attributes } };
+  return {
+    ...product,
+    attributes: { ...product.attributes },
+    images: product.images.map((image) => ({ ...image })),
+  };
 }
 
 /** O que um teste pode mudar num produto; `id` é fixo e `updatedAt` é calculado. */
