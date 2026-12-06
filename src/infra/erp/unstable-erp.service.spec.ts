@@ -25,7 +25,12 @@ const makeSut = (faults: Partial<ErpFaults> = {}, draws: number[] = [0.99]): Sut
   const settings = new ErpFaultSettings({ logger });
   settings.update({ ...HEALTHY_ERP_FAULTS, ...faults });
   const listProducts = vi.fn<ErpService['listProducts']>().mockResolvedValue(CATALOG);
-  const inner: ErpService = { listProducts, getProductsByIds: vi.fn(), createInvoice: vi.fn() };
+  const inner: ErpService = {
+    listProducts,
+    getProductsByIds: vi.fn(),
+    createInvoice: vi.fn(),
+    findInvoiceByOrderId: vi.fn(),
+  };
   const sleep = vi.fn<(ms: number, signal?: AbortSignal) => Promise<void>>().mockResolvedValue(undefined);
   const random = vi.fn<() => number>();
   for (const draw of draws) random.mockReturnValueOnce(draw);
@@ -105,7 +110,12 @@ describe('UnstableErpService', () => {
       settings.update({ ...HEALTHY_ERP_FAULTS, latencyMs: 60_000 });
       const listProducts = vi.fn<ErpService['listProducts']>().mockResolvedValue(CATALOG);
       const sut = new UnstableErpService({
-        inner: { listProducts, getProductsByIds: vi.fn(), createInvoice: vi.fn() },
+        inner: {
+          listProducts,
+          getProductsByIds: vi.fn(),
+          createInvoice: vi.fn(),
+          findInvoiceByOrderId: vi.fn(),
+        },
         faults: settings,
         logger,
       });

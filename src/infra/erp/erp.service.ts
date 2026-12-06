@@ -67,4 +67,11 @@ export interface ErpService {
    * any other error, timeout included, leaves the outcome unknown.
    */
   createInvoice(request: ErpInvoiceRequest, options?: ErpCallOptions): Promise<ErpInvoice>;
+
+  /**
+   * Reads the invoice issued for `orderId` (the external reference `createInvoice` sends), or `null` when
+   * there is none. The ERP may hold several for one order; this returns the first issued. Only a successful
+   * answer is a confirmation: an error or timeout says nothing about whether the invoice exists.
+   */
+  findInvoiceByOrderId(orderId: string, options?: ErpCallOptions): Promise<ErpInvoice | null>;
 }

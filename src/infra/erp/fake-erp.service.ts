@@ -61,6 +61,12 @@ export class FakeErpService implements ErpService {
     return translateInvoiceResponse(this.issue(structuredClone(request)));
   }
 
+  async findInvoiceByOrderId(orderId: string, options?: ErpCallOptions): Promise<ErpInvoice | null> {
+    options?.signal?.throwIfAborted();
+    const issued = this.invoices.find((invoice) => invoice.request.orderId === orderId);
+    return issued ? { invoiceId: issued.invoiceId } : null;
+  }
+
   /** Fake-only (outside the `ErpService` contract): invoices issued so far, so tests can count ERP calls. */
   issuedInvoices(): IssuedInvoice[] {
     return structuredClone(this.invoices);

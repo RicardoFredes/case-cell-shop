@@ -12,6 +12,7 @@ export const ERP_FAULT_SCENARIOS = {
   'slow-invoicing': scenario({ latencyMs: 5_000, operations: ['createInvoice'] }),
   'invoice-down': scenario({ failureRate: 1, operations: ['createInvoice'] }),
   'invoice-lost-response': scenario({ lostResponseRate: 1, operations: ['createInvoice'] }),
+  'lookup-down': scenario({ failureRate: 1, operations: ['findInvoiceByOrderId'] }),
 } as const satisfies Record<string, ErpFaults>;
 
 export type ErpFaultScenario = keyof typeof ERP_FAULT_SCENARIOS;

@@ -37,11 +37,13 @@ describe('FakeErpService', () => {
     const byIds = sut.getProductsByIds(['x'], { signal });
 
     const invoice = sut.createInvoice(makeInvoiceRequest(), { signal });
+    const lookup = sut.findInvoiceByOrderId('x', { signal });
 
     // Assert
     await expect(list).rejects.toThrow('cancelado');
     await expect(byIds).rejects.toThrow('cancelado');
     await expect(invoice).rejects.toThrow('cancelado');
+    await expect(lookup).rejects.toThrow('cancelado');
     expect(sut.issuedInvoices()).toEqual([]);
   });
 
@@ -232,6 +234,34 @@ describe('FakeErpService', () => {
       // Assert
       expect(invoice).toEqual({ invoiceId: expect.any(String) });
       expect(sut.issuedInvoices()).toEqual([{ invoiceId: invoice.invoiceId, request }]);
+    });
+  });
+
+  describe('findInvoiceByOrderId', () => {
+    it('returns null when the order has no invoice', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      await sut.createInvoice(makeInvoiceRequest({ orderId: 'outro-pedido' }));
+
+      // Act
+      const invoice = await sut.findInvoiceByOrderId(makeInvoiceRequest().orderId);
+
+      // Assert
+      expect(invoice).toBeNull();
+    });
+
+    it('returns the first invoice issued when the order has two', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      const request = makeInvoiceRequest();
+      const firstInvoice = await sut.createInvoice(request);
+      await sut.createInvoice(request);
+
+      // Act
+      const invoice = await sut.findInvoiceByOrderId(request.orderId);
+
+      // Assert
+      expect(invoice).toEqual(firstInvoice);
     });
   });
 });

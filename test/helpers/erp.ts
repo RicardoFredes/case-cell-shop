@@ -10,11 +10,12 @@ export const seedProduct = (index: number): ErpProduct => {
 
 /**
  * Contract double for failures the FakeErpService does not simulate. Each test passes only the method it
- * exercises; the others answer empty (or issue an invoice).
+ * exercises; the others answer empty (or issue an invoice, or find none).
  */
 export const makeErpDouble = (overrides: Partial<ErpService> = {}): ErpService => ({
   listProducts: async () => ({ items: [], totalItems: 0 }),
   getProductsByIds: async () => [],
   createInvoice: async () => ({ invoiceId: randomUUID() }),
+  findInvoiceByOrderId: async () => null,
   ...overrides,
 });

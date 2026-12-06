@@ -7,6 +7,7 @@ export const ERP_OPERATIONS = [
   'listProducts',
   'getProductsByIds',
   'createInvoice',
+  'findInvoiceByOrderId',
 ] as const satisfies ReadonlyArray<keyof ErpService>;
 
 export type ErpOperation = (typeof ERP_OPERATIONS)[number];
@@ -106,6 +107,12 @@ export class UnstableErpService implements ErpService {
 
   createInvoice(request: ErpInvoiceRequest, options?: ErpCallOptions) {
     return this.run('createInvoice', options?.signal, () => this.inner.createInvoice(request, options));
+  }
+
+  findInvoiceByOrderId(orderId: string, options?: ErpCallOptions) {
+    return this.run('findInvoiceByOrderId', options?.signal, () =>
+      this.inner.findInvoiceByOrderId(orderId, options),
+    );
   }
 
   private async run<T>(
