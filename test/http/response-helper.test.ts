@@ -10,7 +10,7 @@ import { createTestApp } from '../helpers/app.js';
 const Item = z.object({ id: z.string(), name: z.string() });
 const items = Array.from({ length: 3 }, (_, i) => ({ id: `p${i}`, name: `Capinha ${i}` }));
 
-/** App com uma rota para cada helper de resposta. */
+/** App with one route per response helper. */
 function makeSut() {
   const { app } = createTestApp();
   app.get('/ok', (c) => HttpResponse.ok(c, { id: 'p1', name: 'Capinha' }));

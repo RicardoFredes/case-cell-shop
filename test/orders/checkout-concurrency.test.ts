@@ -8,7 +8,7 @@ import { orderItems, orders } from '../../src/modules/orders/index.js';
 import { createTestApp } from '../helpers/app.js';
 import type { TestClient } from '../helpers/client.js';
 
-/** Produto da seed do ERP pela posição; falha cedo se a seed encolher. */
+/** ERP seed product by position; fails early if the seed shrinks. */
 const seedProduct = (index: number) => {
   const product = CATALOG_SEED[index];
   if (!product) throw new Error(`CATALOG_SEED não tem o produto ${index}`);
@@ -19,8 +19,8 @@ const A = seedProduct(0);
 const B = seedProduct(1);
 
 /**
- * O PGlite atende uma conexão por vez: ali o teste prova a regra. A prova de concorrência real é o
- * PostgreSQL (`TEST_DATABASE_URL`), com pool maior que o número de requisições simultâneas.
+ * PGlite serves one connection at a time, so there the test proves the rule. Real concurrency is proven
+ * on PostgreSQL (`TEST_DATABASE_URL`), with a pool larger than the number of simultaneous requests.
  */
 const backends = [
   { name: 'PGlite', url: undefined },
@@ -34,7 +34,7 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
     const logger = createLogger({ level: 'silent', service: 'test' });
     database = await createDatabase({ logger, url, poolMax: 60, connectionTimeoutMs: 10_000 });
     await migrateDatabase(database, logger);
-    // O PostgreSQL de teste é compartilhado entre execuções: cada teste parte de tabelas vazias.
+    // The test PostgreSQL is shared across runs: each test starts from empty tables.
     await database.db.delete(orderItems);
     await database.db.delete(orders);
     await database.db.delete(productStock);

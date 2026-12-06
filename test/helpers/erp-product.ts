@@ -1,8 +1,8 @@
 import type { ErpProduct } from '../../src/infra/erp/index.js';
 
 /**
- * Produto do ERP válido para testes; cada teste muda só o campo que importa para ele. Único lugar a
- * ajustar quando o contrato `ErpProduct` mudar (o typecheck aponta aqui).
+ * Valid ERP product for tests; each test changes only the field that matters to it. The only place to
+ * update when the `ErpProduct` contract changes (the typecheck points here).
  */
 export const makeErpProduct = (overrides: Partial<ErpProduct> = {}): ErpProduct => ({
   id: 'a',

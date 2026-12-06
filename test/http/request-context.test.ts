@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { getRequestContext } from '../../src/shared/http/context/request-context.js';
 import { createTestApp } from '../helpers/app.js';
 
-/** App com uma rota que devolve o contexto da requisição. */
+/** App with a route that returns the request context. */
 function makeSut() {
   const { app, client } = createTestApp();
   app.get('/probe', async (c) => {
-    // Atravessa um await para garantir que o contexto sobrevive a código assíncrono.
+    // Crosses an await to prove the context survives asynchronous code.
     await new Promise((resolve) => setTimeout(resolve, 1));
     return c.json(getRequestContext() ?? null);
   });

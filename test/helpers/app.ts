@@ -7,12 +7,12 @@ import { createTestLogger } from './logger.js';
 
 type DefaultDeps = Omit<AppDeps, 'erp'> & { erp: FakeErpService };
 
-/** Prazo curto do ERP nos testes: nenhum teste fica esperando o padrão de produção. */
+/** Short ERP timeout in tests: no test waits for the production default. */
 const TEST_ERP_TIMEOUT_MS = 1_000;
 
 /**
- * Banco padrão dos testes que não tocam dados: responde ao ping e falha com mensagem clara se algum
- * repositório tentar usá-lo. Teste que lê ou grava passa `database: await createTestDatabase()`.
+ * Default database for tests that touch no data: answers the ping and fails with a clear message if a
+ * repository tries to use it. Tests that read or write pass `database: await createTestDatabase()`.
  */
 const databaseWithoutData: AppDeps['database'] = {
   ...healthyDatabase,
@@ -23,21 +23,21 @@ const databaseWithoutData: AppDeps['database'] = {
   }),
 };
 
-/** Testes de infraestrutura (ex.: readiness) passam só `ping`; o helper completa o `db`. */
+/** Infrastructure tests (e.g. readiness) pass only `ping`; the helper fills in `db`. */
 type TestDatabase = AppDeps['database'] | { ping(): Promise<void> };
 
-/** O que um teste pode sobrescrever: qualquer dependência, com o banco podendo vir sem `db`. */
+/** What a test may override: any dependency, with the database allowed to come without `db`. */
 export type TestAppOverrides = Partial<Omit<AppDeps, 'database'>> & { database?: TestDatabase };
 
-/** Padrões trocados pelo que o teste passou, preservando o tipo concreto (ex.: `deps.erp.updateProduct`). */
+/** Defaults replaced by what the test passed, keeping the concrete type (e.g. `deps.erp.updateProduct`). */
 export type TestAppDeps<TOverrides extends TestAppOverrides> = Omit<DefaultDeps, keyof TOverrides> &
   Omit<TOverrides, 'database'> & { database: AppDeps['database'] };
 
 /**
- * Monta o app com as dependências padrão dos testes de integração; cada teste sobrescreve só o que
- * importa para ele. Dependência nova do `createApp` muda só este helper. `client` faz as requisições
- * (`client.get`, `client.post`); `app` fica para quem registra rota de teste. `lines` traz os logs do
- * logger de teste (vazio se o teste passar o próprio `logger`).
+ * Builds the app with the default integration-test dependencies; each test overrides only what matters
+ * to it. A new `createApp` dependency changes only this helper. `client` sends the requests
+ * (`client.get`, `client.post`); `app` is for tests that register a test route. `lines` holds the test
+ * logger output (empty if the test passes its own `logger`).
  */
 export function createTestApp<TOverrides extends TestAppOverrides = Record<never, never>>(
   overrides?: TOverrides,

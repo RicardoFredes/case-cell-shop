@@ -5,7 +5,7 @@ import { createTestDatabase } from '../helpers/database.js';
 
 const makeSut = (database?: TestAppOverrides['database']) => createTestApp(database ? { database } : {});
 
-/** PGlite migrado, fechado automaticamente ao fim do teste. */
+/** Migrated PGlite, closed automatically when the test ends. */
 async function makeTestDatabase() {
   const database = await createTestDatabase();
   onTestFinished(() => database.close());

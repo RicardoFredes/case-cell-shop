@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTestApp } from '../helpers/app.js';
 
-/** App com uma rota parametrizada e uma que falha, para observar o log de cada requisição. */
+/** App with a parameterized route and a failing one, to observe each request's log. */
 function makeSut() {
   const { app, client, lines } = createTestApp();
   app.get('/items/:id', (c) => c.json({ id: c.req.param('id') }));

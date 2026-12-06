@@ -1,7 +1,7 @@
 import { createDatabase, type Database, migrateDatabase } from '../../src/infra/database/client.js';
 import { createLogger } from '../../src/infra/telemetry/logger.js';
 
-/** PGlite em memória, isolado por chamada e já migrado. Feche com `close()` ao fim do teste. */
+/** In-memory PGlite, isolated per call and already migrated. Close it with `close()` when the test ends. */
 export async function createTestDatabase(): Promise<Database> {
   const logger = createLogger({ level: 'silent', service: 'test' });
   const database = await createDatabase({ logger });
@@ -9,5 +9,5 @@ export async function createTestDatabase(): Promise<Database> {
   return database;
 }
 
-/** Banco que sempre responde ao ping, para testes HTTP que não dependem de dados. */
+/** Database that always answers the ping, for HTTP tests that do not depend on data. */
 export const healthyDatabase = { ping: async () => {} };

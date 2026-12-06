@@ -4,7 +4,7 @@ import { createDatabase, migrateDatabase } from '../../src/infra/database/client
 import { createTestDatabase } from '../helpers/database.js';
 import { createTestLogger } from '../helpers/logger.js';
 
-/** Banco PGlite em memória (sem `url`), fechado automaticamente ao fim do teste. */
+/** In-memory PGlite database (no `url`), closed automatically when the test ends. */
 async function makeSut() {
   const { logger, lines } = createTestLogger();
   const database = await createDatabase({ logger });
@@ -12,7 +12,7 @@ async function makeSut() {
   return { database, logger, lines };
 }
 
-/** PGlite já migrado, fechado ao fim do teste. */
+/** Already-migrated PGlite, closed when the test ends. */
 async function makeMigratedDatabase() {
   const database = await createTestDatabase();
   onTestFinished(() => database.close());
@@ -101,7 +101,7 @@ describe('database (PGlite)', () => {
   });
 });
 
-// Roda só quando há um PostgreSQL real disponível (ex.: `make db` + TEST_DATABASE_URL).
+// Runs only when a real PostgreSQL is available (e.g. `make db` + TEST_DATABASE_URL).
 describe.runIf(process.env.TEST_DATABASE_URL)('database (PostgreSQL)', () => {
   it('uses the pg driver with DATABASE_URL, applies migrations and answers ping', async () => {
     // Arrange

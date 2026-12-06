@@ -7,7 +7,7 @@ import { createTestApp } from '../helpers/app.js';
 import type { TestClient } from '../helpers/client.js';
 import { createTestDatabase } from '../helpers/database.js';
 
-/** Produto da seed do ERP pela posição; falha cedo se a seed encolher. */
+/** ERP seed product by position; fails early if the seed shrinks. */
 const seedProduct = (index: number) => {
   const product = CATALOG_SEED[index];
   if (!product) throw new Error(`CATALOG_SEED não tem o produto ${index}`);
@@ -24,7 +24,7 @@ type CheckoutBody = {
   meta: { requestId: string };
 };
 
-// Pedido padrão: 2 unidades do produto com estoque, ao preço atual do ERP.
+// Default order: 2 units of the in-stock product, at the current ERP price.
 const makeCheckoutItem = (overrides: Partial<CheckoutItem> = {}): CheckoutItem => ({
   productId: IN_STOCK.id,
   quantity: 2,
@@ -32,7 +32,7 @@ const makeCheckoutItem = (overrides: Partial<CheckoutItem> = {}): CheckoutItem =
   ...overrides,
 });
 
-/** Dublê do contrato para falhas que o FakeErpService ainda não simula (passo 16). */
+/** Contract double for failures the FakeErpService does not simulate. */
 const makeErpDouble = (getProductsByIds: ErpService['getProductsByIds']): ErpService => ({
   listProducts: async () => ({ items: [], totalItems: 0 }),
   getProductsByIds,

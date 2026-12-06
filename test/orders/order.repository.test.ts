@@ -13,7 +13,7 @@ import { createTestDatabase } from '../helpers/database.js';
 
 const ORDER_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
-// Pedido padrão: 2 × a (R$ 49,90) + 1 × b (R$ 89,90).
+// Default order: 2 × a (R$ 49.90) + 1 × b (R$ 89.90).
 const makeNewOrder = (overrides: Partial<NewOrder> = {}): NewOrder => ({
   orderId: ORDER_ID,
   totalCents: 18970,

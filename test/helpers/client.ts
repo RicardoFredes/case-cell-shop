@@ -7,9 +7,9 @@ export type TestResponse<TBody = unknown> = { status: number; headers: Headers; 
 type RequestOptions = { headers?: Record<string, string> };
 
 /**
- * Cliente HTTP dos testes de integração: devolve status, headers e o corpo já lido (JSON quando o
- * `content-type` tem "json", inclusive `application/problem+json`; texto nos outros casos). É o único
- * ponto dos testes de rota que conhece como o framework recebe a requisição (hoje, `app.request` do Hono).
+ * HTTP client for integration tests: returns status, headers and the already-read body (JSON when the
+ * `content-type` contains "json", including `application/problem+json`; text otherwise). It is the only
+ * place in route tests that knows how the framework receives a request (currently Hono's `app.request`).
  */
 export function createTestClient(app: App) {
   async function send<TBody>(

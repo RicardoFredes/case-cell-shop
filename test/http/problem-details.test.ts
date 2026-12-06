@@ -11,7 +11,7 @@ const TAG = 'tag:casecellshop.dev,2026:problem:';
 
 const problemOf = async (res: Response): Promise<ProblemDetails> => (await res.json()) as ProblemDetails;
 
-/** App com uma rota para cada tipo de erro do contrato. */
+/** App with one route per contract error type. */
 function makeSut() {
   const { app, lines } = createTestApp();
 

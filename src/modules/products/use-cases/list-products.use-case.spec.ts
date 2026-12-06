@@ -15,7 +15,7 @@ const makeListProductsInput = (overrides: Partial<ListProductsInput> = {}): List
   ...overrides,
 });
 
-/** Relógio manual: o caso de uso mede durações por `now()`, sem depender do tempo real. */
+/** Manual clock: the use case measures durations through `now()`, so tests never depend on real time. */
 const makeClock = () => {
   let current = 0;
   return {

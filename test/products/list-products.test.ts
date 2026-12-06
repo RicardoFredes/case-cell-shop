@@ -5,7 +5,7 @@ import { seedStock } from '../../src/modules/inventory/index.js';
 import { createTestApp } from '../helpers/app.js';
 import { createTestDatabase } from '../helpers/database.js';
 
-/** Produto da seed do ERP pela posição; falha cedo se a seed encolher. */
+/** ERP seed product by position; fails early if the seed shrinks. */
 const seedProduct = (index: number) => {
   const product = CATALOG_SEED[index];
   if (!product) throw new Error(`CATALOG_SEED não tem o produto ${index}`);
@@ -22,7 +22,7 @@ type ProductsBody = {
   meta: { requestId: string; pagination: Record<string, unknown> };
 };
 
-/** Dublê do contrato para falhas que o FakeErpService ainda não simula (passo 16). */
+/** Contract double for failures the FakeErpService does not simulate. */
 const makeErpDouble = (listProducts: ErpService['listProducts']): ErpService => ({
   listProducts,
   getProductsByIds: async () => [],
@@ -31,7 +31,7 @@ const makeErpDouble = (listProducts: ErpService['listProducts']): ErpService => 
 describe('GET /products', () => {
   let database: Database;
 
-  // Estoque só para os dois primeiros produtos: o terceiro exercita "sem linha de estoque".
+  // Stock only for the first two products: the third exercises "no stock row".
   beforeEach(async () => {
     database = await createTestDatabase();
     await seedStock(database, [

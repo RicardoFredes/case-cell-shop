@@ -15,7 +15,7 @@ import { type PlaceOrderInput, PlaceOrderUseCase } from './place-order.use-case.
 const ERP_TIMEOUT_MS = 100;
 const ORDER_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
-// Pedido padrão: 2 × a (R$ 49,90) + 1 × b (R$ 89,90) = R$ 189,70.
+// Default order: 2 × a (R$ 49.90) + 1 × b (R$ 89.90) = R$ 189.70.
 const makePlaceOrderInput = (overrides: Partial<PlaceOrderInput> = {}): PlaceOrderInput => ({
   items: [
     { productId: 'a', quantity: 2, expectedUnitPriceCents: 4990 },
