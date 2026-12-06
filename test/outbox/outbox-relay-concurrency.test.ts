@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { createPostgresTestDatabase, createTestDatabase } from '@test/helpers/database.js';
 import { createTestLogger } from '@test/helpers/logger.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDatabase, type Database, migrateDatabase } from '@/infra/database/client.js';
+import type { Database } from '@/infra/database/client.js';
 import { OutboxRelay } from '@/infra/database/outbox-relay.js';
 import { outboxEvents } from '@/infra/database/schema.js';
 import type { QueueMessage } from '@/infra/queue/index.js';
@@ -19,11 +20,8 @@ describe.each(backends)('OutboxRelay under concurrency ($name)', ({ url }) => {
   let database: Database;
 
   beforeEach(async () => {
-    const { logger } = createTestLogger();
-    database = await createDatabase({ logger, url, poolMax: 10, connectionTimeoutMs: 10_000 });
-    await migrateDatabase(database, logger);
-    // The test PostgreSQL is shared across runs: each test starts from an empty outbox.
-    await database.db.delete(outboxEvents);
+    // A fresh database per test on PostgreSQL: other test files run in parallel on the same server.
+    database = url ? await createPostgresTestDatabase(url, { poolMax: 10 }) : await createTestDatabase();
   });
   afterEach(() => database.close());
 
