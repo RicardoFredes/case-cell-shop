@@ -3,8 +3,8 @@
 Serviço backend da **CaseCellShop**: vitrine de produtos com cache, checkout assíncrono e
 acompanhamento do status do pedido. Feito para a Parte 1.B do desafio técnico.
 
-> Em construção: por enquanto o serviço expõe só a base (health check, OpenAPI, erros em
-> Problem Details e propagação de `x-request-id`/`x-correlation-id`).
+> Em construção: por enquanto o serviço expõe a vitrine sem cache (`GET /products`) e a base (health
+> check, OpenAPI, erros em Problem Details e propagação de `x-request-id`/`x-correlation-id`).
 
 ## Rodar com Docker
 
@@ -13,6 +13,7 @@ dependências são instaladas e compiladas dentro da imagem.
 
 ```bash
 make up        # API + PostgreSQL
+make seed      # estoque de demonstração (rode uma vez, com a API de pé)
 make up-obs    # API + PostgreSQL + Jaeger (traces em http://localhost:16686)
 make down      # derruba os containers
 ```
@@ -29,7 +30,8 @@ make dev       # confere Node/pnpm, instala dependências, cria o .env e sobe a 
 ```
 
 Sem `DATABASE_URL`, a API usa PGlite (PostgreSQL em memória): nada a instalar, mas os dados somem ao
-reiniciar. Para usar o PostgreSQL do Docker, rode `make db` e descomente a `DATABASE_URL` no `.env`.
+reiniciar, e por isso a própria API semeia o estoque de demonstração ao subir. Para usar o PostgreSQL do
+Docker, rode `make db`, descomente a `DATABASE_URL` no `.env` e popule o estoque com `make seed`.
 O Drizzle Studio (`pnpm db:studio`) só funciona com PostgreSQL real, não com o PGlite em memória.
 
 O `make install` faz só a preparação (dependências e `.env`), sem subir a API. O `.env` é
@@ -41,6 +43,7 @@ Com a API de pé em `http://localhost:3000`:
 
 | Rota | Descrição |
 |---|---|
+| `GET /products?page=1&limit=20` | Vitrine: catálogo e preço do ERP com a disponibilidade da loja |
 | `GET /health` | Liveness: o processo está de pé |
 | `GET /ready` | Readiness: o banco responde (`503` em Problem Details se não) |
 | `GET /docs` | Documentação interativa (Scalar) |
@@ -55,6 +58,7 @@ Com a API de pé em `http://localhost:3000`:
 | `make dev` | Prepara o ambiente e roda a API em modo watch |
 | `make up` / `make up-obs` | Sobe os containers (com ou sem Jaeger) |
 | `make db` | Sobe só o PostgreSQL |
+| `make seed` | Popula o estoque de demonstração no PostgreSQL (no container da API, se ela estiver no compose; senão, `pnpm db:seed` na máquina) |
 | `make logs s=api` | Acompanha os logs de um serviço |
 | `make ps` / `make psql` | Status dos containers / console do PostgreSQL |
 | `make down` / `make clean` | Derruba os containers (o `clean` também apaga os volumes) |
@@ -64,6 +68,33 @@ Com a API de pé em `http://localhost:3000`:
 | `pnpm build` / `pnpm start` | Compila para `dist/` e roda a versão compilada |
 | `pnpm db:generate` | Gera migration a partir dos schemas Drizzle |
 | `pnpm db:migrate` / `pnpm db:studio` | Aplica migrations / abre o Drizzle Studio (exigem `DATABASE_URL`) |
+
+## Vitrine (`GET /products`)
+
+Cada dado tem uma fonte só:
+
+| Dado | Fonte | Como a vitrine usa |
+|---|---|---|
+| Nome, categoria, atributos e preço | ERP (fake em memória, contrato `ErpService`) | Lido a cada requisição, com timeout (`ERP_CATALOG_TIMEOUT_MS`, padrão 1500 ms) |
+| Disponibilidade | Banco da loja, tabela `product_stock` do módulo `inventory` | Uma consulta por página (`IN`), nunca uma por item |
+
+```bash
+curl 'http://localhost:3000/products?page=1&limit=2'
+```
+
+- **Baseline sem cache:** toda requisição vai ao ERP. É de propósito: é a referência que o cache (passos
+  07 e 08) precisa superar. Com `LOG_LEVEL=debug`, o log `products.listed` mostra `durationMs` e
+  `erpDurationMs` de cada listagem. Enquanto o ERP fake não simula latência (passo 15), o baseline
+  mostra o caminho (uma ida ao ERP por acesso), não a lentidão.
+- **ERP fora ou lento:** a resposta é `503` em Problem Details (`CATALOG_UNAVAILABLE`) com
+  `Retry-After: 5`, nunca `500` nem requisição pendurada. Não há retry dentro da requisição.
+- **Produto sem estoque cadastrado:** aparece esgotado (`inStock: false`) e gera o log
+  `products.stock_missing`. Na dúvida, não se vende o que não se sabe se existe.
+- **Quantidade exata (`availableQuantity`):** exposta por decisão consciente, sabendo que concorrentes
+  podem coletá-la. A evolução é trocar o número por uma faixa (`available`, `low`, `sold_out`).
+- **Estoque de demonstração:** maioria com 50 unidades, alguns esgotados, alguns com 1 a 3 (para a demo
+  de concorrência do checkout) e um produto sem linha de estoque. A API nunca insere dados ao subir com
+  PostgreSQL: a seed é um comando (`make seed`), não migration, e rodar de novo não repõe estoque vendido.
 
 ## Uso de IA
 
