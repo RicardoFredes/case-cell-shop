@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../src/app.js';
-import { FakeErpService } from '../src/infra/erp/index.js';
-import { healthyDatabase } from './helpers/database.js';
-import { createTestLogger } from './helpers/logger.js';
+import { createApp } from '../../src/app.js';
+import { FakeErpService } from '../../src/infra/erp/index.js';
+import { healthyDatabase } from '../helpers/database.js';
+import { createTestLogger } from '../helpers/logger.js';
 
 describe('app', () => {
   const app = createApp({

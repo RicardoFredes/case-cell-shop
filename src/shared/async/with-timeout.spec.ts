@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TimeoutError, withTimeout } from '../../src/shared/async/with-timeout.js';
+import { TimeoutError, withTimeout } from './with-timeout.js';
 
 describe('withTimeout', () => {
   beforeEach(() => vi.useFakeTimers());

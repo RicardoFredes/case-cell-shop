@@ -4,7 +4,7 @@ import { FakeErpService } from '../../src/infra/erp/index.js';
 import { healthyDatabase } from '../helpers/database.js';
 import { createTestLogger } from '../helpers/logger.js';
 
-describe('structured logger', () => {
+describe('structured logger (HTTP)', () => {
   it('logs the request with event, route, status, duration and correlation ids', async () => {
     const { logger, lines } = createTestLogger();
     const app = createApp({ logger, database: healthyDatabase, erp: new FakeErpService() });
@@ -42,22 +42,5 @@ describe('structured logger', () => {
     expect(levelOf('/nao-existe')).toBe('warn');
     expect(levelOf('/boom')).toBe('error');
     expect(levelOf('/health')).toBe('debug');
-  });
-
-  it('does not add request ids to logs outside a request', () => {
-    const { logger, lines } = createTestLogger();
-
-    logger.info({ event: 'server.started' }, 'servidor ouvindo');
-
-    expect(lines[0]).not.toHaveProperty('requestId');
-    expect(lines[0]).not.toHaveProperty('correlationId');
-  });
-
-  it('redacts sensitive headers', () => {
-    const { logger, lines } = createTestLogger();
-
-    logger.info({ headers: { authorization: 'Bearer segredo', accept: 'json' } }, 'teste');
-
-    expect(lines[0]?.headers).toEqual({ authorization: '[Redacted]', accept: 'json' });
   });
 });
