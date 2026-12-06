@@ -73,7 +73,8 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
 - **Testes antes da implementação:** escreva os testes do passo **comentados** e peça revisão. Depois,
   implemente em fatias: a cada fatia, descomente os testes que ela cobre e faça um commit com tudo
   passando. Nenhum commit deixa teste falhando.
-- Código, identificadores e nomes de arquivo em inglês; comentários, docs, logs e mensagens de erro em português.
+- Código, identificadores, nomes de arquivo, nomes de testes (`describe`/`it`) e `title` dos Problem Details
+  em inglês; comentários, docs, logs e mensagens de erro (`detail`) em português.
 
 ## Commits
 
