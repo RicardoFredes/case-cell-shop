@@ -1,0 +1,100 @@
+# 01 - Setup Inicial e Arquitetura Base
+
+## Objetivo
+Estruturar a base de uma aplicação backend em Node.js com TypeScript utilizando arquitetura modular orientada a domínio, sem implementar ainda as regras de negócio ou contratos específicos dos módulos (`orders`, `products`, `checkout`).
+
+## Stack e Ferramentas Obrigatórias
+- **Runtime & Gerenciador:** Node.js (última versão LTS, fixada em `.nvmrc`, `engines` e na imagem Docker) + `pnpm` (fixado via `packageManager`) + TypeScript (`strict: true`).
+- **Framework HTTP:** Hono (`@hono/node-server`) — consulte a referência em `https://hono.dev/llms.txt`.
+- **Documentação API:** `@hono/zod-openapi` + Scalar/Swagger UI configurado no `/docs` (e spec em `/openapi.json`).
+- **Banco de Dados & ORM:**
+  - **Produção/Dev:** PostgreSQL com driver `pg` (`node-postgres`) + `drizzle-orm` + `drizzle-kit` (migrations).
+  - **Testes:** PGlite (`@electric-sql/pglite`) em memória, para rodar os testes de integração rapidamente sem container e com o mesmo schema `pg` do Drizzle e o mesmo SQL de produção. Como o PGlite atende uma conexão por vez, testes de concorrência também rodam contra PostgreSQL real quando `TEST_DATABASE_URL` estiver definida.
+  - **Sem `DATABASE_URL`:** a aplicação usa PGlite em memória como fallback, para que `pnpm dev` rode sem Docker.
+- **Testes:** `vitest` (com suporte a testes unitários e de integração via `app.request()`).
+- **Logs:** logger estruturado (`pino`) integrado ao `AsyncLocalStorage` para propagar `requestId` (`x-request-id`) e `correlationId` (`x-correlation-id`). Tracing com OpenTelemetry fica para o prompt de observabilidade.
+- **Infraestrutura Local:** `Dockerfile` multi-stage baseado na imagem oficial do Node LTS em Alpine (usuário non-root) + `docker-compose.yml` com PostgreSQL e Jaeger opcional (profile `observability`), sem que a API falhe ou polua os logs quando ele estiver desligado. `.env.example` lista apenas as variáveis usadas. `Makefile` com atalhos para instalar as dependências, rodar localmente (`make dev`) e subir, derrubar e inspecionar os containers. O `.env` é carregado automaticamente por `pnpm dev` e `pnpm start`.
+
+## Convenções de Arquitetura e Código
+- **Paradigma:** Utilizar **classes** para casos de uso (`UseCases`), repositórios (`Repositories`), erros customizados (`AppError`), aplicando injeção de dependência via construtor.
+- **Isolamento de Módulos:** Cada domínio em `src/modules/` deve expor apenas o necessário através de seu arquivo `index.ts`. Nenhum módulo pode importar arquivos internos de outro módulo.
+- **Boundary HTTP:** O `Context` do Hono (`c`) deve ficar restrito à camada `http/`. Use cases não devem conhecer detalhes de HTTP.
+- **Fronteiras e Acoplamento:**
+  Hono e Drizzle são detalhes de borda: ficam presos às camadas que precisam deles e nunca chegam aos casos de uso. A injeção de dependência existe para **testabilidade e fronteiras claras**, não para trocar de framework ou ORM; não crie abstrações para cenários hipotéticos.
+
+  - **Quem importa o quê:**
+
+    | Camada | Pode importar | Não pode importar |
+    |---|---|---|
+    | `modules/*/use-cases` | `zod`, `shared/errors`, tipos de domínio e as portas (tipos de repositório) do próprio módulo | `hono`, `@hono/*`, `drizzle-orm`, `pg`, `@electric-sql/pglite` |
+    | `modules/*/repositories`, `modules/*/database` | `drizzle-orm`, `infra/database` | `hono`, `@hono/*` |
+    | `modules/*/http` | `hono`, `@hono/zod-openapi`, `shared/http`, os casos de uso do módulo | `drizzle-orm`, `pg`, `@electric-sql/pglite` |
+    | `infra/database` | Drizzle e drivers | `hono`, `@hono/*` |
+    | `app.ts`, `server.ts` (composition root) | tudo: é o único lugar que instancia e conecta as peças | — |
+
+  - **Portas como tipos:** o caso de uso depende de um tipo declarado pelo próprio módulo (ex.: `type OrderRepository = { findStatus(orderId: string): Promise<OrderStatus | null> }`), que recebe e devolve **tipos de domínio**, nunca linhas do Drizzle (`InferSelectModel`). A classe do repositório implementa esse tipo e recebe o `db` pelo construtor.
+  - **Transações:** a operação atômica fica **dentro de um único método de repositório** (ex.: o checkout reserva estoque, cria o pedido e grava o outbox em `placeOrder`), sem expor `tx` ao caso de uso. Só crie uma porta genérica de transação (`runInTransaction`) se surgir um segundo caso real de transação entre repositórios.
+  - **Infraestrutura mínima para quem consome:** dependências pedem só o que usam (ex.: a readiness recebe `{ ping(): Promise<void> }`, não o banco inteiro).
+  - **Schemas zod:** schemas de domínio importam de `zod`; só os schemas de contrato HTTP (em `http/` e `shared/http`) importam o `z` de `@hono/zod-openapi`.
+  - **Testes:** casos de uso são testados com implementações falsas das portas (objetos simples que satisfazem o tipo); repositórios são testados com SQL real no PGlite.
+  - **Fiscalização automática:** configure a regra `noRestrictedImports` do biome por pasta para que `pnpm lint` falhe quando uma camada importar o que não pode. A regra não depende de revisão humana.
+
+## Estrutura de Pastas a Criar
+```text
+├── Dockerfile
+├── Makefile
+├── docker-compose.yml
+├── drizzle.config.ts
+├── vitest.config.ts
+├── tsconfig.json
+├── package.json
+└── src/
+    ├── infra/
+    │   ├── database/
+    │   │   ├── client.ts                # Conexão Pool (pg) + Drizzle (PGlite em teste ou sem DATABASE_URL)
+    │   │   ├── schema.ts                # Reexporta schemas dos módulos para o drizzle-kit
+    │   │   └── migrations/              # Pasta para migrations geradas
+    │   └── telemetry/
+    │       └── logger.ts                # Logger Pino com mixin de requestId e correlationId
+    │
+    ├── shared/
+    │   ├── errors/                      # AppError, NotFoundError, ValidationError, UnauthorizedError
+    │   └── http/
+    │       ├── context/                 # AsyncLocalStorage para requestId e correlationId
+    │       └── middlewares/             # request-context, logger, global error-handler
+    │
+    ├── modules/                         # Criar apenas a estrutura de pastas com placeholders (.gitkeep ou exports vazios)
+    │   ├── orders/
+    │   │   ├── database/
+    │   │   ├── repositories/
+    │   │   ├── use-cases/
+    │   │   ├── http/
+    │   │   └── index.ts
+    │   ├── products/
+    │   │   ├── database/
+    │   │   ├── repositories/
+    │   │   ├── use-cases/
+    │   │   ├── http/
+    │   │   └── index.ts
+    │   └── checkout/
+    │       ├── database/
+    │       ├── repositories/
+    │       ├── use-cases/
+    │       ├── http/
+    │       └── index.ts
+    │
+    ├── app.ts                           # Instância OpenAPIHono, middlewares globais, rota /health e /docs
+    └── server.ts                        # Entrypoint que inicia o @hono/node-server com graceful shutdown
+```
+
+## Restrições (O que NÃO fazer nesta etapa)
+- **NÃO** crie tabelas, schemas, DTOs, repositórios ou casos de uso reais para `orders`, `products` ou `checkout` ainda. Deixe apenas a estrutura de diretórios pronta.
+- **NÃO** utilize `any` no TypeScript.
+
+## Critérios de Conclusão
+1. `pnpm install` e `pnpm build` executam sem erros de tipagem.
+2. `pnpm test` executa um teste de fumaça (smoke test) validando `GET /health` retornando status `200` com headers `x-request-id` e `x-correlation-id`.
+3. `GET /docs` e `GET /openapi.json` respondem corretamente com a especificação OpenAPI inicial.
+4. `pnpm dev` sobe sem `DATABASE_URL` (PGlite) e `docker compose up` sobe API + PostgreSQL.
+5. `AGENTS.md` reflete a stack e a estrutura deste prompt.
+6. `README.md` explica como rodar com Docker (sem precisar de Node na máquina) e localmente.
