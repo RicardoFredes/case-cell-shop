@@ -26,13 +26,15 @@ Estruturar a base de uma aplicação backend em Node.js com TypeScript utilizand
 
     | Camada | Pode importar | Não pode importar |
     |---|---|---|
-    | `modules/*/use-cases` | `zod`, `shared/errors`, tipos de domínio, as portas (tipos de repositório) do próprio módulo e, só com `import type`, os contratos de serviços externos (ex.: `ErpService` de `infra/erp`) | `hono`, `@hono/*`, `drizzle-orm`, `pg`, `@electric-sql/pglite` |
+    | `modules/*/use-cases` | `zod`, `shared/errors`, tipos de domínio e, só com `import type`, as interfaces de portas (do próprio módulo ou do `index.ts` do módulo dono) e os contratos de serviços externos (ex.: `ErpService` de `infra/erp`) | `hono`, `@hono/*`, `drizzle-orm`, `pg`, `@electric-sql/pglite` |
     | `modules/*/repositories`, `modules/*/database` | `drizzle-orm`, `infra/database` | `hono`, `@hono/*` |
     | `modules/*/http` | `hono`, `@hono/zod-openapi`, `shared/http`, os casos de uso do módulo | `drizzle-orm`, `pg`, `@electric-sql/pglite` |
     | `infra/database` | Drizzle e drivers | `hono`, `@hono/*` |
     | `app.ts`, `server.ts` (composition root) | tudo: é o único lugar que instancia e conecta as peças | — |
 
-  - **Portas como tipos:** o caso de uso depende de um tipo declarado pelo próprio módulo (ex.: `type OrderRepository = { findStatus(orderId: string): Promise<OrderStatus | null> }`), que recebe e devolve **tipos de domínio**, nunca linhas do Drizzle (`InferSelectModel`). A classe do repositório implementa esse tipo e recebe o `db` pelo construtor.
+  - **Portas como interfaces, com `implements`:** contratos de comportamento (portas de repositório e serviços externos, como `ErpService`) são declarados com `interface` (ex.: `interface OrderRepository { findStatus(orderId: string): Promise<OrderStatus | null> }`), recebem e devolvem **tipos de domínio**, nunca linhas do Drizzle (`InferSelectModel`), e toda classe que os implementa declara `implements` (ex.: `class DrizzleOrderRepository implements OrderRepository`), recebendo o `db` pelo construtor. Formatos de dados (`ErpProduct`, `Product`) continuam `type`. *(Ajustado depois: antes as portas eram `type` satisfeitos só pela forma; o `implements` explícito deixa o contrato verificável na própria classe.)*
+  - **Onde fica o contrato:** no módulo dono da implementação. Se a implementação está em outro módulo (ex.: `StockReader` em `inventory`, usado por `products`), o consumidor importa só o tipo pelo `index.ts` do dono, e a dependência vai sempre do consumidor para o dono. Se está no mesmo módulo, a interface fica ao lado do repositório e o caso de uso importa só o tipo (`import type`).
+  - **Sem interface "para o futuro":** casos de uso e classes sem segunda implementação (dublês de teste contam) não ganham interface.
   - **Transações:** a operação atômica fica **dentro de um único método de repositório** (ex.: o checkout reserva estoque, cria o pedido e grava o outbox em `placeOrder`), sem expor `tx` ao caso de uso. Só crie uma porta genérica de transação (`runInTransaction`) se surgir um segundo caso real de transação entre repositórios.
   - **Infraestrutura mínima para quem consome:** dependências pedem só o que usam (ex.: a readiness recebe `{ ping(): Promise<void> }`, não o banco inteiro).
   - **Schemas zod:** schemas de domínio importam de `zod`; só os schemas de contrato HTTP (em `http/` e `shared/http`) importam o `z` de `@hono/zod-openapi`.
