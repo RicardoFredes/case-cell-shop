@@ -593,6 +593,21 @@ O reprocessamento das mensagens da DLQ vem num passo seguinte (operação).
 - **Pedido fora do job de reconciliação:** um pedido que esgota as tentativas sem resposta do ERP fica
   `RECONCILING` até alguém resolver à mão; a ferramenta de operação vem num passo seguinte.
 
+## Melhorias se der tempo
+
+Itens avaliados e deixados para o fim, com o motivo.
+
+- **Auto-instrumentação do OpenTelemetry para `pg` e `ioredis`:** os traces da observabilidade usam spans
+  manuais. Com a auto-instrumentação, cada query apareceria no trace, inclusive o tempo esperando lock na
+  reserva de estoque, que é o ponto quente do checkout sob concorrência.
+  - **Custo:** um `src/instrumentation.ts` carregado com `node --import` antes do app (dev, `Dockerfile` e
+    start de produção), com o `TracerProvider` registrado ali, e não no composition root. Como o projeto é
+    ESM, isso depende de hooks de loader do Node e pede uma validação antes.
+  - **Limite:** o PGlite (testes e `make dev` sem `DATABASE_URL`) não é instrumentado; os spans de query
+    aparecem só com PostgreSQL (`make up-obs`).
+  - **`http` fica de fora** mesmo nesse caso: o span de servidor já sai do middleware, com o template da
+    rota, e o ERP fake roda no mesmo processo, sem chamada HTTP de saída.
+
 ## Uso de IA
 
 Os principais prompts usados com o Claude Code estão em [`PROMPTS.md`](PROMPTS.md).
