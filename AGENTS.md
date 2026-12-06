@@ -85,6 +85,11 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
   para qualquer agente, não só para o Claude Code.
 - Código, identificadores, nomes de arquivo, nomes de testes (`describe`/`it`) e `title` dos Problem Details
   em inglês; comentários, docs, logs e mensagens de erro (`detail`) em português.
+- **Comentário só para o que o código não diz:** o porquê de uma decisão, uma regra que não pode ser
+  quebrada (ordem de lock, atomicidade, idempotência) ou um contrato que o tipo não expressa. Não comente
+  o que o nome já diz nem conte história do processo (passo, prompt, "entra depois"): isso fica no commit
+  e em `prompts/`. Formato de valor (URL, ISO 8601) vai no schema zod, onde é validado. Comentário
+  desatualizado engana o próximo agente: ao mudar o código, mude ou apague o comentário junto.
 
 ## Commits
 
