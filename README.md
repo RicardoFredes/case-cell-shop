@@ -136,14 +136,25 @@ Cada item (resumido):
   | até o fim do stale-while-revalidate | `stale` | Responde na hora com a entry e faz o refresh em background |
   | até o fim do stale-if-error | `revalidated` ou `fallback` | Fetch no ERP antes de responder; se o ERP falhar, responde com a entry stale |
 
-- **Transparência:** toda resposta da vitrine traz `meta.cache: { stale, ageSeconds }` e o header `Age`
-  (RFC 9111). `stale: true` avisa o front que os preços podem ter mudado no ERP.
+- **Transparência:** toda resposta da vitrine diz como o cache a atendeu, no corpo e em headers que o
+  navegador e as ferramentas de HTTP entendem:
+
+  | Onde | Exemplo | Para quê |
+  |---|---|---|
+  | `meta.cache` | `{ "stale": true, "ageSeconds": 3 }` | O front avisar que os preços podem ter mudado no ERP |
+  | `Age` (RFC 9111) | `3` | Age do catálogo servido, em segundos |
+  | `Cache-Status` (RFC 9211) | `case-cell-shop; hit; ttl=-2; detail=stale-while-revalidate` | Estado do cache: `hit`, `fwd=miss` ou `fwd=stale` (revalidated), `ttl` em segundos (negativo quando stale) e qual janela serviu o stale |
+  | `Server-Timing` | `cache;desc="stale", erp;dur=0.0, total;dur=4.6` | Aparece na aba Timing do DevTools: estado do cache e tempos do ERP e total, em ms |
+  | `Cache-Control` | `no-cache` | O cache é só do servidor: navegador e CDN não reaproveitam a resposta, porque a disponibilidade muda a cada venda |
 
   ```bash
-  curl -si 'http://localhost:3000/products?limit=1' | grep -i '^age'   # Age: 0 (miss)
-  sleep 2
-  curl -si 'http://localhost:3000/products?limit=1' | grep -i '^age'   # Age: 2 (stale, refresh em background)
+  curl -si 'http://localhost:3000/products?limit=1' | grep -iE '^(age|cache-status|server-timing):'   # miss
+  sleep 3
+  curl -si 'http://localhost:3000/products?limit=1' | grep -iE '^(age|cache-status|server-timing):'   # stale
   ```
+
+  Sem CORS configurado, o front precisa estar na mesma origem para ler esses headers; com outro domínio,
+  entram `Access-Control-Expose-Headers` e `Timing-Allow-Origin`.
 
 - **Single-flight:** requests simultâneos pela mesma página esperam o mesmo fetch no ERP, então cada
   instância faz no máximo uma ida ao ERP por página, inclusive com o cache vazio na subida (sem cache

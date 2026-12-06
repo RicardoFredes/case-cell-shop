@@ -25,6 +25,19 @@ export const listProductsRoute = createRoute({
       meta: { cache: CatalogCacheMetaSchema },
       headers: {
         Age: { description: 'Age do catálogo servido, em segundos (RFC 9111)', schema: { type: 'integer' } },
+        'Cache-Status': {
+          description:
+            'Como o cache da loja atendeu (RFC 9211): `hit`, `fwd=miss` ou `fwd=stale`, `ttl` em segundos (negativo quando stale) e `detail` quando serviu stale',
+          schema: { type: 'string' },
+        },
+        'Server-Timing': {
+          description: 'Estado do cache e tempos do ERP e total, em ms (aparece no DevTools do navegador)',
+          schema: { type: 'string' },
+        },
+        'Cache-Control': {
+          description: '`no-cache`: o cache é só do servidor; a disponibilidade muda a cada venda',
+          schema: { type: 'string' },
+        },
       },
     }),
     422: problemResponse('Parâmetros de paginação inválidos'),

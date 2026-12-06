@@ -210,7 +210,12 @@ describe('ListProductsUseCase', () => {
         await flushBackground();
 
         // Assert
-        expect(result.cache).toEqual({ stale: true, ageSeconds: 2 });
+        expect(result.cache).toEqual({
+          outcome: 'stale',
+          stale: true,
+          ageMs: 2_000,
+          freshnessRemainingMs: -1_000,
+        });
         expect(lines).toContainEqual(
           expect.objectContaining({ level: 'warn', event: 'products.cache_refresh_failed', attempt: 1 }),
         );
@@ -227,7 +232,12 @@ describe('ListProductsUseCase', () => {
 
         // Assert
         expect(result.items.map((item) => item.id)).toEqual(['a']);
-        expect(result.cache).toEqual({ stale: true, ageSeconds: 20 });
+        expect(result.cache).toEqual({
+          outcome: 'fallback',
+          stale: true,
+          ageMs: 20_000,
+          freshnessRemainingMs: -19_000,
+        });
         expect(lines).toContainEqual(
           expect.objectContaining({ event: 'products.catalog_unavailable', fallback: true }),
         );
@@ -349,7 +359,7 @@ describe('ListProductsUseCase', () => {
         expect(result).toMatchObject({
           items: [{ id: 'a', availableQuantity: 12 }],
           totalItems: 1,
-          cache: { stale: false, ageSeconds: 0 },
+          cache: { outcome: 'hit', stale: false, ageMs: 500, freshnessRemainingMs: 500 },
         });
         expect(lines).toContainEqual(
           expect.objectContaining({
@@ -372,7 +382,12 @@ describe('ListProductsUseCase', () => {
 
         // Assert
         expect(result.items.map((item) => item.id)).toEqual(['a']);
-        expect(result.cache).toEqual({ stale: true, ageSeconds: 2 });
+        expect(result.cache).toEqual({
+          outcome: 'stale',
+          stale: true,
+          ageMs: 2_000,
+          freshnessRemainingMs: -1_000,
+        });
         expect(listProducts).toHaveBeenCalledTimes(1);
         expect(cacheSet).toHaveBeenCalledWith(CACHE_KEY, { page: ERP_PAGE, cachedAt: T0 }, ENTRY_TTL_MS);
         expect(lines).toContainEqual(expect.objectContaining({ event: 'products.cache_refreshed' }));
@@ -389,7 +404,12 @@ describe('ListProductsUseCase', () => {
         // Assert
         expect(listProducts).toHaveBeenCalledTimes(1);
         expect(result.items.map((item) => item.id)).toEqual(['a', 'b']);
-        expect(result.cache).toEqual({ stale: false, ageSeconds: 0 });
+        expect(result.cache).toEqual({
+          outcome: 'revalidated',
+          stale: false,
+          ageMs: 0,
+          freshnessRemainingMs: 1_000,
+        });
         expect(lines).toContainEqual(
           expect.objectContaining({ event: 'products.listed', cache: 'revalidated' }),
         );
@@ -405,7 +425,12 @@ describe('ListProductsUseCase', () => {
         // Assert
         expect(listProducts).toHaveBeenCalledTimes(1);
         expect(cacheSet).toHaveBeenCalledWith(CACHE_KEY, { page: ERP_PAGE, cachedAt: T0 }, ENTRY_TTL_MS);
-        expect(result.cache).toEqual({ stale: false, ageSeconds: 0 });
+        expect(result.cache).toEqual({
+          outcome: 'miss',
+          stale: false,
+          ageMs: 0,
+          freshnessRemainingMs: 1_000,
+        });
         expect(lines).toContainEqual(expect.objectContaining({ event: 'products.listed', cache: 'miss' }));
       });
     });
@@ -587,7 +612,8 @@ describe('ListProductsUseCase', () => {
       // Assert
       expect(result).toEqual({
         totalItems: 2,
-        cache: { stale: false, ageSeconds: 0 },
+        cache: { outcome: 'miss', stale: false, ageMs: 0, freshnessRemainingMs: 1_000 },
+        timings: { totalMs: 0, erpMs: 0 },
         items: [
           {
             id: 'a',

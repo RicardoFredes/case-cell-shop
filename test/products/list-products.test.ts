@@ -126,7 +126,7 @@ describe('GET /products', () => {
       expect(recovered.status).toBe(200);
     });
 
-    it('serves the stale catalog with meta.cache.stale and Age when the ERP is down', async () => {
+    it('serves the stale catalog with meta.cache.stale, Age and Cache-Status stale-if-error when the ERP is down', async () => {
       // Arrange
       const erp = new FakeErpService();
       const { client } = makeSut({ erp });
@@ -140,6 +140,7 @@ describe('GET /products', () => {
       // Assert
       expect(res.status).toBe(200);
       expect(res.headers.get('age')).toBe('20');
+      expect(res.headers.get('cache-status')).toBe('case-cell-shop; hit; ttl=-19; detail=stale-if-error');
       expect(res.body.meta.cache).toEqual({ stale: true, ageSeconds: 20 });
       expect(res.body.data.items[0]).toMatchObject({ id: FIRST.id, priceCents: FIRST.priceCents });
     });
@@ -288,6 +289,9 @@ describe('GET /products', () => {
       // Assert
       expect(stale.body.data.items[0]).toMatchObject({ id: FIRST.id, priceCents: FIRST.priceCents });
       expect(stale.body.meta.cache.stale).toBe(true);
+      expect(stale.headers.get('cache-status')).toBe(
+        'case-cell-shop; hit; ttl=-1; detail=stale-while-revalidate',
+      );
       expect(refreshed.body.data.items[0]).toMatchObject({ id: FIRST.id, priceCents: 1990 });
       expect(refreshed.body.meta.cache.stale).toBe(false);
     });
@@ -311,7 +315,7 @@ describe('GET /products', () => {
       expect(spec.components.schemas).toHaveProperty('Product');
     });
 
-    it('documents the Age header and meta.cache in OpenAPI', async () => {
+    it('documents the cache headers and meta.cache in OpenAPI', async () => {
       // Arrange
       const { client } = makeSut();
 
@@ -322,11 +326,13 @@ describe('GET /products', () => {
       }>('/openapi.json');
 
       // Assert
-      expect(spec.paths['/products']?.get?.responses['200']?.headers).toHaveProperty('Age');
+      expect(Object.keys(spec.paths['/products']?.get?.responses['200']?.headers ?? {})).toEqual(
+        expect.arrayContaining(['Age', 'Cache-Status', 'Server-Timing', 'Cache-Control']),
+      );
       expect(spec.components.schemas).toHaveProperty('CatalogCacheMeta');
     });
 
-    it('answers Age 0 and a non-stale meta.cache when the catalog comes straight from the ERP', async () => {
+    it('answers Age 0, Cache-Status miss, Server-Timing and no-cache when the catalog comes straight from the ERP', async () => {
       // Arrange
       const { client } = makeSut();
 
@@ -335,6 +341,11 @@ describe('GET /products', () => {
 
       // Assert
       expect(res.headers.get('age')).toBe('0');
+      expect(res.headers.get('cache-control')).toBe('no-cache');
+      expect(res.headers.get('cache-status')).toBe('case-cell-shop; fwd=miss; ttl=1');
+      expect(res.headers.get('server-timing')).toMatch(
+        /^cache;desc="miss", erp;dur=[\d.]+, total;dur=[\d.]+$/,
+      );
       expect(res.body.meta.cache).toEqual({ stale: false, ageSeconds: 0 });
     });
 

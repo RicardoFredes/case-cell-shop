@@ -35,13 +35,21 @@ export type Product = {
 export type ListProductsOutput = {
   items: Product[];
   totalItems: number;
-  /** `stale`: the catalog was served past its fresh time. `ageSeconds`: age of the catalog served. */
-  cache: { stale: boolean; ageSeconds: number };
+  cache: {
+    outcome: CacheOutcome;
+    /** The catalog was served past its fresh time. */
+    stale: boolean;
+    /** Age of the catalog served (0 when it came from the ERP in this call). */
+    ageMs: number;
+    /** Fresh time left for the catalog served; negative once stale. */
+    freshnessRemainingMs: number;
+  };
+  timings: { totalMs: number; erpMs: number };
 };
 
 type CatalogPage = Awaited<ReturnType<ErpService['listProducts']>>;
 type CatalogEntry = { page: CatalogPage; cachedAt: number };
-type CacheOutcome = 'hit' | 'stale' | 'miss' | 'revalidated' | 'fallback';
+export type CacheOutcome = 'hit' | 'stale' | 'miss' | 'revalidated' | 'fallback';
 type RefreshFailures = { count: number; retryAt: number };
 
 /** Keys under backoff come from client input (`page`), so this state is bounded. */
@@ -128,6 +136,7 @@ export class ListProductsUseCase {
     const items = catalog.items.map((product) =>
       toProduct(product, availability.get(product.id) ?? 0, this.validCompareAtPrice(product)),
     );
+    const totalMs = this.now() - startedAt;
     this.logger.debug(
       {
         event: 'products.listed',
@@ -136,7 +145,7 @@ export class ListProductsUseCase {
         itemCount: items.length,
         cache: outcome,
         cacheAgeMs: Math.round(ageMs),
-        durationMs: Math.round(this.now() - startedAt),
+        durationMs: Math.round(totalMs),
         erpDurationMs: Math.round(erpDurationMs),
       },
       'vitrine listada',
@@ -144,7 +153,13 @@ export class ListProductsUseCase {
     return {
       items,
       totalItems: catalog.totalItems,
-      cache: { stale: outcome === 'stale' || outcome === 'fallback', ageSeconds: Math.floor(ageMs / 1000) },
+      cache: {
+        outcome,
+        stale: outcome === 'stale' || outcome === 'fallback',
+        ageMs,
+        freshnessRemainingMs: this.strategy.freshMs - ageMs,
+      },
+      timings: { totalMs, erpMs: erpDurationMs },
     };
   }
 
