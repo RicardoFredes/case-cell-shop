@@ -4,7 +4,7 @@ OTLP_JAEGER := http://jaeger:4318
 PNPM_VERSION := $(shell node -p "require('./package.json').packageManager.split('@')[1]" 2>/dev/null)
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev up up-obs db seed down clean logs ps psql redis redis-cli redis-keys redis-get
+.PHONY: help install dev up up-obs db seed down clean logs ps psql redis redis-cli redis-keys redis-flush redis-get
 
 help: ## Lista os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-11s\033[0m %s\n", $$1, $$2}'
@@ -59,6 +59,10 @@ redis-cli: ## Abre o redis-cli no Redis do compose
 
 redis-keys: ## Lista as keys com TTL e tamanho (filtre com p=<padrão>, ex.: make redis-keys p='products:*')
 	@$(COMPOSE) exec -T -e PATTERN='$(or $(p),*)' redis sh -s < scripts/redis-keys.sh
+
+redis-flush: ## Apaga todas as keys do cache (a próxima request de cada página é um miss)
+	@echo "apagando $$($(COMPOSE) exec -T redis redis-cli DBSIZE | tr -d '\r') keys"
+	@$(COMPOSE) exec -T redis redis-cli FLUSHDB
 
 redis-get: ## Mostra o valor de uma key com o JSON formatado (ex.: make redis-get k='products:catalog:page=1:limit=20')
 	@test -n '$(k)' || { echo "Informe a key: make redis-get k='<key>'"; exit 1; }

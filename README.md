@@ -68,6 +68,7 @@ Com a API de pé em `http://localhost:3000`:
 | `make redis` | Sobe só o Redis e espera ficar healthy |
 | `make redis-cli` | Console do Redis |
 | `make redis-keys` | Lista as keys do cache com TTL e tamanho, mais o total e a memória usada (filtre com `p='products:*'`) |
+| `make redis-flush` | Apaga todas as keys do cache (a próxima request de cada página é um miss) |
 | `make redis-get k='<key>'` | Mostra o valor de uma key com o JSON formatado |
 | `make seed` | Popula o estoque de demonstração no PostgreSQL (no container da API, se ela estiver no compose; senão, `pnpm db:seed` na máquina) |
 | `make logs s=api` | Acompanha os logs de um serviço |
