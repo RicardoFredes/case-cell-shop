@@ -47,4 +47,24 @@ export interface OrderRepository {
    * `IdempotencyKeyReusedError` (different body); this request's reservation is rolled back either way.
    */
   placeOrder(order: NewOrder): Promise<PlaceOrderResult>;
+
+  /**
+   * Marks a `PENDING` order as being invoiced, committed before the ERP is called. Returns `false` if it was
+   * already claimed or is no longer `PENDING`: the caller must not call the ERP.
+   */
+  claimInvoicing(orderId: string): Promise<boolean>;
+
+  // Transitions below only change a `PENDING` order and return whether they did.
+
+  /** `PENDING → INVOICED`. */
+  markInvoiced(orderId: string, invoiceId: string): Promise<boolean>;
+
+  /** `PENDING → RECONCILING`: the outcome is unknown, so the stock stays reserved. */
+  markReconciling(orderId: string, reason: string): Promise<boolean>;
+
+  /**
+   * `PENDING → FAILED`, returning the reserved stock in the same transaction. Concurrent calls return the
+   * stock once: only the call that changed the row does it.
+   */
+  markFailed(orderId: string, reason: string): Promise<boolean>;
 }

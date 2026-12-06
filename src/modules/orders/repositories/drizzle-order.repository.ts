@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, gte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, isNull, sql } from 'drizzle-orm';
 import type { AppDatabase } from '@/infra/database/client.js';
 import { isUniqueViolation } from '@/infra/database/errors.js';
 import { outboxEvents } from '@/infra/database/outbox.schema.js';
@@ -7,6 +7,7 @@ import { productStock } from '@/modules/inventory/index.js';
 import { orderItems, orders } from '@/modules/orders/database/orders.schema.js';
 import { IdempotencyKeyReusedError, type OrderItemRef, OutOfStockError } from '@/modules/orders/errors.js';
 import { ORDER_PLACED, type OrderPlacedEvent } from '@/modules/orders/events/order-placed.event.js';
+import type { OrderStatus } from '@/modules/orders/order-status.js';
 import { compareStrings } from '@/shared/collections/compare.js';
 import type {
   NewOrder,
@@ -49,6 +50,62 @@ export class DrizzleOrderRepository implements OrderRepository {
       const { requestHash: _, ...stored } = existing;
       return { order: stored, replayed: true };
     }
+  }
+
+  async claimInvoicing(orderId: string): Promise<boolean> {
+    const claimed = await this.db
+      .update(orders)
+      .set({ invoicingStartedAt: sql`now()` })
+      .where(and(eq(orders.id, orderId), eq(orders.status, 'PENDING'), isNull(orders.invoicingStartedAt)))
+      .returning({ id: orders.id });
+    return claimed.length > 0;
+  }
+
+  async markInvoiced(orderId: string, invoiceId: string): Promise<boolean> {
+    return this.transitionFromPending(this.db, orderId, { status: 'INVOICED', invoiceId });
+  }
+
+  async markReconciling(orderId: string, reason: string): Promise<boolean> {
+    return this.transitionFromPending(this.db, orderId, { status: 'RECONCILING', statusReason: reason });
+  }
+
+  async markFailed(orderId: string, reason: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      // The conditional update locks the order row: a concurrent call waits, then sees FAILED and changes
+      // nothing, so the stock goes back once.
+      const changed = await this.transitionFromPending(tx, orderId, {
+        status: 'FAILED',
+        statusReason: reason,
+      });
+      if (!changed) return false;
+
+      // Same lock order as the reservation (by productId), so it cannot deadlock with a checkout.
+      const items = await tx
+        .select({ productId: orderItems.productId, quantity: orderItems.quantity })
+        .from(orderItems)
+        .where(eq(orderItems.orderId, orderId))
+        .orderBy(asc(orderItems.productId));
+      for (const item of items) {
+        await tx
+          .update(productStock)
+          .set({ available: sql`${productStock.available} + ${item.quantity}`, updatedAt: sql`now()` })
+          .where(eq(productStock.productId, item.productId));
+      }
+      return true;
+    });
+  }
+
+  private async transitionFromPending(
+    db: Pick<AppDatabase, 'update'>,
+    orderId: string,
+    changes: { status: Exclude<OrderStatus, 'PENDING'>; invoiceId?: string; statusReason?: string },
+  ): Promise<boolean> {
+    const changed = await db
+      .update(orders)
+      .set(changes)
+      .where(and(eq(orders.id, orderId), eq(orders.status, 'PENDING')))
+      .returning({ id: orders.id });
+    return changed.length > 0;
   }
 
   private async reserveAndInsert(order: NewOrder): Promise<{ order: PlacedOrder; eventId: string }> {

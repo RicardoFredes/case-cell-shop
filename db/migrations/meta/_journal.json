@@ -36,6 +36,13 @@
       "when": 1796586375467,
       "tag": "0004_outbox_events",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796595421032,
+      "tag": "0005_orders_invoicing",
+      "breakpoints": true
     }
   ]
 }

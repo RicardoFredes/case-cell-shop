@@ -185,6 +185,112 @@ describe('DrizzleOrderRepository', () => {
     });
   });
 
+  describe('invoicing', () => {
+    const orderRow = async () => {
+      const [row] = await database.db
+        .select({
+          status: orders.status,
+          invoicingStartedAt: orders.invoicingStartedAt,
+          invoiceId: orders.invoiceId,
+          statusReason: orders.statusReason,
+        })
+        .from(orders)
+        .where(eq(orders.id, ORDER_ID));
+      return row;
+    };
+
+    it('claims invoicing only once', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      await sut.placeOrder(makeNewOrder());
+
+      // Act
+      const first = await sut.claimInvoicing(ORDER_ID);
+      const second = await sut.claimInvoicing(ORDER_ID);
+
+      // Assert
+      expect([first, second]).toEqual([true, false]);
+      expect((await orderRow())?.invoicingStartedAt).toBeInstanceOf(Date);
+    });
+
+    it('does not claim an order that is no longer PENDING', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      await sut.placeOrder(makeNewOrder());
+      await sut.markReconciling(ORDER_ID, 'timeout');
+
+      // Act
+      const claimed = await sut.claimInvoicing(ORDER_ID);
+
+      // Assert
+      expect(claimed).toBe(false);
+    });
+
+    it('changes nothing when the order is no longer PENDING', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      await sut.placeOrder(makeNewOrder());
+      await sut.markFailed(ORDER_ID, 'erp_rejected');
+
+      // Act
+      const invoiced = await sut.markInvoiced(ORDER_ID, 'nf-1');
+      const reconciling = await sut.markReconciling(ORDER_ID, 'timeout');
+
+      // Assert
+      expect([invoiced, reconciling]).toEqual([false, false]);
+      expect(await orderRow()).toMatchObject({
+        status: 'FAILED',
+        invoiceId: null,
+        statusReason: 'erp_rejected',
+      });
+    });
+
+    it('returns the stock once when markFailed runs twice', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      await sut.placeOrder(makeNewOrder());
+
+      // Act
+      const first = await sut.markFailed(ORDER_ID, 'erp_rejected');
+      const second = await sut.markFailed(ORDER_ID, 'erp_rejected');
+
+      // Assert
+      expect([first, second]).toEqual([true, false]);
+      expect(await availableOf('a')).toBe(10);
+      expect(await availableOf('b')).toBe(1);
+      expect(await orderRow()).toMatchObject({ status: 'FAILED', statusReason: 'erp_rejected' });
+    });
+
+    it('keeps the stock reserved when the order goes to RECONCILING', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      await sut.placeOrder(makeNewOrder());
+
+      // Act
+      const changed = await sut.markReconciling(ORDER_ID, 'timeout');
+
+      // Assert
+      expect(changed).toBe(true);
+      expect(await orderRow()).toMatchObject({ status: 'RECONCILING', statusReason: 'timeout' });
+      expect(await availableOf('a')).toBe(8);
+      expect(await availableOf('b')).toBe(0);
+    });
+
+    it('marks a PENDING order INVOICED with the invoice id', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      await sut.placeOrder(makeNewOrder());
+
+      // Act
+      const changed = await sut.markInvoiced(ORDER_ID, 'nf-1');
+
+      // Assert
+      expect(changed).toBe(true);
+      expect(await orderRow()).toMatchObject({ status: 'INVOICED', invoiceId: 'nf-1', statusReason: null });
+      expect(await availableOf('a')).toBe(8);
+    });
+  });
+
   describe('edge cases', () => {
     it('reserves the exact remaining stock down to zero', async () => {
       // Arrange

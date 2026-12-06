@@ -17,6 +17,13 @@ export const orders = pgTable(
     /** SHA-256 of the validated body, to tell a retry from a reused key with a different order. */
     requestHash: text('request_hash').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    // Committed before the ERP call. The ERP does not deduplicate, so only whoever set it may call the ERP;
+    // a redelivered event finds it set and does not invoice again.
+    invoicingStartedAt: timestamp('invoicing_started_at', { withTimezone: true }),
+    /** Already translated from the ERP answer. */
+    invoiceId: text('invoice_id'),
+    /** Our short reason for `RECONCILING` or `FAILED`, never the ERP's own text. */
+    statusReason: text('status_reason'),
   },
   (table) => [check('orders_total_cents_non_negative', sql`${table.totalCents} >= 0`)],
 );
