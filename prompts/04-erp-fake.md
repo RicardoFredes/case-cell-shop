@@ -38,6 +38,8 @@ export type ErpService = {
 - Ordem estável na listagem; página além do fim vem vazia.
 - Devolve cópias: quem chama não consegue alterar o catálogo interno.
 - Com `signal` já abortado, rejeita sem fazer nada.
+- **Controle de estado para testes de integração:** `updateProduct(id, changes)` altera um produto em memória (preço, nome, `attributes`...) e atualiza o `updatedAt` pelo relógio injetado no construtor (`now`, padrão `() => new Date()`). Id inexistente lança erro. O método é **só do fake**, fora do contrato `ErpService`: casos de uso nunca o veem.
+- **Dois jeitos de controlar o ERP nos testes:** testes de unidade (caso de uso, cache) usam um dublê simples do `ErpService` ou `vi.fn()`; testes de integração usam o `FakeErpService` injetado e mudam o estado com `updateProduct` (ex.: preço mudou no ERP e a vitrine atualiza depois do TTL).
 
 ### 3. Seed (`src/infra/erp/catalog.seed.ts`)
 - `CATALOG_SEED`: cerca de 30 capinhas (`category: 'phone-case'`, com `deviceModel` e `material` em `attributes`) com **ids estáveis**, que o estoque da loja vai espelhar no passo 05.
@@ -54,6 +56,7 @@ Em `test/infra/fake-erp.service.test.ts`:
 - Alterar um produto devolvido não altera o catálogo interno.
 - Catálogo customizado pelo construtor substitui a seed.
 - `signal` já abortado rejeita.
+- `updateProduct` muda o preço visto por `listProducts` e `getProductsByIds`, mantém a ordem da listagem, atualiza o `updatedAt` com o relógio injetado e rejeita id inexistente.
 - A seed tem ids únicos e preços em centavos inteiros positivos.
 - Todo produto da seed tem `category` e `attributes` (só strings); nenhum campo de capinha fica fora de `attributes`.
 
