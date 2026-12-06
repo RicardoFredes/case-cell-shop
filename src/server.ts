@@ -1,10 +1,9 @@
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { createInfra, type Infra } from './composition/infra.js';
-import { createUseCases } from './composition/use-cases.js';
+import { createUseCases, useCasesDepsFrom } from './composition/use-cases.js';
 import { startWorker } from './composition/worker.js';
 import { loadConfig } from './config.js';
-import { CACHE_STRATEGIES } from './infra/cache/index.js';
 import { createLogger } from './infra/telemetry/logger.js';
 
 const config = loadConfig();
@@ -19,16 +18,7 @@ try {
   process.exit(1);
 }
 
-const useCases = createUseCases({
-  logger,
-  db: infra.database.db,
-  erp: infra.erp,
-  erpCatalogTimeoutMs: config.ERP_CATALOG_TIMEOUT_MS,
-  erpPricingTimeoutMs: config.ERP_PRICING_TIMEOUT_MS,
-  catalogCache: infra.catalogCache,
-  // The catalog carries prices, which change often: short strategy.
-  catalogCacheStrategy: CACHE_STRATEGIES.short,
-});
+const useCases = createUseCases(useCasesDepsFrom({ config, infra, logger }));
 
 const app = createApp({
   logger,

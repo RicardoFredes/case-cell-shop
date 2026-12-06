@@ -1,4 +1,6 @@
-import type { Cache, CacheStrategy } from '@/infra/cache/index.js';
+import type { Infra } from '@/composition/infra.js';
+import type { Config } from '@/config.js';
+import { CACHE_STRATEGIES, type Cache, type CacheStrategy } from '@/infra/cache/index.js';
 import type { AppDatabase } from '@/infra/database/client.js';
 import type { ErpService } from '@/infra/erp/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
@@ -10,6 +12,12 @@ import {
   PlaceOrderUseCase,
 } from '@/modules/orders/index.js';
 import { ListProductsUseCase } from '@/modules/products/index.js';
+
+type UseCasesSources = {
+  config: Pick<Config, 'ERP_CATALOG_TIMEOUT_MS' | 'ERP_PRICING_TIMEOUT_MS'>;
+  infra: Pick<Infra, 'database' | 'erp' | 'catalogCache'>;
+  logger: Logger;
+};
 
 export type UseCasesDeps = {
   logger: Logger;
@@ -25,6 +33,20 @@ export type UseCasesDeps = {
   /** Fresh, stale-while-revalidate and stale-if-error times for the ERP catalog. */
   catalogCacheStrategy: CacheStrategy;
 };
+
+/** Production wiring: maps config and infrastructure to use-case dependencies. Tests build `UseCasesDeps` directly. */
+export function useCasesDepsFrom({ config, infra, logger }: UseCasesSources): UseCasesDeps {
+  return {
+    logger,
+    db: infra.database.db,
+    erp: infra.erp,
+    erpCatalogTimeoutMs: config.ERP_CATALOG_TIMEOUT_MS,
+    erpPricingTimeoutMs: config.ERP_PRICING_TIMEOUT_MS,
+    catalogCache: infra.catalogCache,
+    // The catalog carries prices, which change often: short strategy.
+    catalogCacheStrategy: CACHE_STRATEGIES.short,
+  };
+}
 
 /**
  * Builds the object graph once per process, so every entry point (HTTP, worker) shares the same
