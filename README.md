@@ -406,8 +406,11 @@ Para ver no `make dev`: um checkout gera `outbox.published` e `order_event.recei
 `correlationId` da resposta.
 
 **Simplificações** (cada uma com o passo que a resolve):
-- **Worker no processo da API:** a fila em memória não atravessa processos. O worker vira um processo
-  próprio com o RabbitMQ.
+- **Worker no processo da API:** a fila em memória não atravessa processos, então API e worker sobem
+  juntos no `server.ts`. Em produção, o padrão é separar em dois entrypoints (API e worker), para escalar,
+  publicar e reiniciar um sem afetar o outro, e para que um pico de faturamento não dispute CPU e conexões
+  de banco com as requisições HTTP. O `startWorker` já é isolado no composition root, então a separação
+  vem junto com o RabbitMQ: um novo entrypoint só para o worker.
 - **Mensagens só em memória:** se o processo cair, as mensagens já publicadas e não processadas se perdem
   (o outbox já as marcou como publicadas). O RabbitMQ, com fila durável e confirmação, fecha essa lacuna.
 - **Falha no worker descarta a mensagem:** fica registrada no log (`queue.handler_failed`). O retry com
