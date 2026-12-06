@@ -1,4 +1,4 @@
-import { OpenAPIHono, z } from '@hono/zod-openapi';
+import { OpenAPIHono } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
 import type { Logger } from './infra/telemetry/logger.js';
 import { ValidationError } from './shared/errors/index.js';
@@ -6,7 +6,7 @@ import { type HealthDeps, registerHealthRoutes } from './shared/http/health.rout
 import { globalErrorHandler, notFoundHandler } from './shared/http/middlewares/error-handler.js';
 import { requestContext } from './shared/http/middlewares/request-context.js';
 import { requestLogger } from './shared/http/middlewares/request-logger.js';
-import { ProblemDetailsSchema } from './shared/http/problem-details.js';
+import { ProblemDetailsSchema } from './shared/http/schemas/problem-details.schema.js';
 
 export type AppDeps = {
   logger: Logger;
@@ -15,10 +15,13 @@ export type AppDeps = {
 
 export function createApp({ logger, database }: AppDeps) {
   const app = new OpenAPIHono({
-    // Falha de validação do zod vira ValidationError e sai como Problem Details pelo onError.
+    // Falha de validação do zod (body, query, params) vira 422 com erros por campo, via onError.
     defaultHook: (result) => {
       if (!result.success) {
-        throw new ValidationError('Requisição inválida', z.treeifyError(result.error));
+        throw new ValidationError(
+          'Um ou mais campos são inválidos.',
+          result.error.issues.map((issue) => ({ field: issue.path.join('.'), message: issue.message })),
+        );
       }
     },
   });

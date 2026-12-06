@@ -2,7 +2,7 @@ import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import type { Logger } from '../../infra/telemetry/logger.js';
 import { AppError } from '../errors/index.js';
 import { CORRELATION_ID_HEADER, REQUEST_ID_HEADER } from './middlewares/request-context.js';
-import { PROBLEM_CONTENT_TYPE, ProblemDetailsSchema } from './problem-details.js';
+import { PROBLEM_CONTENT_TYPE, ProblemDetailsSchema } from './schemas/problem-details.schema.js';
 
 export type HealthDeps = {
   logger: Logger;
