@@ -8,3 +8,6 @@ export async function createTestDatabase(): Promise<Database> {
   await migrateDatabase(database, logger);
   return database;
 }
+
+/** Banco que sempre responde ao ping, para testes HTTP que não dependem de dados. */
+export const healthyDatabase = { ping: async () => {} };

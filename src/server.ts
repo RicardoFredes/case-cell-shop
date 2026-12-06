@@ -1,11 +1,30 @@
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
+import { createDatabase, type Database, migrateDatabase } from './infra/database/client.js';
 import { createLogger } from './infra/telemetry/logger.js';
 
 const config = loadConfig();
 const logger = createLogger({ level: config.LOG_LEVEL, service: config.OTEL_SERVICE_NAME });
-const app = createApp({ logger });
+
+// Boot: banco conectado e migrado antes de abrir a porta. Falha aqui encerra o processo (fail fast).
+let database: Database;
+try {
+  database = await createDatabase({
+    logger,
+    url: config.DATABASE_URL,
+    poolMax: config.DB_POOL_MAX,
+    connectionTimeoutMs: config.DB_CONNECTION_TIMEOUT_MS,
+    statementTimeoutMs: config.DB_STATEMENT_TIMEOUT_MS,
+    pingTimeoutMs: config.DB_PING_TIMEOUT_MS,
+  });
+  await migrateDatabase(database, logger);
+} catch (err) {
+  logger.fatal({ event: 'server.boot_failed', err }, 'falha no boot');
+  process.exit(1);
+}
+
+const app = createApp({ logger, database });
 
 const server = serve({ fetch: app.fetch, port: config.PORT }, (info) => {
   logger.info({ event: 'server.started', port: info.port }, 'servidor ouvindo');
@@ -17,7 +36,8 @@ server.on('error', (err) => {
   process.exit(1);
 });
 
-// Graceful shutdown: para de aceitar conexões, espera as em andamento e força a saída após o timeout.
+// Graceful shutdown: para de aceitar conexões, espera as em andamento, fecha o banco e só então sai.
+// Um timeout de segurança força a saída se algo travar.
 let shuttingDown = false;
 function shutdown(signal: NodeJS.Signals): void {
   if (shuttingDown) return;
@@ -30,13 +50,16 @@ function shutdown(signal: NodeJS.Signals): void {
   }, config.SHUTDOWN_TIMEOUT_MS);
   forceExit.unref();
 
-  server.close((err) => {
-    if (err) {
-      logger.error({ event: 'server.shutdown_failed', err }, 'erro ao encerrar o servidor');
+  server.close(async (err) => {
+    if (err) logger.error({ event: 'server.shutdown_failed', err }, 'erro ao encerrar o servidor');
+    try {
+      await database.close();
+    } catch (dbErr) {
+      logger.error({ event: 'db.close_failed', err: dbErr }, 'erro ao fechar o banco');
       process.exit(1);
     }
     logger.info({ event: 'server.stopped' }, 'servidor encerrado');
-    process.exit(0);
+    process.exit(err ? 1 : 0);
   });
 }
 

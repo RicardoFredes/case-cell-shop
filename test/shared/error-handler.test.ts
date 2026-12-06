@@ -2,11 +2,12 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { AppError, NotFoundError } from '../../src/shared/errors/index.js';
+import { healthyDatabase } from '../helpers/database.js';
 import { createTestLogger } from '../helpers/logger.js';
 
 function appWithFailingRoutes() {
   const { logger, lines } = createTestLogger();
-  const app = createApp({ logger });
+  const app = createApp({ logger, database: healthyDatabase });
   app.get('/not-found', () => {
     throw new NotFoundError('Pedido não encontrado', 'ORDER_NOT_FOUND');
   });

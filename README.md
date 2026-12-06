@@ -28,6 +28,10 @@ nvm use        # ativa o Node do .nvmrc
 make dev       # confere Node/pnpm, instala dependências, cria o .env e sobe a API em modo watch
 ```
 
+Sem `DATABASE_URL`, a API usa PGlite (PostgreSQL em memória): nada a instalar, mas os dados somem ao
+reiniciar. Para usar o PostgreSQL do Docker, rode `make db` e descomente a `DATABASE_URL` no `.env`.
+O Drizzle Studio (`pnpm db:studio`) só funciona com PostgreSQL real, não com o PGlite em memória.
+
 O `make install` faz só a preparação (dependências e `.env`), sem subir a API. O `.env` é
 carregado automaticamente por `pnpm dev` e `pnpm start`.
 
@@ -37,7 +41,8 @@ Com a API de pé em `http://localhost:3000`:
 
 | Rota | Descrição |
 |---|---|
-| `GET /health` | Health check |
+| `GET /health` | Liveness: o processo está de pé |
+| `GET /ready` | Readiness: o banco responde (`503` em Problem Details se não) |
 | `GET /docs` | Documentação interativa (Scalar) |
 | `GET /openapi.json` | Especificação OpenAPI 3.1 |
 
@@ -56,6 +61,8 @@ Com a API de pé em `http://localhost:3000`:
 | `pnpm test` | Testes (vitest) |
 | `pnpm typecheck` / `pnpm lint` | Checagem de tipos / lint e formatação (biome) |
 | `pnpm build` / `pnpm start` | Compila para `dist/` e roda a versão compilada |
+| `pnpm db:generate` | Gera migration a partir dos schemas Drizzle |
+| `pnpm db:migrate` / `pnpm db:studio` | Aplica migrations / abre o Drizzle Studio (exigem `DATABASE_URL`) |
 
 ## Uso de IA
 

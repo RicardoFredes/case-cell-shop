@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
+import { healthyDatabase } from '../helpers/database.js';
 import { createTestLogger } from '../helpers/logger.js';
 
 describe('logger estruturado', () => {
   it('loga a requisição com event, rota, status, duração e ids de correlação', async () => {
     const { logger, lines } = createTestLogger();
-    const app = createApp({ logger });
+    const app = createApp({ logger, database: healthyDatabase });
     app.get('/items/:id', (c) => c.json({ id: c.req.param('id') }));
 
     const res = await app.request('/items/7', { headers: { 'x-correlation-id': 'jornada-1' } });
@@ -27,7 +28,7 @@ describe('logger estruturado', () => {
 
   it('usa warn para 4xx, error para 5xx e debug para o health check', async () => {
     const { logger, lines } = createTestLogger();
-    const app = createApp({ logger });
+    const app = createApp({ logger, database: healthyDatabase });
     app.get('/boom', () => {
       throw new Error('falha');
     });

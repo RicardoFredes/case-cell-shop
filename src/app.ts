@@ -1,50 +1,19 @@
-import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import { OpenAPIHono, z } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
 import type { Logger } from './infra/telemetry/logger.js';
 import { ValidationError } from './shared/errors/index.js';
+import { type HealthDeps, registerHealthRoutes } from './shared/http/health.routes.js';
 import { globalErrorHandler, notFoundHandler } from './shared/http/middlewares/error-handler.js';
-import {
-  CORRELATION_ID_HEADER,
-  REQUEST_ID_HEADER,
-  requestContext,
-} from './shared/http/middlewares/request-context.js';
+import { requestContext } from './shared/http/middlewares/request-context.js';
 import { requestLogger } from './shared/http/middlewares/request-logger.js';
 import { ProblemDetailsSchema } from './shared/http/problem-details.js';
 
-const HealthResponse = z
-  .object({
-    status: z.literal('ok'),
-    uptimeSeconds: z.number().openapi({ example: 42.1 }),
-  })
-  .openapi('HealthResponse');
-
-const traceHeaders = {
-  [REQUEST_ID_HEADER]: { description: 'ID desta requisição', schema: { type: 'string' as const } },
-  [CORRELATION_ID_HEADER]: {
-    description: 'ID da jornada entre serviços (ecoado do cliente ou gerado)',
-    schema: { type: 'string' as const },
-  },
-};
-
-const healthRoute = createRoute({
-  method: 'get',
-  path: '/health',
-  tags: ['infra'],
-  summary: 'Verifica se o serviço está de pé',
-  responses: {
-    200: {
-      description: 'Serviço saudável',
-      headers: traceHeaders,
-      content: { 'application/json': { schema: HealthResponse } },
-    },
-  },
-});
-
 export type AppDeps = {
   logger: Logger;
+  database: HealthDeps['database'];
 };
 
-export function createApp({ logger }: AppDeps) {
+export function createApp({ logger, database }: AppDeps) {
   const app = new OpenAPIHono({
     // Falha de validação do zod vira ValidationError e sai como Problem Details pelo onError.
     defaultHook: (result) => {
@@ -62,7 +31,7 @@ export function createApp({ logger }: AppDeps) {
 
   app.openAPIRegistry.register('ProblemDetails', ProblemDetailsSchema);
 
-  app.openapi(healthRoute, (c) => c.json({ status: 'ok' as const, uptimeSeconds: process.uptime() }, 200));
+  registerHealthRoutes(app, { logger, database });
 
   app.doc31('/openapi.json', {
     openapi: '3.1.0',
