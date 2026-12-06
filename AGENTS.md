@@ -83,8 +83,8 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
   Para escrever ou revisar qualquer teste, siga `.claude/skills/testing/SKILL.md` (`makeSut`, Arrange-Act-Assert,
   erros antes do caminho feliz). As skills em `.claude/skills/` usam o formato aberto Agent Skills e valem
   para qualquer agente, não só para o Claude Code.
-- Código, identificadores, nomes de arquivo, nomes de testes (`describe`/`it`) e `title` dos Problem Details
-  em inglês; comentários, docs, logs e mensagens de erro (`detail`) em português.
+- Código, identificadores, nomes de arquivo, nomes de testes (`describe`/`it`), comentários no código e
+  `title` dos Problem Details em inglês; docs, logs e mensagens de erro (`detail`) em português.
 - **Comentário só para o que o código não diz:** o porquê de uma decisão, uma regra que não pode ser
   quebrada (ordem de lock, atomicidade, idempotência) ou um contrato que o tipo não expressa. Não comente
   o que o nome já diz nem conte história do processo (passo, prompt, "entra depois"): isso fica no commit

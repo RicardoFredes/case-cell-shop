@@ -17,7 +17,7 @@ Copilot, Gemini) e para pessoas. A decisão de onde cada teste fica está em `pr
 | Helpers | `test/helpers/` | `createTestApp`, `createTestClient`, `createTestDatabase`, `createTestLogger`. |
 
 - Nomes de `describe`/`it` em inglês, **sem** o prefixo "should": `'returns 503 when the ERP times out'`.
-- Comentários dentro do teste em português; os rótulos `// Arrange`, `// Act` e `// Assert` ficam em inglês.
+- Comentários dentro do teste em inglês, como os rótulos `// Arrange`, `// Act` e `// Assert`.
 
 ## 2. Fluxo de trabalho
 

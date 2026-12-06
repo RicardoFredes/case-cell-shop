@@ -101,6 +101,6 @@ skill `.claude/skills/testing/SKILL.md`.
 - Marcar `FAILED` após timeout do ERP sem reconciliar.
 - `orderId`/`productId` como label de métrica.
 - `any`, `utils.ts` genérico, `process.env` fora de `config.ts`.
-- Comentário que repete o nome ou o tipo (`/** Id do pedido. */` em `orderId`), narra o código linha a
+- Comentário que repete o nome ou o tipo (`/** Order id. */` em `orderId`), narra o código linha a
   linha ou cita o processo (passo, prompt, "entra depois"). Comente o porquê, a regra que não pode ser
   quebrada e o contrato que o tipo não expressa; o resto sai.
