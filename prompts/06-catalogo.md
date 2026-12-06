@@ -76,15 +76,19 @@ src/modules/products/
 2. Busca a disponibilidade dos ids da página.
 3. Devolve `{ items: Product[]; totalItems }`, com
    `Product = { id, name, category, attributes, priceCents, currency: 'BRL', availableQuantity, inStock }`
-   (tipo de domínio do módulo; o `ErpProduct` não vaza para a rota).
+   (tipo de domínio do módulo; o `ErpProduct` não vaza para a rota). A quantidade exata é exposta por
+   decisão do autor, ciente de que concorrentes podem coletá-la; esconder atrás de uma faixa fica como
+   evolução documentada no README.
    - Produto do ERP sem linha de estoque → `availableQuantity: 0`, `inStock: false` e log `warn`
      `products.stock_missing` com os ids. Na dúvida, não se vende o que não se sabe se existe.
    - Linha de estoque sem produto no ERP é ignorada (não aparece na vitrine).
 4. **Qualquer falha do ERP** (timeout ou erro) vira `CatalogUnavailableError`, com a original em `cause`
    e log `warn` `products.catalog_unavailable` (com `reason: 'timeout' | 'error'`). Falha do banco não é
    tratada aqui: sobe como erro inesperado (500).
-5. Sucesso gera log `info` `products.listed` com `page`, `limit`, `itemCount`, `durationMs` e
-   `erpDurationMs`. **É o baseline**: os mesmos campos mostram o ganho do cache no passo 07.
+5. Sucesso gera log `debug` `products.listed` com `page`, `limit`, `itemCount`, `durationMs` e
+   `erpDurationMs`. **É o baseline**: os mesmos campos mostram o ganho do cache no passo 07. Fica em
+   `debug` porque o `http.request` já registra a duração de toda requisição em `info`; com
+   `LOG_LEVEL=debug` dá para comparar o tempo do ERP antes e depois do cache, até as métricas do passo 18.
 
 O caso de uso não importa Hono nem Drizzle. O relógio para medir duração entra pelo construtor
 (`now: () => number`, padrão `performance.now`).
@@ -104,8 +108,12 @@ Para isso, o `AppError` ganha a opção `retryAfterSeconds` e o error handler gl
 - Rota fina: valida, chama o caso de uso e responde com `HttpResponse.paginated`.
 - Ligação: o `app.ts` usa o `erp` que já recebe em `AppDeps` (passo 04), instancia
   `DrizzleStockRepository` e `ListProductsUseCase` e registra a rota. O timeout entra por
-  `AppDeps.erpCatalogTimeoutMs` (opcional, padrão `1500`), para os testes existentes de `createApp` não
-  mudarem e os novos poderem usar um prazo curto. O `server.ts` repassa o valor da config.
+  `AppDeps.erpCatalogTimeoutMs`, **obrigatório**: o padrão vive só no `config.ts`, e o `server.ts`
+  repassa o valor.
+- **Montagem do app nos testes:** `test/helpers/app.ts` exporta `createTestApp(overrides?)`, que monta
+  as dependências padrão dos testes (logger de teste, banco saudável, `FakeErpService`, timeouts curtos) e
+  devolve `{ app, lines, deps }`. Os testes existentes de `createApp` passam a usá-lo, e cada dependência
+  nova (ex.: outro timeout no passo 09) muda só o helper. Vale para os próximos passos.
 
 ### 7. Config
 - `ERP_CATALOG_TIMEOUT_MS` (padrão `1500`, inteiro positivo) em `config.ts` e `.env.example`.
@@ -131,7 +139,7 @@ que só termina quando o `signal` aborta), já que o `FakeErpService` não simul
 - ERP que não responde no prazo → `CatalogUnavailableError` com `TimeoutError` em `cause`, e o `signal`
   entregue ao ERP fica abortado.
 - ERP que lança erro → `CatalogUnavailableError` e log `products.catalog_unavailable`.
-- Sucesso gera `products.listed` com `durationMs` e `erpDurationMs`.
+- Sucesso gera `products.listed` em `debug` com `durationMs` e `erpDurationMs`.
 
 **Regra da seed, unidade** (`src/modules/products/database/stock.seed.spec.ts`):
 - `buildStockSeed` é determinística, cobre `50`, `0`, `1` a `3` e deixa exatamente um id sem entrada.
@@ -144,7 +152,7 @@ que só termina quando o `signal` aborta), já que o `FakeErpService` não simul
 - O banco recusa `available` negativo (`check`).
 - `seedStock` é idempotente: rodar duas vezes não duplica nem sobrescreve quantidade alterada.
 
-**Fluxo HTTP, integração** (`test/products/list-products.test.ts`, `app.request()` com PGlite):
+**Fluxo HTTP, integração** (`test/products/list-products.test.ts`, `createTestApp` com PGlite):
 - Com o `FakeErpService`: `200` com envelope paginado, itens no formato do contrato e `meta.pagination`
   coerente com o `CATALOG_SEED`.
 - `limit=101` e `page=0` → `422` com `errors` por campo.
