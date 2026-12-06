@@ -1,5 +1,5 @@
+import { makeErpProduct } from '@test/helpers/erp-product.js';
 import { describe, expect, it } from 'vitest';
-import { makeErpProduct } from '../../../test/helpers/erp-product.js';
 import { CATALOG_SEED } from './catalog.seed.js';
 import type { ErpProduct, ErpProductImage } from './erp.service.js';
 import { FakeErpService } from './fake-erp.service.js';

@@ -1,6 +1,6 @@
+import { createTestApp } from '@test/helpers/app.js';
 import { describe, expect, it } from 'vitest';
 import { getRequestContext } from '@/shared/http/context/request-context.js';
-import { createTestApp } from '../helpers/app.js';
 
 /** App with a route that returns the request context. */
 function makeSut() {

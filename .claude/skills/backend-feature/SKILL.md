@@ -120,8 +120,8 @@ para o destino que diz quem pode reusá-la:
 
 ## Imports
 
-- [ ] Arquivo de `src/` fora do diretório atual: alias `@/` (`@/infra/database/client.js`), nunca
-      `../`. Mesmo diretório: `./`. Helper de `test/helpers/` continua relativo (o alias só cobre `src/`).
+- [ ] Fora do diretório atual, use alias, nunca `../`: `@/` para `src/` (`@/infra/database/client.js`)
+      e `@test/` para `test/` (`@test/helpers/app.js`, inclusive num `.spec.ts`). Mesmo diretório: `./`.
 - [ ] Mantenha a extensão `.js` (ESM com `NodeNext`). O `tsc` não reescreve o alias: o `tsc-alias` do
       `pnpm build` faz isso no `dist/`; o `tsx` e o vitest (`resolve.tsconfigPaths`) leem o `tsconfig`.
 

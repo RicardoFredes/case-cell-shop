@@ -1,11 +1,11 @@
 import { z } from '@hono/zod-openapi';
+import { createTestApp } from '@test/helpers/app.js';
 import { describe, expect, it } from 'vitest';
 import { HttpResponse } from '@/shared/http/helpers/response.helper.js';
 import {
   createPaginatedResponseSchema,
   createSingleResponseSchema,
 } from '@/shared/http/schemas/envelope.schema.js';
-import { createTestApp } from '../helpers/app.js';
 
 const Item = z.object({ id: z.string(), name: z.string() });
 const items = Array.from({ length: 3 }, (_, i) => ({ id: `p${i}`, name: `Capinha ${i}` }));

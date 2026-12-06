@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { createTestApp } from '@test/helpers/app.js';
+import type { TestClient } from '@test/helpers/client.js';
+import { seedProduct } from '@test/helpers/erp.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, type Database, migrateDatabase } from '@/infra/database/client.js';
@@ -7,9 +10,6 @@ import { FakeErpService } from '@/infra/erp/index.js';
 import { createLogger } from '@/infra/telemetry/logger.js';
 import { productStock, seedStock } from '@/modules/inventory/index.js';
 import { orderItems, orders } from '@/modules/orders/index.js';
-import { createTestApp } from '../helpers/app.js';
-import type { TestClient } from '../helpers/client.js';
-import { seedProduct } from '../helpers/erp.js';
 
 const A = seedProduct(0);
 const B = seedProduct(1);

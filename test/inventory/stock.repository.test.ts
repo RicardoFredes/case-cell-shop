@@ -1,3 +1,4 @@
+import { createTestDatabase } from '@test/helpers/database.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
 import {
@@ -6,7 +7,6 @@ import {
   type StockSeedEntry,
   seedStock,
 } from '@/modules/inventory/index.js';
-import { createTestDatabase } from '../helpers/database.js';
 
 const makeStockEntries = (): StockSeedEntry[] => [
   { productId: 'a', available: 10 },

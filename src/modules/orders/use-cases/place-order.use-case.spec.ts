@@ -1,3 +1,5 @@
+import { makeErpProduct } from '@test/helpers/erp-product.js';
+import { createTestLogger } from '@test/helpers/logger.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ErpService } from '@/infra/erp/index.js';
 import {
@@ -13,8 +15,6 @@ import type {
   StoredOrder,
 } from '@/modules/orders/repositories/order.repository.js';
 import { TimeoutError } from '@/shared/async/with-timeout.js';
-import { makeErpProduct } from '../../../../test/helpers/erp-product.js';
-import { createTestLogger } from '../../../../test/helpers/logger.js';
 import { type PlaceOrderInput, PlaceOrderUseCase } from './place-order.use-case.js';
 
 const ERP_TIMEOUT_MS = 100;

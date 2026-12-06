@@ -1,11 +1,11 @@
+import { makeErpProduct } from '@test/helpers/erp-product.js';
+import { createTestLogger } from '@test/helpers/logger.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Cache } from '@/infra/cache/index.js';
 import type { ErpService } from '@/infra/erp/index.js';
 import type { StockReader } from '@/modules/inventory/index.js';
 import { CatalogUnavailableError } from '@/modules/products/errors.js';
 import { TimeoutError } from '@/shared/async/with-timeout.js';
-import { makeErpProduct } from '../../../../test/helpers/erp-product.js';
-import { createTestLogger } from '../../../../test/helpers/logger.js';
 import { type ListProductsInput, ListProductsUseCase } from './list-products.use-case.js';
 
 const ERP_TIMEOUT_MS = 100;

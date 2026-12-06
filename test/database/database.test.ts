@@ -1,8 +1,8 @@
+import { createTestDatabase } from '@test/helpers/database.js';
+import { createTestLogger } from '@test/helpers/logger.js';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { createDatabase, migrateDatabase } from '@/infra/database/client.js';
-import { createTestDatabase } from '../helpers/database.js';
-import { createTestLogger } from '../helpers/logger.js';
 
 /** In-memory PGlite database (no `url`), closed automatically when the test ends. */
 async function makeSut() {

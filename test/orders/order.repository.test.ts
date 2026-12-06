@@ -1,3 +1,4 @@
+import { createTestDatabase } from '@test/helpers/database.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
@@ -12,7 +13,6 @@ import {
   orderItems,
   orders,
 } from '@/modules/orders/index.js';
-import { createTestDatabase } from '../helpers/database.js';
 
 const ORDER_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const OTHER_ORDER_ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';

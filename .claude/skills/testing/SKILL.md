@@ -14,7 +14,7 @@ Copilot, Gemini) e para pessoas. A decisão de onde cada teste fica está em `pr
 |---|---|---|
 | Unidade | `src/**/<arquivo>.spec.ts`, ao lado do arquivo testado | Uma classe ou função isolada, com dublês. Sem app HTTP, banco, rede, arquivo ou `process.env`. |
 | Integração | `test/<área>/*.test.ts` (`test/http/`, `test/products/`...) | Atravessa camadas: requisições pelo `client` do `createTestApp`, SQL real no PGlite ou no PostgreSQL. |
-| Helpers | `test/helpers/` | `createTestApp`, `createTestClient`, `createTestDatabase`, `createTestLogger`, e todo builder ou dublê repetido em 2+ arquivos de teste. |
+| Helpers | `test/helpers/` | `createTestApp`, `createTestClient`, `createTestDatabase`, `createTestLogger`, e todo builder ou dublê repetido em 2+ arquivos de teste. Importe com `@test/helpers/<arquivo>.js` e o código com `@/`, nunca com `../`. |
 
 - Nomes de `describe`/`it` em inglês, **sem** o prefixo "should": `'returns 503 when the ERP times out'`.
 - Comentários dentro do teste em inglês, como os rótulos `// Arrange`, `// Act` e `// Assert`.

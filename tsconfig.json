@@ -15,7 +15,7 @@
     "resolveJsonModule": true,
     "outDir": "dist",
     "rootDir": ".",
-    "paths": { "@/*": ["./src/*"] }
+    "paths": { "@/*": ["./src/*"], "@test/*": ["./test/*"] }
   },
   "include": ["src", "test", "scripts", "vitest.config.ts", "drizzle.config.ts"]
 }

@@ -1,7 +1,7 @@
+import { createTestApp, type TestAppOverrides } from '@test/helpers/app.js';
+import { createTestDatabase } from '@test/helpers/database.js';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { TimeoutError } from '@/shared/async/with-timeout.js';
-import { createTestApp, type TestAppOverrides } from '../helpers/app.js';
-import { createTestDatabase } from '../helpers/database.js';
 
 const makeSut = (database?: TestAppOverrides['database']) => createTestApp(database ? { database } : {});
 

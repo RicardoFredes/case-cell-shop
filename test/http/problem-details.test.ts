@@ -1,8 +1,8 @@
 import { createRoute, z } from '@hono/zod-openapi';
+import { createTestApp } from '@test/helpers/app.js';
 import { describe, expect, it } from 'vitest';
 import { AppError, ConflictError, NotFoundError } from '@/shared/errors/index.js';
 import { type ProblemDetails, ProblemDetailsSchema } from '@/shared/http/schemas/problem-details.schema.js';
-import { createTestApp } from '../helpers/app.js';
 
 const TAG = 'tag:casecellshop.dev,2026:problem:';
 

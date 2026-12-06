@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { createTestApp } from '@test/helpers/app.js';
+import type { TestClient } from '@test/helpers/client.js';
+import { createTestDatabase } from '@test/helpers/database.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
 import { CATALOG_SEED } from '@/infra/erp/index.js';
 import { seedStock } from '@/modules/inventory/index.js';
 import { orders } from '@/modules/orders/index.js';
-import { createTestApp } from '../helpers/app.js';
-import type { TestClient } from '../helpers/client.js';
-import { createTestDatabase } from '../helpers/database.js';
 
 const PRODUCT = CATALOG_SEED[0];
 if (!PRODUCT) throw new Error('CATALOG_SEED vazio');

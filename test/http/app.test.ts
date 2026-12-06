@@ -1,5 +1,5 @@
+import { createTestApp } from '@test/helpers/app.js';
 import { describe, expect, it } from 'vitest';
-import { createTestApp } from '../helpers/app.js';
 
 const makeSut = () => createTestApp();
 

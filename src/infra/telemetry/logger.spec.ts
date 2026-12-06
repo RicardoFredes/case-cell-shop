@@ -1,5 +1,5 @@
+import { createTestLogger } from '@test/helpers/logger.js';
 import { describe, expect, it } from 'vitest';
-import { createTestLogger } from '../../../test/helpers/logger.js';
 
 const makeSut = () => createTestLogger();
 
