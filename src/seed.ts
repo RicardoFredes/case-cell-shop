@@ -1,8 +1,7 @@
+import { seedDemoStock } from './composition/demo-seed.js';
 import { loadConfig } from './config.js';
 import { createDatabase, migrateDatabase } from './infra/database/client.js';
-import { CATALOG_SEED } from './infra/erp/index.js';
 import { createLogger } from './infra/telemetry/logger.js';
-import { buildStockSeed, seedStock } from './modules/inventory/index.js';
 
 // Composition root for the demo seed (`make seed` / `pnpm db:seed`). PostgreSQL only: in-memory PGlite
 // lives inside the API process, so createInfra seeds it on boot.
@@ -27,8 +26,7 @@ const database = await createDatabase({
 });
 try {
   await migrateDatabase(database, logger);
-  const inserted = await seedStock(database, buildStockSeed(CATALOG_SEED));
-  logger.info({ event: 'db.seeded', table: 'product_stock', inserted }, 'estoque de demonstração aplicado');
+  await seedDemoStock(database, logger);
 } catch (err) {
   logger.fatal({ event: 'db.seed_failed', err }, 'falha ao semear o banco');
   process.exitCode = 1;

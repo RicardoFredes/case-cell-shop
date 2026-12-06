@@ -1,10 +1,10 @@
+import { seedDemoStock } from '@/composition/demo-seed.js';
 import type { Config } from '@/config.js';
 import { type Cache, createRedisCache, MemoryCache } from '@/infra/cache/index.js';
 import { createDatabase, type Database, migrateDatabase } from '@/infra/database/client.js';
-import { CATALOG_SEED, type ErpService, FakeErpService } from '@/infra/erp/index.js';
+import { type ErpService, FakeErpService } from '@/infra/erp/index.js';
 import { MemoryQueue, type Queue } from '@/infra/queue/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
-import { buildStockSeed, seedStock } from '@/modules/inventory/index.js';
 import type { HealthDeps } from '@/shared/http/health.routes.js';
 
 type Resource = { name: string; close(): Promise<void> };
@@ -40,10 +40,7 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
   await migrateDatabase(database, logger);
   // In-memory PGlite starts empty and no external command can reach it, so this is the only case where the
   // API seeds on boot. With PostgreSQL (including production) the API never inserts data on boot; the demo uses `make seed`.
-  if (database.driver === 'pglite') {
-    const inserted = await seedStock(database, buildStockSeed(CATALOG_SEED));
-    logger.info({ event: 'db.seeded', table: 'product_stock', inserted }, 'estoque de demonstração aplicado');
-  }
+  if (database.driver === 'pglite') await seedDemoStock(database, logger);
 
   const { cache: catalogCache, health: cacheHealth } = createCatalogCache(config, logger, resources);
 
