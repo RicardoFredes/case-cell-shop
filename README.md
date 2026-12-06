@@ -52,7 +52,7 @@ Com a API de pé em `http://localhost:3000`:
 | `POST /checkout` | Inicia a compra: confirma preços, reserva o estoque e responde `202` com o pedido `PENDING` |
 | `GET /orders/{orderId}/status` | Acompanha o pedido (destino do `Location` do checkout) |
 | `GET /health` | Liveness: o processo está de pé |
-| `GET /ready` | Readiness: o banco responde (`503` em Problem Details se não) |
+| `GET /ready` | Readiness: estado do banco e do cache em `checks`; só o banco fora dá `503` (Problem Details com os mesmos `checks`) |
 | `GET /docs` | Documentação interativa (Scalar) |
 | `GET /openapi.json` | Especificação OpenAPI 3.1 |
 
@@ -172,8 +172,9 @@ Cada item (resumido):
   conexão caída, falha na hora (sem offline queue); a vitrine registra `products.cache_unavailable` e
   responde direto do ERP. A API sobe mesmo com o Redis fora e reconecta em background com backoff
   exponencial e jitter (log `cache.redis_error` enquanto isso, `cache.redis_connected` ao voltar). O Redis
-  não entra no `/health/ready`: sem ele a vitrine continua respondendo, e tirar a instância do load
-  balancer seria pior.
+  aparece no `/ready` só como informação: `checks.cache.status` fica `degraded`, mas a resposta continua
+  `200`, porque sem ele a vitrine continua respondendo, e tirar todas as instâncias do load balancer por
+  causa de um cache compartilhado derrubaria o serviço inteiro.
 - **Single-flight com várias instâncias:** continua por instância (no máximo uma ida ao ERP por página
   por instância). Um lock distribuído (`SET NX`) seria a evolução se o número de instâncias crescer.
 - **ERP fora ou lento sem catálogo stale utilizável:** a resposta é `503` em Problem Details

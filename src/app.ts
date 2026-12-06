@@ -14,10 +14,12 @@ import { validationHook } from './shared/http/validation-hook.js';
 export type AppDeps = {
   logger: Logger;
   database: HealthDeps['database'];
+  /** Reported by readiness, never fails it. */
+  cacheHealth: HealthDeps['cache'];
   useCases: UseCases;
 };
 
-export function createApp({ logger, database, useCases }: AppDeps) {
+export function createApp({ logger, database, cacheHealth, useCases }: AppDeps) {
   const app = new OpenAPIHono({
     // zod validation failures (body, query, params) become a 422 with per-field errors, via onError.
     defaultHook: validationHook,
@@ -31,7 +33,7 @@ export function createApp({ logger, database, useCases }: AppDeps) {
 
   app.openAPIRegistry.register('ProblemDetails', ProblemDetailsSchema);
 
-  registerHealthRoutes(app, { logger, database });
+  registerHealthRoutes(app, { logger, database, cache: cacheHealth });
 
   registerProductRoutes(app, { listProducts: useCases.listProducts });
   registerOrderRoutes(app, { placeOrder: useCases.placeOrder, getOrderStatus: useCases.getOrderStatus });

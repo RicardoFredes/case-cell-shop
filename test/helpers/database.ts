@@ -10,4 +10,4 @@ export async function createTestDatabase(): Promise<Database> {
 }
 
 /** Database that always answers the ping, for HTTP tests that do not depend on data. */
-export const healthyDatabase = { ping: async () => {} };
+export const healthyDatabase = { driver: 'pglite' as const, ping: async () => {} };

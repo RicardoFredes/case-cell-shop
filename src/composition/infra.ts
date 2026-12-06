@@ -4,12 +4,15 @@ import { createDatabase, type Database, migrateDatabase } from '@/infra/database
 import { CATALOG_SEED, type ErpService, FakeErpService } from '@/infra/erp/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import { buildStockSeed, seedStock } from '@/modules/inventory/index.js';
+import type { HealthDeps } from '@/shared/http/health.routes.js';
 
 type Resource = { name: string; close(): Promise<void> };
 
 export type Infra = {
   database: Database;
   catalogCache: Cache;
+  /** What readiness reports about the cache; only Redis has a `ping` (the in-memory cache cannot be down). */
+  cacheHealth: HealthDeps['cache'];
   erp: ErpService;
   /**
    * Closes every resource in reverse creation order, even if one fails. Resolves `false` when any
@@ -39,7 +42,7 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
     logger.info({ event: 'db.seeded', table: 'product_stock', inserted }, 'estoque de demonstração aplicado');
   }
 
-  const catalogCache = createCatalogCache(config, logger, resources);
+  const { cache: catalogCache, health: cacheHealth } = createCatalogCache(config, logger, resources);
 
   // TODO: swap for the real ERP client once it exists; use cases depend only on the ErpService contract.
   const erp = new FakeErpService();
@@ -47,6 +50,7 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
   return {
     database,
     catalogCache,
+    cacheHealth,
     erp,
     close: async () => {
       let ok = true;
@@ -64,9 +68,18 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
 }
 
 /** Redis when configured (shared between instances); the in-memory cache serves dev and a single instance. */
-function createCatalogCache(config: Config, logger: Logger, resources: Resource[]): Cache {
+function createCatalogCache(
+  config: Config,
+  logger: Logger,
+  resources: Resource[],
+): { cache: Cache; health: HealthDeps['cache'] } {
   logger.info({ event: 'cache.selected', driver: config.REDIS_URL ? 'redis' : 'memory' }, 'cache da vitrine');
-  if (!config.REDIS_URL) return new MemoryCache({ maxEntries: config.CATALOG_CACHE_MAX_ENTRIES });
+  if (!config.REDIS_URL) {
+    return {
+      cache: new MemoryCache({ maxEntries: config.CATALOG_CACHE_MAX_ENTRIES }),
+      health: { driver: 'memory' },
+    };
+  }
 
   const redis = createRedisCache({
     url: config.REDIS_URL,
@@ -75,5 +88,5 @@ function createCatalogCache(config: Config, logger: Logger, resources: Resource[
     logger,
   });
   resources.push({ name: 'cache', close: redis.close });
-  return redis.cache;
+  return { cache: redis.cache, health: { driver: 'redis', ping: () => redis.cache.ping() } };
 }

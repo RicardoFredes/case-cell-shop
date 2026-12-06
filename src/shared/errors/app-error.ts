@@ -16,6 +16,8 @@ type AppErrorOptions = {
   errors?: FieldError[];
   /** When it is worth retrying (e.g. a dependency is down). The HTTP edge turns it into the `Retry-After` header. */
   retryAfterSeconds?: number;
+  /** Route-specific Problem Details extension members (RFC 9457), e.g. readiness `checks`. */
+  extensions?: Record<string, unknown>;
   cause?: unknown;
 };
 
@@ -29,6 +31,7 @@ export class AppError extends Error {
   readonly title: string;
   readonly errors: FieldError[] | undefined;
   readonly retryAfterSeconds: number | undefined;
+  readonly extensions: Record<string, unknown> | undefined;
 
   constructor(detail: string, options: AppErrorOptions) {
     super(detail, { cause: options.cause });
@@ -38,6 +41,7 @@ export class AppError extends Error {
     this.title = options.title ?? STATUS_CODES[options.status] ?? 'Error';
     this.errors = options.errors;
     this.retryAfterSeconds = options.retryAfterSeconds;
+    this.extensions = options.extensions;
   }
 
   /** E.g. `OUT_OF_STOCK` → `tag:casecellshop.dev,2026:problem:out-of-stock`. */

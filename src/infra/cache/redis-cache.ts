@@ -8,6 +8,7 @@ import type { Cache } from './cache.js';
 export type RedisCommands = {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, options: { expiration: { type: 'PX'; value: number } }): Promise<unknown>;
+  ping(): Promise<string>;
 };
 
 type RedisCacheOptions = {
@@ -35,6 +36,11 @@ export class RedisCache implements Cache {
       operation: 'cache.get',
     });
     return raw === null ? undefined : (JSON.parse(raw) as T);
+  }
+
+  /** Health probe for readiness: resolves when Redis answers within the command timeout. */
+  async ping(): Promise<void> {
+    await withTimeout(() => this.client.ping(), { ms: this.commandTimeoutMs, operation: 'cache.ping' });
   }
 
   async set<T>(key: string, value: T, ttlMs: number): Promise<void> {

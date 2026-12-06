@@ -3,12 +3,18 @@ import { z } from 'zod';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import { AppError } from '@/shared/errors/index.js';
 import { CORRELATION_ID_HEADER, REQUEST_ID_HEADER } from './middlewares/request-context.js';
-import { problemResponse } from './openapi/responses.js';
+import { PROBLEM_CONTENT_TYPE, ProblemDetailsSchema } from './schemas/problem-details.schema.js';
 
 export type HealthDeps = {
   logger: Logger;
-  /** Only what readiness needs: does the database answer? */
-  database: { ping(): Promise<void> };
+  /** Readiness depends on it: down means 503. */
+  database: { driver: 'pg' | 'pglite'; ping(): Promise<void> };
+  /**
+   * Reported but never fails readiness: without the cache the storefront still answers from the ERP, and
+   * failing every instance at once on a shared Redis would take the whole service down. `ping` only exists
+   * for an external cache; the in-memory one cannot be down.
+   */
+  cache: { driver: 'redis' | 'memory'; ping?(): Promise<void> };
 };
 
 const traceHeaders = {
@@ -26,12 +32,30 @@ const HealthResponse = z
   })
   .meta({ id: 'HealthResponse' });
 
-const ReadyResponse = z
+const ReadinessChecksSchema = z
   .object({
-    status: z.literal('ready'),
-    checks: z.object({ database: z.literal('ok') }),
+    database: z.object({
+      driver: z.enum(['pg', 'pglite']),
+      status: z.enum(['ok', 'down']).meta({ description: '`down` deixa o serviço fora do ar (503)' }),
+    }),
+    cache: z.object({
+      driver: z.enum(['redis', 'memory']),
+      status: z.enum(['ok', 'degraded']).meta({
+        description: '`degraded`: a vitrine segue direto do ERP, sem cache; a readiness continua 200',
+      }),
+    }),
   })
+  .meta({ id: 'ReadinessChecks' });
+
+type ReadinessChecks = z.infer<typeof ReadinessChecksSchema>;
+
+const ReadyResponse = z
+  .object({ status: z.literal('ready'), checks: ReadinessChecksSchema })
   .meta({ id: 'ReadyResponse' });
+
+const NotReadyProblemSchema = ProblemDetailsSchema.extend({ checks: ReadinessChecksSchema }).meta({
+  id: 'NotReadyProblem',
+});
 
 const healthRoute = createRoute({
   method: 'get',
@@ -51,28 +75,67 @@ const readyRoute = createRoute({
   method: 'get',
   path: '/ready',
   tags: ['infra'],
-  summary: 'Readiness: o serviço consegue atender (banco respondendo)',
+  summary: 'Readiness: o serviço consegue atender (banco respondendo; cache só informativo)',
   responses: {
     200: {
       description: 'Pronto para receber tráfego',
       headers: traceHeaders,
       content: { 'application/json': { schema: ReadyResponse } },
     },
-    503: problemResponse('Dependência indisponível'),
+    503: {
+      description: 'Banco indisponível; `checks` traz o estado de cada dependência',
+      content: { [PROBLEM_CONTENT_TYPE]: { schema: NotReadyProblemSchema } },
+    },
   },
 });
 
 /** No envelope: the consumer is the infrastructure, not API clients. */
-export function registerHealthRoutes(app: OpenAPIHono, { logger, database }: HealthDeps): void {
+export function registerHealthRoutes(app: OpenAPIHono, { logger, database, cache }: HealthDeps): void {
   app.openapi(healthRoute, (c) => c.json({ status: 'ok' as const, uptimeSeconds: process.uptime() }, 200));
 
   app.openapi(readyRoute, async (c) => {
-    try {
-      await database.ping();
-    } catch (err) {
-      logger.warn({ event: 'readiness.failed', check: 'database', err }, 'banco indisponível');
-      throw new AppError('Banco de dados indisponível', { code: 'NOT_READY', status: 503, cause: err });
+    // Both probes run in parallel and never reject, so neither can leave an unhandled rejection.
+    const [databaseCheck, cacheCheck] = await Promise.all([
+      checkDatabase(database, logger),
+      checkCache(cache, logger),
+    ]);
+    const checks: ReadinessChecks = { database: databaseCheck.check, cache: cacheCheck };
+    if (databaseCheck.check.status === 'down') {
+      throw new AppError('Banco de dados indisponível', {
+        code: 'NOT_READY',
+        status: 503,
+        cause: databaseCheck.err,
+        extensions: { checks },
+      });
     }
-    return c.json({ status: 'ready' as const, checks: { database: 'ok' as const } }, 200);
+    return c.json({ status: 'ready' as const, checks }, 200);
   });
+}
+
+async function checkDatabase(database: HealthDeps['database'], logger: Logger) {
+  const { driver } = database;
+  try {
+    await database.ping();
+    return { check: { driver, status: 'ok' as const } };
+  } catch (err) {
+    logger.warn({ event: 'readiness.failed', check: 'database', driver, err }, 'banco indisponível');
+    return { check: { driver, status: 'down' as const }, err };
+  }
+}
+
+// TODO: emit a `cache.up` gauge (attribute `driver`) with the observability metrics: the OpenTelemetry
+// httpcheck receiver only reads the status code, which stays 200 when the cache is degraded.
+async function checkCache(cache: HealthDeps['cache'], logger: Logger): Promise<ReadinessChecks['cache']> {
+  const { driver } = cache;
+  if (!cache.ping) return { driver, status: 'ok' };
+  try {
+    await cache.ping();
+    return { driver, status: 'ok' };
+  } catch (err) {
+    logger.warn(
+      { event: 'readiness.degraded', check: 'cache', driver, err },
+      'cache indisponível; vitrine segue sem cache',
+    );
+    return { driver, status: 'degraded' };
+  }
 }

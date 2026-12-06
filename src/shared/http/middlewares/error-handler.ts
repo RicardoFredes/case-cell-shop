@@ -12,11 +12,14 @@ type ProblemInput = Pick<ProblemDetails, 'status' | 'code' | 'detail' | 'errors'
   type?: string;
   title?: string;
   retryAfterSeconds?: number;
+  extensions?: Record<string, unknown>;
 };
 
 function problem(c: Context, input: ProblemInput): Response {
   const context = getRequestContext();
+  // Extensions come first so they can never overwrite a standard member.
   const body: ProblemDetails = {
+    ...input.extensions,
     type: input.type ?? 'about:blank',
     title: input.title ?? STATUS_CODES[input.status] ?? 'Error',
     status: input.status,
@@ -47,6 +50,7 @@ export function globalErrorHandler(logger: Logger): ErrorHandler {
         detail: err.message,
         errors: err.errors,
         retryAfterSeconds: err.retryAfterSeconds,
+        extensions: err.extensions,
       });
     }
     if (err instanceof HTTPException) {

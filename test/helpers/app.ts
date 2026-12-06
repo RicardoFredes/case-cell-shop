@@ -9,7 +9,10 @@ import { healthyDatabase } from './database.js';
 import { createTestLogger } from './logger.js';
 
 /** What `createApp` and `createUseCases` need, with the database carrying both `ping` and `db`. */
-type AppDeps = Omit<UseCasesDeps, 'db'> & { database: HealthDeps['database'] & { db: AppDatabase } };
+type AppDeps = Omit<UseCasesDeps, 'db'> & {
+  database: HealthDeps['database'] & { db: AppDatabase };
+  cacheHealth: HealthDeps['cache'];
+};
 
 type DefaultDeps = Omit<AppDeps, 'erp'> & { erp: FakeErpService };
 
@@ -64,10 +67,11 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     // A fresh cache per app: no test sees entries cached by another.
     catalogCache: new MemoryCache({ maxEntries: 1_000 }),
     catalogCacheStrategy: TEST_CATALOG_CACHE_STRATEGY,
+    cacheHealth: { driver: 'memory' },
   };
   const database: AppDeps['database'] = { ...databaseWithoutData, ...overrides?.database };
   const merged = { ...defaults, ...overrides, database };
   const useCases = createUseCases({ ...merged, db: database.db });
-  const app = createApp({ logger: merged.logger, database, useCases });
+  const app = createApp({ logger: merged.logger, database, cacheHealth: merged.cacheHealth, useCases });
   return { app, client: createTestClient(app), lines, deps: merged as unknown as TestAppDeps<TOverrides> };
 }

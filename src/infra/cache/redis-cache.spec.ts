@@ -8,17 +8,19 @@ type SutTypes = {
   sut: RedisCache;
   get: ReturnType<typeof vi.fn<RedisCommands['get']>>;
   set: ReturnType<typeof vi.fn<RedisCommands['set']>>;
+  ping: ReturnType<typeof vi.fn<RedisCommands['ping']>>;
 };
 
 const makeSut = (): SutTypes => {
   const get = vi.fn<RedisCommands['get']>().mockResolvedValue(null);
   const set = vi.fn<RedisCommands['set']>().mockResolvedValue('OK');
+  const ping = vi.fn<RedisCommands['ping']>().mockResolvedValue('PONG');
   const sut = new RedisCache({
-    client: { get, set },
+    client: { get, set, ping },
     commandTimeoutMs: COMMAND_TIMEOUT_MS,
     keyPrefix: 'ccs:',
   });
-  return { sut, get, set };
+  return { sut, get, set, ping };
 };
 
 const neverResolves = () => new Promise<never>(() => {});
@@ -33,6 +35,20 @@ describe('RedisCache', () => {
       const { sut, get } = makeSut();
       get.mockImplementation(neverResolves);
       const assertion = expect(sut.get('key')).rejects.toBeInstanceOf(TimeoutError);
+
+      // Act
+      await vi.advanceTimersByTimeAsync(COMMAND_TIMEOUT_MS);
+
+      // Assert
+      await assertion;
+    });
+
+    it('rejects ping with TimeoutError when Redis does not answer in time', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const { sut, ping } = makeSut();
+      ping.mockImplementation(neverResolves);
+      const assertion = expect(sut.ping()).rejects.toBeInstanceOf(TimeoutError);
 
       // Act
       await vi.advanceTimersByTimeAsync(COMMAND_TIMEOUT_MS);

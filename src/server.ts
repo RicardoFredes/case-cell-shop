@@ -29,7 +29,7 @@ const useCases = createUseCases({
   catalogCacheStrategy: CACHE_STRATEGIES.short,
 });
 
-const app = createApp({ logger, database: infra.database, useCases });
+const app = createApp({ logger, database: infra.database, cacheHealth: infra.cacheHealth, useCases });
 
 const server = serve({ fetch: app.fetch, port: config.PORT }, (info) => {
   logger.info({ event: 'server.started', port: info.port }, 'servidor ouvindo');
