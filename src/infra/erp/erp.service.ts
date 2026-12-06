@@ -24,7 +24,7 @@ export type ErpCallOptions = {
  * Contrato do ERP. Casos de uso dependem só deste tipo; o composition root decide qual implementação
  * injetar (hoje o `FakeErpService`). Operações novas (faturamento) entram no passo que as usa.
  */
-export type ErpService = {
+export interface ErpService {
   listProducts(
     page: { page: number; limit: number },
     options?: ErpCallOptions,
@@ -32,4 +32,4 @@ export type ErpService = {
 
   /** Devolve só os encontrados, na ordem pedida; quem chama decide o que fazer com o que faltou. */
   getProductsByIds(ids: string[], options?: ErpCallOptions): Promise<ErpProduct[]>;
-};
+}
