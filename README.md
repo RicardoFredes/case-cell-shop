@@ -3,7 +3,7 @@
 Serviço backend da **CaseCellShop**: vitrine de produtos com cache, checkout assíncrono e
 acompanhamento do status do pedido. Feito para a Parte 1.B do desafio técnico.
 
-> Em construção: por enquanto o serviço expõe a vitrine (`GET /products`) com cache em memória,
+> Em construção: por enquanto o serviço expõe a vitrine (`GET /products`) com cache Redis (ou em memória),
 > stale-while-revalidate, stale-if-error e single-flight, o checkout com
 > reserva atômica de estoque e idempotência (`POST /checkout`), o status do pedido
 > (`GET /orders/{orderId}/status`), o evento do pedido gravado no outbox na mesma transação e a base (health check, OpenAPI, erros em Problem
@@ -15,9 +15,9 @@ Requisitos: Docker com o plugin `docker compose` e `make`. Não é preciso ter N
 dependências são instaladas e compiladas dentro da imagem.
 
 ```bash
-make up        # API + PostgreSQL
+make up        # API + PostgreSQL + Redis (cache da vitrine)
 make seed      # estoque de demonstração (rode uma vez, com a API de pé)
-make up-obs    # API + PostgreSQL + Jaeger (traces em http://localhost:16686)
+make up-obs    # API + PostgreSQL + Redis + Jaeger (traces em http://localhost:16686)
 make down      # derruba os containers
 ```
 
@@ -34,7 +34,9 @@ make dev       # confere Node/pnpm, instala dependências, cria o .env e sobe a 
 
 Sem `DATABASE_URL`, a API usa PGlite (PostgreSQL em memória): nada a instalar, mas os dados somem ao
 reiniciar, e por isso a própria API semeia o estoque de demonstração ao subir. Para usar o PostgreSQL do
-Docker, rode `make db`, descomente a `DATABASE_URL` no `.env` e popule o estoque com `make seed`.
+Docker, rode `make db` (sobe PostgreSQL e Redis), descomente a `DATABASE_URL` no `.env` e popule o
+estoque com `make seed`. Sem `REDIS_URL`, o cache da vitrine fica em memória; para usar o Redis do Docker,
+descomente a `REDIS_URL` no `.env`.
 O Drizzle Studio (`pnpm db:studio`) só funciona com PostgreSQL real, não com o PGlite em memória.
 
 O `make install` faz só a preparação (dependências e `.env`), sem subir a API. O `.env` é
@@ -139,7 +141,7 @@ Cada item (resumido):
 
 - **Single-flight:** requests simultâneos pela mesma página esperam o mesmo fetch no ERP, então cada
   instância faz no máximo uma ida ao ERP por página, inclusive com o cache vazio na subida (sem cache
-  stampede). Com muitas instâncias, um lock distribuído (`SET NX` no Redis) seria a evolução.
+  stampede).
 - **Backoff entre refreshes:** depois de uma falha do ERP, a página entra em backoff exponencial com full
   jitter (base 1 s, cap 60 s, helper `backoffDelayMs` em `src/shared/async/backoff.ts`). Durante o
   backoff a vitrine não chama o ERP: responde com a entry stale ou `503`. Não é retry dentro do request:
@@ -158,11 +160,22 @@ Cada item (resumido):
   `revalidated` ou `fallback`), `cacheAgeMs`, `durationMs` e `erpDurationMs`. Refresh em background gera
   `products.cache_refreshed` (debug) ou `products.cache_refresh_failed` (warn); fallback gera
   `products.catalog_unavailable` com `fallback: true`.
-- **Cache em memória x Redis:** o `MemoryCache` (sobre a `lru-cache`) serve para testes, dev e uma
-  instância só, com limite de `CATALOG_CACHE_MAX_ENTRIES` entries (padrão 1000; sai a menos usada),
-  porque a key inclui a página escolhida pelo cliente. Com várias instâncias, cada uma teria o próprio
-  cache; produção usa Redis atrás do mesmo contrato `Cache` (passo 12), e a lógica de stale e
-  single-flight, que fica no use case, vale igual para os dois.
+- **Cache em memória x Redis:** com `REDIS_URL`, o cache é o `RedisCache`, compartilhado entre as
+  instâncias (o log `cache.selected` mostra `driver: "redis"`); sem ela, o `MemoryCache` (sobre a
+  `lru-cache`), para testes, dev e uma instância só, com limite de `CATALOG_CACHE_MAX_ENTRIES` entries
+  (padrão 1000; sai a menos usada), porque a key inclui a página escolhida pelo cliente. O contrato
+  `Cache` é o mesmo, e a lógica de stale e single-flight, que fica no use case, vale igual para os dois.
+- **Redis como cache, não como banco:** no compose ele roda com `maxmemory 64mb` e
+  `maxmemory-policy allkeys-lru` (descarta a key menos usada, o mesmo papel do limite do `MemoryCache`),
+  sem persistência e sem volume. Cada entry é gravada com `PX` (TTL em ms) e o próprio Redis a expira.
+- **Redis lento ou fora:** todo comando tem timeout (`REDIS_COMMAND_TIMEOUT_MS`, padrão 200 ms) e, com a
+  conexão caída, falha na hora (sem offline queue); a vitrine registra `products.cache_unavailable` e
+  responde direto do ERP. A API sobe mesmo com o Redis fora e reconecta em background com backoff
+  exponencial e jitter (log `cache.redis_error` enquanto isso, `cache.redis_connected` ao voltar). O Redis
+  não entra no `/health/ready`: sem ele a vitrine continua respondendo, e tirar a instância do load
+  balancer seria pior.
+- **Single-flight com várias instâncias:** continua por instância (no máximo uma ida ao ERP por página
+  por instância). Um lock distribuído (`SET NX`) seria a evolução se o número de instâncias crescer.
 - **ERP fora ou lento sem catálogo stale utilizável:** a resposta é `503` em Problem Details
   (`CATALOG_UNAVAILABLE`) com `Retry-After: 5`, nunca `500` nem request pendurado. Não há retry dentro do
   request.
