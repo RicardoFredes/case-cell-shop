@@ -26,6 +26,29 @@ export type PlacedOrder = {
 
 export type StoredOrder = PlacedOrder & { requestHash: string };
 
+/** An order whose invoice outcome is unknown, with what the reconciliation needs to invoice it again. */
+export type ReconciliationCandidate = {
+  orderId: string;
+  status: 'PENDING' | 'RECONCILING';
+  /** Attempts already spent, before this cycle. */
+  attempts: number;
+  totalCents: number;
+  currency: Currency;
+  items: NewOrderItem[];
+};
+
+export type ReconciliationClaim = {
+  /** Minimum age of the last invoicing claim; younger orders may still have an ERP call in flight. */
+  settleMs: number;
+  /** How long the taken orders stay out of other cycles. */
+  leaseMs: number;
+  limit: number;
+  /** Orders that already spent this many attempts are left to operations. */
+  maxAttempts: number;
+  /** Takes orders scheduled for later and ignores `settleMs` (devtools only). */
+  ignoreSchedule?: boolean;
+};
+
 /**
  * `replayed`: the key already had an order with the same body, which is returned instead of a new one.
  * Only a new order has an `eventId`: a replay writes no event.
@@ -67,4 +90,31 @@ export interface OrderRepository {
    * stock once: only the call that changed the row does it.
    */
   markFailed(orderId: string, reason: string): Promise<boolean>;
+
+  // Reconciliation: orders `RECONCILING`, or `PENDING` with a claim and no outcome. Transitions below only
+  // change such an order and return whether they did.
+
+  /**
+   * Takes up to `limit` uncertain orders due for reconciliation and leases them, in one transaction that
+   * skips rows another replica holds: concurrent callers never get the same order.
+   */
+  claimForReconciliation(claim: ReconciliationClaim): Promise<ReconciliationCandidate[]>;
+
+  /** Renews the invoicing claim, committed before the ERP is called again. */
+  reclaimInvoicing(orderId: string): Promise<boolean>;
+
+  /** Uncertain → `INVOICED`. */
+  resolveInvoiced(orderId: string, invoiceId: string): Promise<boolean>;
+
+  /** Uncertain → `FAILED`, returning the reserved stock in the same transaction, once. */
+  resolveFailed(orderId: string, reason: string): Promise<boolean>;
+
+  /**
+   * Records a spent attempt and when to try again, `delayMs` from the database clock (the same clock the
+   * claim compares against); a `PENDING` order becomes `RECONCILING`.
+   */
+  scheduleReconciliation(
+    orderId: string,
+    schedule: { attempts: number; delayMs: number; reason: string },
+  ): Promise<boolean>;
 }

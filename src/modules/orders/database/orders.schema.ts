@@ -24,6 +24,11 @@ export const orders = pgTable(
     invoiceId: text('invoice_id'),
     /** Our short reason for `RECONCILING` or `FAILED`, never the ERP's own text. */
     statusReason: text('status_reason'),
+    /** Reconciliation cycles already spent on this order; past the limit the job leaves it to operations. */
+    reconciliationAttempts: integer('reconciliation_attempts').notNull().default(0),
+    // Next time the reconciliation job may take the order. Also its lease: a cycle pushes it forward before
+    // calling the ERP, so another replica skips the order meanwhile.
+    nextReconciliationAt: timestamp('next_reconciliation_at', { withTimezone: true }),
   },
   (table) => [check('orders_total_cents_non_negative', sql`${table.totalCents} >= 0`)],
 );

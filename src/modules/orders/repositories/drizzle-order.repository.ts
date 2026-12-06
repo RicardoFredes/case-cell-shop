@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, gte, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from 'drizzle-orm';
 import type { AppDatabase } from '@/infra/database/client.js';
 import { isUniqueViolation } from '@/infra/database/errors.js';
 import { outboxEvents } from '@/infra/database/outbox.schema.js';
@@ -14,6 +14,8 @@ import type {
   OrderRepository,
   PlacedOrder,
   PlaceOrderResult,
+  ReconciliationCandidate,
+  ReconciliationClaim,
   StoredOrder,
 } from './order.repository.js';
 
@@ -78,21 +80,141 @@ export class DrizzleOrderRepository implements OrderRepository {
         statusReason: reason,
       });
       if (!changed) return false;
-
-      // Same lock order as the reservation (by productId), so it cannot deadlock with a checkout.
-      const items = await tx
-        .select({ productId: orderItems.productId, quantity: orderItems.quantity })
-        .from(orderItems)
-        .where(eq(orderItems.orderId, orderId))
-        .orderBy(asc(orderItems.productId));
-      for (const item of items) {
-        await tx
-          .update(productStock)
-          .set({ available: sql`${productStock.available} + ${item.quantity}`, updatedAt: sql`now()` })
-          .where(eq(productStock.productId, item.productId));
-      }
+      await this.returnStock(tx, orderId);
       return true;
     });
+  }
+
+  async claimForReconciliation({
+    settleMs,
+    leaseMs,
+    limit,
+    maxAttempts,
+    ignoreSchedule = false,
+  }: ReconciliationClaim): Promise<ReconciliationCandidate[]> {
+    return this.db.transaction(async (tx) => {
+      const conditions: (SQL | undefined)[] = [isUncertain, lt(orders.reconciliationAttempts, maxAttempts)];
+      if (!ignoreSchedule) {
+        // An order forced to RECONCILING (devtools) has no claim: its age counts from creation.
+        conditions.push(
+          lte(
+            sql`coalesce(${orders.invoicingStartedAt}, ${orders.createdAt})`,
+            sql`now() - ${millis(settleMs)}`,
+          ),
+          or(isNull(orders.nextReconciliationAt), lte(orders.nextReconciliationAt, sql`now()`)),
+        );
+      }
+      // SKIP LOCKED: a concurrent cycle (another replica) skips the rows this one holds; the lease written
+      // below keeps them out after the commit, while this cycle calls the ERP.
+      const rows = await tx
+        .select({
+          orderId: orders.id,
+          status: orders.status,
+          attempts: orders.reconciliationAttempts,
+          totalCents: orders.totalCents,
+          currency: orders.currency,
+        })
+        .from(orders)
+        .where(and(...conditions))
+        .orderBy(asc(orders.createdAt), asc(orders.id))
+        .limit(limit)
+        .for('update', { skipLocked: true });
+      if (rows.length === 0) return [];
+
+      const ids = rows.map((row) => row.orderId);
+      await tx
+        .update(orders)
+        .set({ nextReconciliationAt: sql`now() + ${millis(leaseMs)}` })
+        .where(inArray(orders.id, ids));
+      const items = await tx
+        .select({
+          orderId: orderItems.orderId,
+          productId: orderItems.productId,
+          quantity: orderItems.quantity,
+          unitPriceCents: orderItems.unitPriceCents,
+        })
+        .from(orderItems)
+        .where(inArray(orderItems.orderId, ids))
+        .orderBy(asc(orderItems.productId));
+
+      return rows.map((row) => ({
+        orderId: row.orderId,
+        status: row.status === 'RECONCILING' ? 'RECONCILING' : 'PENDING',
+        attempts: row.attempts,
+        totalCents: row.totalCents,
+        currency: row.currency,
+        items: items
+          .filter((item) => item.orderId === row.orderId)
+          .map(({ productId, quantity, unitPriceCents }) => ({ productId, quantity, unitPriceCents })),
+      }));
+    });
+  }
+
+  async reclaimInvoicing(orderId: string): Promise<boolean> {
+    return this.transitionFromUncertain(this.db, orderId, { invoicingStartedAt: sql`now()` });
+  }
+
+  async resolveInvoiced(orderId: string, invoiceId: string): Promise<boolean> {
+    return this.transitionFromUncertain(this.db, orderId, {
+      status: 'INVOICED',
+      invoiceId,
+      statusReason: null,
+      nextReconciliationAt: null,
+    });
+  }
+
+  async resolveFailed(orderId: string, reason: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      // The conditional update locks the order row, so concurrent calls return the stock once.
+      const changed = await this.transitionFromUncertain(tx, orderId, {
+        status: 'FAILED',
+        statusReason: reason,
+        nextReconciliationAt: null,
+      });
+      if (!changed) return false;
+      await this.returnStock(tx, orderId);
+      return true;
+    });
+  }
+
+  async scheduleReconciliation(
+    orderId: string,
+    { attempts, delayMs, reason }: { attempts: number; delayMs: number; reason: string },
+  ): Promise<boolean> {
+    return this.transitionFromUncertain(this.db, orderId, {
+      status: 'RECONCILING',
+      reconciliationAttempts: attempts,
+      nextReconciliationAt: sql`now() + ${millis(delayMs)}`,
+      statusReason: reason,
+    });
+  }
+
+  private async transitionFromUncertain(
+    db: Pick<AppDatabase, 'update'>,
+    orderId: string,
+    changes: OrderChanges,
+  ): Promise<boolean> {
+    const changed = await db
+      .update(orders)
+      .set(changes)
+      .where(and(eq(orders.id, orderId), isUncertain))
+      .returning({ id: orders.id });
+    return changed.length > 0;
+  }
+
+  private async returnStock(tx: Pick<AppDatabase, 'select' | 'update'>, orderId: string): Promise<void> {
+    // Same lock order as the reservation (by productId), so it cannot deadlock with a checkout.
+    const items = await tx
+      .select({ productId: orderItems.productId, quantity: orderItems.quantity })
+      .from(orderItems)
+      .where(eq(orderItems.orderId, orderId))
+      .orderBy(asc(orderItems.productId));
+    for (const item of items) {
+      await tx
+        .update(productStock)
+        .set({ available: sql`${productStock.available} + ${item.quantity}`, updatedAt: sql`now()` })
+        .where(eq(productStock.productId, item.productId));
+    }
   }
 
   private async transitionFromPending(
@@ -178,6 +300,18 @@ export class DrizzleOrderRepository implements OrderRepository {
     });
   }
 }
+
+/** The invoice outcome is unknown: `RECONCILING`, or `PENDING` claimed for invoicing with no outcome. */
+const isUncertain = or(
+  eq(orders.status, 'RECONCILING'),
+  and(eq(orders.status, 'PENDING'), isNotNull(orders.invoicingStartedAt)),
+);
+
+/** Column values for an update; a value may be SQL computed by the database (e.g. `now()`). */
+type OrderChanges = { [K in keyof typeof orders.$inferInsert]?: (typeof orders.$inferInsert)[K] | SQL };
+
+/** A duration in milliseconds as a SQL interval, so time arithmetic stays on the database clock. */
+const millis = (ms: number) => sql`(${ms}::integer * interval '1 millisecond')`;
 
 const placedOrderColumns = {
   orderId: orders.id,
