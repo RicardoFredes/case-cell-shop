@@ -77,7 +77,8 @@ com commit atômico.
 ## 5. Montagem (`src/composition/`, `app.ts`, `server.ts`, `config.ts`)
 
 - [ ] Caso de uso e repositório novos: instancie em `createUseCases` (`composition/use-cases.ts`) e
-      devolva no objeto; a dependência nova entra em `UseCasesDeps`, no `server.ts` e no `createTestApp`.
+      devolva no objeto; a dependência nova entra em `UseCasesDeps`, no `useCasesDepsFrom` (que traduz
+      config e infra para produção, no mesmo arquivo) e no `createTestApp`. O `server.ts` não muda.
 - [ ] Infraestrutura nova (fila, cliente externo): crie em `createInfra` (`composition/infra.ts`) e
       registre o `close` na lista de recursos, para o graceful shutdown fechar.
 - [ ] Rota nova: só o `register<Módulo>Routes` no `app.ts`, que recebe `useCases` prontos (o lint
