@@ -39,6 +39,7 @@
     "@scalar/hono-api-reference": "^0.12.30",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
+    "lru-cache": "^11.5.4",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "zod": "^4.6.7"
