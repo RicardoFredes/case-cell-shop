@@ -2,6 +2,8 @@ import { createRoute } from '@hono/zod-openapi';
 import { acceptedResponse, okResponse, problemResponse } from '@/shared/http/openapi/responses.js';
 import {
   CheckoutRequestSchema,
+  ForcedOrderStatusSchema,
+  ForceOrderStatusRequestSchema,
   IdempotencyHeadersSchema,
   OrderAcceptedSchema,
   OrderIdParamsSchema,
@@ -61,5 +63,27 @@ export const orderStatusRoute = createRoute({
     },
     404: problemResponse('Pedido inexistente (`ORDER_NOT_FOUND`)'),
     422: problemResponse('`orderId` fora do formato UUID (`VALIDATION_ERROR`)'),
+  },
+});
+
+/** Development only: never registered in production. */
+export const forceOrderStatusRoute = createRoute({
+  method: 'put',
+  path: '/devtools/orders/{orderId}/status',
+  tags: ['devtools'],
+  summary: 'Força um desfecho do worker num pedido PENDING (só fora de produção)',
+  description:
+    'Aplica a mesma transição do worker: `FAILED` devolve o estoque e `INVOICED` grava uma nota simulada ' +
+    '(`devtools-<uuid>`). Para o pedido ficar `PENDING` tempo suficiente, suba a API com ' +
+    '`OUTBOX_POLL_INTERVAL_MS=60000`.',
+  request: {
+    params: OrderIdParamsSchema,
+    body: { required: true, content: { 'application/json': { schema: ForceOrderStatusRequestSchema } } },
+  },
+  responses: {
+    200: okResponse(ForcedOrderStatusSchema, 'Status aplicado'),
+    404: problemResponse('Pedido inexistente (`ORDER_NOT_FOUND`)'),
+    409: problemResponse('Pedido fora de `PENDING` (`ORDER_NOT_PENDING`)'),
+    422: problemResponse('`orderId` ou `status` inválido (`VALIDATION_ERROR`)'),
   },
 });

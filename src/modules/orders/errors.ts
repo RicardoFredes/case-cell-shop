@@ -1,4 +1,4 @@
-import { AppError, NotFoundError } from '@/shared/errors/index.js';
+import { AppError, ConflictError, NotFoundError } from '@/shared/errors/index.js';
 import { formatBrl } from '@/shared/format/currency.js';
 
 /** Seconds suggested to the client before retrying (`Retry-After` header). */
@@ -119,5 +119,15 @@ export class IdempotencyKeyInvalidError extends AppError {
 export class OrderNotFoundError extends NotFoundError {
   constructor() {
     super('Pedido não encontrado.', { code: 'ORDER_NOT_FOUND', title: 'Order Not Found' });
+  }
+}
+
+/** Status transitions only start from `PENDING`; the order already reached another status. */
+export class OrderNotPendingError extends ConflictError {
+  constructor() {
+    super('O pedido não está mais PENDING; o status não pode ser alterado.', {
+      code: 'ORDER_NOT_PENDING',
+      title: 'Order Not Pending',
+    });
   }
 }

@@ -7,6 +7,7 @@ import type { Logger } from '@/infra/telemetry/logger.js';
 import { DrizzleStockRepository } from '@/modules/inventory/index.js';
 import {
   DrizzleOrderRepository,
+  ForceOrderStatusUseCase,
   GetOrderStatusUseCase,
   HandleOrderPlacedUseCase,
   PlaceOrderUseCase,
@@ -80,7 +81,10 @@ export function createUseCases(deps: UseCasesDeps) {
     logger,
   });
 
-  return { listProducts, placeOrder, getOrderStatus, handleOrderPlaced };
+  // Devtools: forces a worker outcome; the app exposes it only outside production.
+  const forceOrderStatus = new ForceOrderStatusUseCase({ orders });
+
+  return { listProducts, placeOrder, getOrderStatus, handleOrderPlaced, forceOrderStatus };
 }
 
 export type UseCases = ReturnType<typeof createUseCases>;

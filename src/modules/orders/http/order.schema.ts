@@ -82,3 +82,23 @@ export const OrderStatusSchema = z
     createdAt: z.iso.datetime().meta({ example: '2026-12-06T12:00:00.000Z' }),
   })
   .meta({ id: 'OrderStatus' });
+
+/** Outcomes a developer may force on a `PENDING` order; the same ones the worker reaches. */
+const FORCED_STATUSES = ['INVOICED', 'RECONCILING', 'FAILED'] as const;
+
+export const ForceOrderStatusRequestSchema = z
+  .object({
+    status: z.enum(FORCED_STATUSES).meta({
+      description:
+        '`INVOICED` grava uma nota simulada; `RECONCILING` mantém o estoque reservado; `FAILED` devolve o estoque',
+      example: 'FAILED',
+    }),
+  })
+  .meta({ id: 'ForceOrderStatusRequest' });
+
+export const ForcedOrderStatusSchema = z
+  .object({
+    orderId: z.uuid().meta({ example: '0f8fad5b-d9cb-469f-a165-70867728950e' }),
+    status: z.enum(FORCED_STATUSES).meta({ example: 'FAILED' }),
+  })
+  .meta({ id: 'ForcedOrderStatus' });

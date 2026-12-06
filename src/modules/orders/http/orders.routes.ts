@@ -1,12 +1,13 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { IdempotencyKeyInvalidError, IdempotencyKeyMissingError } from '@/modules/orders/errors.js';
 import { isFinalStatus } from '@/modules/orders/order-status.js';
+import type { ForceOrderStatusUseCase } from '@/modules/orders/use-cases/force-order-status.use-case.js';
 import type { GetOrderStatusUseCase } from '@/modules/orders/use-cases/get-order-status.use-case.js';
 import type { PlaceOrderUseCase } from '@/modules/orders/use-cases/place-order.use-case.js';
 import { requireRequestContext } from '@/shared/http/context/request-context.js';
 import { HttpResponse } from '@/shared/http/helpers/response.helper.js';
 import { validationHook } from '@/shared/http/validation-hook.js';
-import { checkoutRoute, orderStatusRoute } from './orders.openapi.js';
+import { checkoutRoute, forceOrderStatusRoute, orderStatusRoute } from './orders.openapi.js';
 
 export type OrderRoutesDeps = {
   placeOrder: Pick<PlaceOrderUseCase, 'execute'>;
@@ -47,5 +48,19 @@ export function registerOrderRoutes(app: OpenAPIHono, { placeOrder, getOrderStat
     c.header('Cache-Control', 'no-store');
     if (!isFinalStatus(status)) c.header('Retry-After', String(STATUS_POLL_INTERVAL_SECONDS));
     return HttpResponse.ok(c, { orderId, status, totalCents, currency, createdAt });
+  });
+}
+
+export type OrderDevtoolsRoutesDeps = { forceOrderStatus: Pick<ForceOrderStatusUseCase, 'execute'> };
+
+/** Development tools for orders; the app registers them only outside production. */
+export function registerOrderDevtoolsRoutes(
+  app: OpenAPIHono,
+  { forceOrderStatus }: OrderDevtoolsRoutesDeps,
+): void {
+  app.openapi(forceOrderStatusRoute, async (c) => {
+    const { orderId } = c.req.valid('param');
+    const { status } = c.req.valid('json');
+    return HttpResponse.ok(c, await forceOrderStatus.execute({ orderId, status }));
   });
 }

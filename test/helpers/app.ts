@@ -13,6 +13,7 @@ type AppDeps = Omit<UseCasesDeps, 'db'> & {
   database: HealthDeps['database'] & { db: AppDatabase };
   cacheHealth: HealthDeps['cache'];
   corsOrigins: string[];
+  devtools: boolean;
 };
 
 type DefaultDeps = Omit<AppDeps, 'erp'> & { erp: FakeErpService };
@@ -72,6 +73,7 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     catalogCacheStrategy: TEST_CATALOG_CACHE_STRATEGY,
     cacheHealth: { driver: 'memory' },
     corsOrigins: ['*'],
+    devtools: true,
   };
   const database: AppDeps['database'] = { ...databaseWithoutData, ...overrides?.database };
   const merged = { ...defaults, ...overrides, database };
@@ -81,6 +83,7 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     database,
     cacheHealth: merged.cacheHealth,
     corsOrigins: merged.corsOrigins,
+    devtools: merged.devtools,
     useCases,
   });
   return {

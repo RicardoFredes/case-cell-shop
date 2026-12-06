@@ -2,7 +2,7 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
 import type { UseCases } from './composition/use-cases.js';
 import type { Logger } from './infra/telemetry/logger.js';
-import { registerOrderRoutes } from './modules/orders/index.js';
+import { registerOrderDevtoolsRoutes, registerOrderRoutes } from './modules/orders/index.js';
 import { registerProductRoutes } from './modules/products/index.js';
 import { type HealthDeps, registerHealthRoutes } from './shared/http/health.routes.js';
 import { cors } from './shared/http/middlewares/cors.js';
@@ -19,10 +19,12 @@ export type AppDeps = {
   cacheHealth: HealthDeps['cache'];
   /** Origins allowed to call the API from a browser; `*` allows any. */
   corsOrigins: string[];
+  /** Registers the `/devtools` routes, which force states by hand. Never `true` in production. */
+  devtools: boolean;
   useCases: UseCases;
 };
 
-export function createApp({ logger, database, cacheHealth, corsOrigins, useCases }: AppDeps) {
+export function createApp({ logger, database, cacheHealth, corsOrigins, devtools, useCases }: AppDeps) {
   const app = new OpenAPIHono({
     // zod validation failures (body, query, params) become a 422 with per-field errors, via onError.
     defaultHook: validationHook,
@@ -42,6 +44,11 @@ export function createApp({ logger, database, cacheHealth, corsOrigins, useCases
 
   registerProductRoutes(app, { listProducts: useCases.listProducts });
   registerOrderRoutes(app, { placeOrder: useCases.placeOrder, getOrderStatus: useCases.getOrderStatus });
+
+  // The only place that decides whether development tools exist: every `/devtools` route goes here.
+  if (devtools) {
+    registerOrderDevtoolsRoutes(app, { forceOrderStatus: useCases.forceOrderStatus });
+  }
 
   app.doc31('/openapi.json', {
     openapi: '3.1.0',

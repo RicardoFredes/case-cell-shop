@@ -6,6 +6,7 @@ export {
   IdempotencyKeyReusedError,
   type OrderItemRef,
   OrderNotFoundError,
+  OrderNotPendingError,
   OutOfStockError,
   type PriceChange,
   PriceChangedError,
@@ -17,7 +18,12 @@ export {
   type OrderPlacedEvent,
   OrderPlacedEventSchema,
 } from './events/order-placed.event.js';
-export { type OrderRoutesDeps, registerOrderRoutes } from './http/orders.routes.js';
+export {
+  type OrderDevtoolsRoutesDeps,
+  type OrderRoutesDeps,
+  registerOrderDevtoolsRoutes,
+  registerOrderRoutes,
+} from './http/orders.routes.js';
 export { isFinalStatus, ORDER_STATUSES, type OrderStatus } from './order-status.js';
 export { DrizzleOrderRepository } from './repositories/drizzle-order.repository.js';
 export type {
@@ -28,6 +34,11 @@ export type {
   PlaceOrderResult,
   StoredOrder,
 } from './repositories/order.repository.js';
+export {
+  type ForcedOrderStatus,
+  type ForceOrderStatusInput,
+  ForceOrderStatusUseCase,
+} from './use-cases/force-order-status.use-case.js';
 export {
   type GetOrderStatusInput,
   GetOrderStatusUseCase,
