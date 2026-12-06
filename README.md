@@ -64,7 +64,7 @@ Com a API de pé em `http://localhost:3000`:
 |---|---|
 | `make` | Lista os atalhos do Makefile |
 | `make install` | Prepara o ambiente local |
-| `make dev` | Prepara o ambiente e roda a API em modo watch |
+| `make dev` | Prepara o ambiente e roda a API em modo watch, com os logs formatados no terminal (`pino-pretty`, opções em `.pino-prettyrc`) |
 | `make up` / `make up-obs` | Sobe os containers (com ou sem Jaeger) |
 | `make db` | Sobe PostgreSQL e Redis, para a API rodando na máquina |
 | `make redis` | Sobe só o Redis e espera ficar healthy |
@@ -73,7 +73,7 @@ Com a API de pé em `http://localhost:3000`:
 | `make redis-flush` | Apaga todas as keys do cache (a próxima request de cada página é um miss) |
 | `make redis-get k='<key>'` | Mostra o valor de uma key com o JSON formatado |
 | `make seed` | Popula o estoque de demonstração no PostgreSQL (no container da API, se ela estiver no compose; senão, `pnpm db:seed` na máquina) |
-| `make logs s=api` | Acompanha os logs de um serviço |
+| `make logs s=api` | Acompanha os logs de um serviço (JSON cru, o formato que as ferramentas de observabilidade leem) |
 | `make ps` / `make psql` | Status dos containers / console do PostgreSQL |
 | `make down` / `make clean` | Derruba os containers (o `clean` também apaga os volumes) |
 | `pnpm test` | Testes (vitest): unidade e integração |

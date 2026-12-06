@@ -1,0 +1,6 @@
+{
+  "singleLine": true,
+  "translateTime": "SYS:HH:MM:ss.l",
+  "ignore": "pid,hostname,service,event",
+  "messageFormat": "{if event}{event} {end}{msg}"
+}
