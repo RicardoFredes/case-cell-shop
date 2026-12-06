@@ -73,7 +73,7 @@ src/modules/orders/
 ### 5. Preço: decisão e evolução (vai para o README)
 - O checkout lê o preço **direto do ERP**, nunca do cache (regra de ouro 2), com uma chamada por pedido, timeout e fora da transação. O custo é o acoplamento de disponibilidade: ERP fora → `503`.
 - A vitrine usa cache, então pode mostrar um preço defasado. A divergência nunca vira cobrança silenciosa: o checkout compara com o preço que o cliente viu e responde `409 PRICE_CHANGED`.
-- Evoluções documentadas no README: worker que atualiza o cache pelo `updated_at` do ERP (passo 11, reduz a defasagem da vitrine) e, na arquitetura de 30 a 90 dias, catálogo e preço no PostgreSQL da loja, sincronizados do ERP, para o checkout ler preço e reservar estoque na mesma transação sem depender do ERP.
+- Evoluções documentadas no README: worker que atualiza o cache pelo `updated_at` do ERP (último passo do plano, opcional se sobrar tempo; reduz a defasagem da vitrine) e, na arquitetura de 30 a 90 dias, catálogo e preço no PostgreSQL da loja, sincronizados do ERP, para o checkout ler preço e reservar estoque na mesma transação sem depender do ERP.
 
 ### 6. Config e montagem
 - `ERP_PRICING_TIMEOUT_MS` (padrão `1500`, inteiro positivo) em `config.ts` e `.env.example`. O padrão vive **só** na config.
