@@ -20,14 +20,14 @@ install: ## Confere Node/pnpm, instala as dependências e cria o .env a partir d
 dev: install ## Prepara o ambiente e roda a API localmente em modo watch (porta do .env)
 	pnpm dev
 
-up: ## Sobe API + Postgres (com build da imagem)
+up: ## Sobe API + Postgres + Redis (com build da imagem)
 	$(COMPOSE) up -d --build
 
-up-obs: ## Sobe API + Postgres + Jaeger (UI em http://localhost:16686)
+up-obs: ## Sobe API + Postgres + Redis + Jaeger (UI em http://localhost:16686)
 	OTEL_EXPORTER_OTLP_ENDPOINT=$(OTLP_JAEGER) $(COMPOSE) --profile observability up -d --build
 
-db: ## Sobe só o Postgres, para rodar `pnpm dev` na máquina
-	$(COMPOSE) up -d postgres
+db: ## Sobe Postgres e Redis, para rodar `pnpm dev` na máquina
+	$(COMPOSE) up -d postgres redis
 
 seed: ## Popula o estoque de demonstração no PostgreSQL (no container da API se ela estiver no compose)
 	@if [ -n "$$($(COMPOSE) ps --status running -q api 2>/dev/null)" ]; then \

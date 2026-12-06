@@ -20,6 +20,14 @@ const envSchema = z.object({
   ERP_CATALOG_TIMEOUT_MS: z.coerce.number().int().positive().default(1_500),
   // Checkout deadline for confirming ERP prices; when exceeded the response is 503 and nothing is reserved.
   ERP_PRICING_TIMEOUT_MS: z.coerce.number().int().positive().default(1_500),
+  // With REDIS_URL the catalog cache is Redis (shared between instances); without it, in memory.
+  REDIS_URL: z
+    .string()
+    .regex(/^rediss?:\/\//, 'REDIS_URL deve ser uma URL redis:// ou rediss://')
+    .optional(),
+  // A slow Redis must not hold the storefront: past this, the command fails and the ERP answers.
+  REDIS_COMMAND_TIMEOUT_MS: z.coerce.number().int().positive().default(200),
+  REDIS_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(1_000),
   // In-memory cache only: the key includes the client-chosen page, so the number of keys is unbounded.
   CATALOG_CACHE_MAX_ENTRIES: z.coerce.number().int().positive().default(1_000),
 });

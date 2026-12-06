@@ -1,7 +1,7 @@
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
-import { CACHE_STRATEGIES, MemoryCache } from './infra/cache/index.js';
+import { CACHE_STRATEGIES, type Cache, createRedisCache, MemoryCache } from './infra/cache/index.js';
 import { createDatabase, type Database, migrateDatabase } from './infra/database/client.js';
 import { CATALOG_SEED, FakeErpService } from './infra/erp/index.js';
 import { createLogger } from './infra/telemetry/logger.js';
@@ -33,6 +33,23 @@ try {
   process.exit(1);
 }
 
+// Redis when configured (shared between instances); the in-memory cache serves dev and a single instance.
+let catalogCache: Cache;
+let closeCache = async () => {};
+if (config.REDIS_URL) {
+  const redis = createRedisCache({
+    url: config.REDIS_URL,
+    commandTimeoutMs: config.REDIS_COMMAND_TIMEOUT_MS,
+    connectTimeoutMs: config.REDIS_CONNECT_TIMEOUT_MS,
+    logger,
+  });
+  catalogCache = redis.cache;
+  closeCache = redis.close;
+} else {
+  catalogCache = new MemoryCache({ maxEntries: config.CATALOG_CACHE_MAX_ENTRIES });
+}
+logger.info({ event: 'cache.selected', driver: config.REDIS_URL ? 'redis' : 'memory' }, 'cache da vitrine');
+
 // TODO: swap for the real ERP client once it exists; use cases depend only on the ErpService contract.
 const erp = new FakeErpService();
 
@@ -42,7 +59,7 @@ const app = createApp({
   erp,
   erpCatalogTimeoutMs: config.ERP_CATALOG_TIMEOUT_MS,
   erpPricingTimeoutMs: config.ERP_PRICING_TIMEOUT_MS,
-  catalogCache: new MemoryCache({ maxEntries: config.CATALOG_CACHE_MAX_ENTRIES }),
+  catalogCache,
   // The catalog carries prices, which change often: short strategy.
   catalogCacheStrategy: CACHE_STRATEGIES.short,
 });
@@ -78,6 +95,11 @@ function shutdown(signal: NodeJS.Signals): void {
     } catch (dbErr) {
       logger.error({ event: 'db.close_failed', err: dbErr }, 'erro ao fechar o banco');
       process.exit(1);
+    }
+    try {
+      await closeCache();
+    } catch (cacheErr) {
+      logger.warn({ event: 'cache.close_failed', err: cacheErr }, 'erro ao fechar o cache');
     }
     logger.info({ event: 'server.stopped' }, 'servidor encerrado');
     process.exit(err ? 1 : 0);

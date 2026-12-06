@@ -18,11 +18,13 @@ services:
       OTEL_SERVICE_NAME: case-cell-shop
       # Base URL: the SDK appends /v1/traces. Empty disables export (make up-obs points it at Jaeger).
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-      # Variables already wired for the future services:
       REDIS_URL: redis://redis:6379
+      # Variables already wired for the future services:
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}@rabbitmq:5672
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     networks:
       - app-network
@@ -46,6 +48,21 @@ services:
     networks:
       - app-network
 
+  # Catalog cache, not a database: bounded memory, least recently used keys evicted, no persistence.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --maxmemory 64mb --maxmemory-policy allkeys-lru --save "" --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app-network
+
   # ==========================================
   # OBSERVABILITY (optional: --profile observability)
   # ==========================================
@@ -63,23 +80,6 @@ services:
   # ==========================================
   # FUTURE SERVICES (optional: --profile full)
   # ==========================================
-  redis:
-    image: redis:7-alpine
-    profiles: ["full", "cache"]
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-    command: redis-server --appendonly yes
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-    networks:
-      - app-network
-
   rabbitmq:
     image: rabbitmq:4-management-alpine
     profiles: ["full", "queue"]
@@ -102,7 +102,6 @@ services:
 
 volumes:
   postgres_data:
-  redis_data:
   rabbitmq_data:
 
 networks:
