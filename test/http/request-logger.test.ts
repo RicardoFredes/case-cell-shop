@@ -1,13 +1,41 @@
 import { describe, expect, it } from 'vitest';
 import { createTestApp } from '../helpers/app.js';
 
-describe('structured logger', () => {
-  it('logs the request with event, route, status, duration and correlation ids', async () => {
-    const { app, lines } = createTestApp();
-    app.get('/items/:id', (c) => c.json({ id: c.req.param('id') }));
+/** App com uma rota parametrizada e uma que falha, para observar o log de cada requisição. */
+function makeSut() {
+  const { app, lines } = createTestApp();
+  app.get('/items/:id', (c) => c.json({ id: c.req.param('id') }));
+  app.get('/boom', () => {
+    throw new Error('falha');
+  });
+  const levelOf = (path: string) => lines.find((l) => l.event === 'http.request' && l.path === path)?.level;
+  return { app, lines, levelOf };
+}
 
+describe('structured logger', () => {
+  it('uses warn for 4xx, error for 5xx and debug for the health check', async () => {
+    // Arrange
+    const { app, levelOf } = makeSut();
+
+    // Act
+    await app.request('/nao-existe');
+    await app.request('/boom');
+    await app.request('/health');
+
+    // Assert
+    expect(levelOf('/nao-existe')).toBe('warn');
+    expect(levelOf('/boom')).toBe('error');
+    expect(levelOf('/health')).toBe('debug');
+  });
+
+  it('logs the request with event, route, status, duration and correlation ids', async () => {
+    // Arrange
+    const { app, lines } = makeSut();
+
+    // Act
     const res = await app.request('/items/7', { headers: { 'x-correlation-id': 'jornada-1' } });
 
+    // Assert
     const log = lines.find((l) => l.event === 'http.request');
     expect(log).toMatchObject({
       level: 'info',
@@ -21,21 +49,5 @@ describe('structured logger', () => {
     });
     expect(log?.durationMs).toBeTypeOf('number');
     expect(log?.time).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-  });
-
-  it('uses warn for 4xx, error for 5xx and debug for the health check', async () => {
-    const { app, lines } = createTestApp();
-    app.get('/boom', () => {
-      throw new Error('falha');
-    });
-
-    await app.request('/nao-existe');
-    await app.request('/boom');
-    await app.request('/health');
-
-    const levelOf = (path: string) => lines.find((l) => l.event === 'http.request' && l.path === path)?.level;
-    expect(levelOf('/nao-existe')).toBe('warn');
-    expect(levelOf('/boom')).toBe('error');
-    expect(levelOf('/health')).toBe('debug');
   });
 });

@@ -2,44 +2,98 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from './config.js';
 
 describe('config', () => {
-  it('applies defaults when nothing is set', () => {
-    expect(loadConfig({})).toMatchObject({
-      PORT: 3000,
-      LOG_LEVEL: 'info',
-      OTEL_SERVICE_NAME: 'case-cell-shop',
-    });
+  it('rejects a non-numeric PORT', () => {
+    // Arrange
+    const env = { PORT: 'abc' };
+
+    // Act
+    const load = () => loadConfig(env);
+
+    // Assert
+    expect(load).toThrow();
+  });
+
+  it('rejects an unknown LOG_LEVEL', () => {
+    // Arrange
+    const env = { LOG_LEVEL: 'verbose' };
+
+    // Act
+    const load = () => loadConfig(env);
+
+    // Assert
+    expect(load).toThrow();
   });
 
   it('treats an empty variable as unset (e.g. compose with an empty VAR)', () => {
-    expect(loadConfig({ PORT: '', LOG_LEVEL: '' })).toMatchObject({ PORT: 3000, LOG_LEVEL: 'info' });
+    // Arrange
+    const env = { PORT: '', LOG_LEVEL: '' };
+
+    // Act
+    const config = loadConfig(env);
+
+    // Assert
+    expect(config).toMatchObject({ PORT: 3000, LOG_LEVEL: 'info' });
+  });
+
+  it('applies defaults when nothing is set', () => {
+    // Arrange
+    const env = {};
+
+    // Act
+    const config = loadConfig(env);
+
+    // Assert
+    expect(config).toMatchObject({ PORT: 3000, LOG_LEVEL: 'info', OTEL_SERVICE_NAME: 'case-cell-shop' });
   });
 
   it('coerces and validates the given values', () => {
-    expect(loadConfig({ PORT: '8080', LOG_LEVEL: 'debug' })).toMatchObject({
-      PORT: 8080,
-      LOG_LEVEL: 'debug',
-    });
-    expect(() => loadConfig({ PORT: 'abc' })).toThrow();
-    expect(() => loadConfig({ LOG_LEVEL: 'verbose' })).toThrow();
+    // Arrange
+    const env = { PORT: '8080', LOG_LEVEL: 'debug' };
+
+    // Act
+    const config = loadConfig(env);
+
+    // Assert
+    expect(config).toMatchObject({ PORT: 8080, LOG_LEVEL: 'debug' });
   });
 });
 
 describe('database config', () => {
-  it('DATABASE_URL is optional (without it the app uses PGlite)', () => {
-    expect(loadConfig({}).DATABASE_URL).toBeUndefined();
-    expect(loadConfig({ DATABASE_URL: '' }).DATABASE_URL).toBeUndefined();
+  it('rejects a non-postgres DATABASE_URL', () => {
+    // Arrange
+    const env = { DATABASE_URL: 'mysql://localhost/db' };
+
+    // Act
+    const load = () => loadConfig(env);
+
+    // Assert
+    expect(load).toThrow();
+  });
+
+  it.each([
+    { case: 'absent', env: {} },
+    { case: 'empty', env: { DATABASE_URL: '' } },
+  ])('DATABASE_URL is optional (without it the app uses PGlite): $case', ({ env }) => {
+    // Act
+    const config = loadConfig(env);
+
+    // Assert
+    expect(config.DATABASE_URL).toBeUndefined();
   });
 
   it('applies database pool and timeout defaults', () => {
-    expect(loadConfig({})).toMatchObject({
+    // Arrange
+    const env = {};
+
+    // Act
+    const config = loadConfig(env);
+
+    // Assert
+    expect(config).toMatchObject({
       DB_POOL_MAX: 10,
       DB_CONNECTION_TIMEOUT_MS: 2_000,
       DB_STATEMENT_TIMEOUT_MS: 5_000,
       DB_PING_TIMEOUT_MS: 1_000,
     });
-  });
-
-  it('rejects a non-postgres DATABASE_URL', () => {
-    expect(() => loadConfig({ DATABASE_URL: 'mysql://localhost/db' })).toThrow();
   });
 });

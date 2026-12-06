@@ -1,5 +1,4 @@
 import { createRoute, z } from '@hono/zod-openapi';
-
 import { describe, expect, it } from 'vitest';
 import { AppError, ConflictError, NotFoundError } from '../../src/shared/errors/index.js';
 import {
@@ -12,7 +11,8 @@ const TAG = 'tag:casecellshop.dev,2026:problem:';
 
 const problemOf = async (res: Response): Promise<ProblemDetails> => (await res.json()) as ProblemDetails;
 
-function appWithErrors() {
+/** App com uma rota para cada tipo de erro do contrato. */
+function makeSut() {
   const { app, lines } = createTestApp();
 
   app.get('/conflict', () => {
@@ -65,14 +65,17 @@ const postJson = (body: string) => ({
 });
 
 describe('Problem Details (RFC 9457)', () => {
-  const { app, lines } = appWithErrors();
-
   it('422 with per-field errors (dotted path) when the body fails the schema', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const res = await app.request(
       '/validated',
       postJson(JSON.stringify({ items: [{ productId: 'p1', quantity: 0 }] })),
     );
 
+    // Assert
     expect(res.status).toBe(422);
     expect(res.headers.get('content-type')).toBe('application/problem+json');
     const body = await problemOf(res);
@@ -88,18 +91,28 @@ describe('Problem Details (RFC 9457)', () => {
   });
 
   it('422 for an invalid query too, with the parameter name as field', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const res = await app.request(
       '/validated?page=0',
       postJson(JSON.stringify({ items: [{ productId: 'p1', quantity: 1 }] })),
     );
 
+    // Assert
     expect(res.status).toBe(422);
     expect((await problemOf(res)).errors).toEqual([{ field: 'page', message: expect.any(String) }]);
   });
 
   it('400 about:blank when the JSON is malformed (unreadable body)', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const res = await app.request('/validated', postJson('{"items": ['));
 
+    // Assert
     expect(res.status).toBe(400);
     expect(res.headers.get('content-type')).toBe('application/problem+json');
     const body = await problemOf(res);
@@ -113,8 +126,13 @@ describe('Problem Details (RFC 9457)', () => {
   });
 
   it('404 about:blank for an unknown route, titled with the standard status phrase', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const res = await app.request('/nao-existe');
 
+    // Assert
     expect(res.status).toBe(404);
     expect(await problemOf(res)).toMatchObject({
       type: 'about:blank',
@@ -125,8 +143,13 @@ describe('Problem Details (RFC 9457)', () => {
   });
 
   it('domain 404 uses its own type and title', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const res = await app.request('/order-not-found');
 
+    // Assert
     expect(res.status).toBe(404);
     expect(await problemOf(res)).toMatchObject({
       type: `${TAG}order-not-found`,
@@ -137,8 +160,13 @@ describe('Problem Details (RFC 9457)', () => {
   });
 
   it('domain 409 (ConflictError) with a type derived from the code', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const res = await app.request('/conflict');
 
+    // Assert
     expect(res.status).toBe(409);
     const body = await problemOf(res);
     expect(body).toEqual({
@@ -155,20 +183,28 @@ describe('Problem Details (RFC 9457)', () => {
   });
 
   it('AppError without an explicit title uses the status phrase but keeps a domain type', async () => {
-    const local = appWithErrors().app;
-    local.get('/teapot', () => {
+    // Arrange
+    const { app } = makeSut();
+    app.get('/teapot', () => {
       throw new AppError('Sem chá', { code: 'NO_TEA', status: 418 });
     });
 
-    const res = await local.request('/teapot');
+    // Act
+    const res = await app.request('/teapot');
 
+    // Assert
     expect(await problemOf(res)).toMatchObject({ type: `${TAG}no-tea`, title: "I'm a Teapot", status: 418 });
   });
 
   it('sends Retry-After when the AppError carries retryAfterSeconds, and omits it otherwise', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const withHeader = await app.request('/retry-later');
     const withoutHeader = await app.request('/conflict');
 
+    // Assert
     expect(withHeader.status).toBe(503);
     expect(withHeader.headers.get('retry-after')).toBe('5');
     expect(await problemOf(withHeader)).toMatchObject({ code: 'BUSY', status: 503 });
@@ -176,8 +212,13 @@ describe('Problem Details (RFC 9457)', () => {
   });
 
   it('500 about:blank without leaking details, with the stack logged', async () => {
+    // Arrange
+    const { app, lines } = makeSut();
+
+    // Act
     const res = await app.request('/boom');
 
+    // Assert
     expect(res.status).toBe(500);
     const body = await problemOf(res);
     expect(body).toMatchObject({
@@ -186,32 +227,46 @@ describe('Problem Details (RFC 9457)', () => {
       code: 'INTERNAL_ERROR',
     });
     expect(JSON.stringify(body)).not.toContain('segredo');
-
     const log = lines.find((l) => l.event === 'http.unhandled_error');
     expect(log).toMatchObject({ level: 'error', requestId: res.headers.get('x-request-id') });
     expect((log?.err as { stack?: string } | undefined)?.stack).toContain('segredo interno');
   });
 
   it('body correlationId is the one received from the client', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const res = await app.request('/conflict', { headers: { 'x-correlation-id': 'jornada-7' } });
 
+    // Assert
     expect((await problemOf(res)).correlationId).toBe('jornada-7');
   });
 
   it('body correlationId falls back to requestId without x-correlation-id', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const res = await app.request('/conflict');
 
+    // Assert
     const body = await problemOf(res);
     expect(body.correlationId).toBe(body.requestId);
   });
 
   it('OpenAPI documents ProblemDetails with errors as an array of { field, message }', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const spec = (await (await app.request('/openapi.json')).json()) as {
       components: {
         schemas: { ProblemDetails: { properties: Record<string, { type?: string; items?: unknown }> } };
       };
     };
 
+    // Assert
     const props = spec.components.schemas.ProblemDetails.properties;
     expect(props).toHaveProperty('correlationId');
     expect(props.errors?.type).toBe('array');

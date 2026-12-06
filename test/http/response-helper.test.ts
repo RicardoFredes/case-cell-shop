@@ -10,7 +10,8 @@ import { createTestApp } from '../helpers/app.js';
 const Item = z.object({ id: z.string(), name: z.string() });
 const items = Array.from({ length: 3 }, (_, i) => ({ id: `p${i}`, name: `Capinha ${i}` }));
 
-function appWithResponses() {
+/** App com uma rota para cada helper de resposta. */
+function makeSut() {
   const { app } = createTestApp();
   app.get('/ok', (c) => HttpResponse.ok(c, { id: 'p1', name: 'Capinha' }));
   app.post('/created', (c) => HttpResponse.created(c, { id: 'p1', name: 'Capinha' }));
@@ -19,15 +20,18 @@ function appWithResponses() {
   );
   app.delete('/no-content', (c) => HttpResponse.noContent(c));
   app.get('/paginated', (c) => HttpResponse.paginated(c, { items, page: 1, limit: 2, totalItems: 3 }));
-  return app;
+  return { app };
 }
 
 describe('HttpResponse (envelopes)', () => {
-  const app = appWithResponses();
-
   it('200: { data, meta.requestId } with data as an object', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const res = await app.request('/ok');
 
+    // Assert
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toEqual({
@@ -38,15 +42,25 @@ describe('HttpResponse (envelopes)', () => {
   });
 
   it('201: same envelope as a single resource', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const res = await app.request('/created', { method: 'POST' });
 
+    // Assert
     expect(res.status).toBe(201);
     expect(await res.json()).toMatchObject({ data: { id: 'p1' }, meta: { requestId: expect.any(String) } });
   });
 
   it('202: envelope plus a Location header pointing to where to follow up', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const res = await app.request('/accepted', { method: 'POST' });
 
+    // Assert
     expect(res.status).toBe(202);
     expect(res.headers.get('location')).toBe('/orders/o-1/status');
     expect(await res.json()).toEqual({
@@ -56,16 +70,26 @@ describe('HttpResponse (envelopes)', () => {
   });
 
   it('204: empty body without a JSON content-type', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const res = await app.request('/no-content', { method: 'DELETE' });
 
+    // Assert
     expect(res.status).toBe(204);
     expect(await res.text()).toBe('');
     expect(res.headers.get('content-type')).toBeNull();
   });
 
   it('list: items in data.items (data is an object) and pagination in meta', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const res = await app.request('/paginated');
 
+    // Assert
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toEqual({
@@ -86,8 +110,13 @@ describe('HttpResponse (envelopes)', () => {
   });
 
   it('GET /health stays without an envelope', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const res = await app.request('/health');
 
+    // Assert
     const body = (await res.json()) as Record<string, unknown>;
     expect(body).not.toHaveProperty('data');
     expect(body).not.toHaveProperty('meta');

@@ -1,21 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { createTestApp } from '../helpers/app.js';
 
+const makeSut = () => createTestApp();
+
 describe('app', () => {
-  const { app } = createTestApp();
+  it('GET /docs serves the Scalar UI', async () => {
+    // Arrange
+    const { app } = makeSut();
 
-  it('GET /health returns 200 with x-request-id and x-correlation-id', async () => {
-    const res = await app.request('/health');
+    // Act
+    const res = await app.request('/docs');
 
+    // Assert
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ status: 'ok' });
-    expect(res.headers.get('x-request-id')).toBeTruthy();
-    expect(res.headers.get('x-correlation-id')).toBeTruthy();
+    expect(res.headers.get('content-type')).toContain('text/html');
   });
 
   it('GET /openapi.json exposes the spec with /health and the ProblemDetails schema', async () => {
+    // Arrange
+    const { app } = makeSut();
+
+    // Act
     const res = await app.request('/openapi.json');
 
+    // Assert
     expect(res.status).toBe(200);
     const spec = (await res.json()) as {
       openapi: string;
@@ -27,10 +35,17 @@ describe('app', () => {
     expect(spec.components.schemas).toHaveProperty('ProblemDetails');
   });
 
-  it('GET /docs serves the Scalar UI', async () => {
-    const res = await app.request('/docs');
+  it('GET /health returns 200 with x-request-id and x-correlation-id', async () => {
+    // Arrange
+    const { app } = makeSut();
 
+    // Act
+    const res = await app.request('/health');
+
+    // Assert
     expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toContain('text/html');
+    expect(await res.json()).toMatchObject({ status: 'ok' });
+    expect(res.headers.get('x-request-id')).toBeTruthy();
+    expect(res.headers.get('x-correlation-id')).toBeTruthy();
   });
 });

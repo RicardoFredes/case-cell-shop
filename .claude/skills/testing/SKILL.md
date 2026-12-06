@@ -32,6 +32,8 @@ Copilot, Gemini) e para pessoas. A decisão de onde cada teste fica está em `pr
 - Uma factory `makeSut(overrides?)` por arquivo cria o objeto testado (SUT, *system under test*) e os
   dublês das dependências, e devolve tudo num objeto tipado (`SutTypes`).
 - Os overrides trocam só a dependência que o cenário precisa variar.
+- Função pura sem dependências (ex.: `loadConfig`, `buildPaginationMeta`) dispensa `makeSut`: o SUT é a
+  própria função. Use `makeSut` quando houver construção, dependências ou estado a montar.
 - Na integração, `createTestApp(overrides?: Partial<AppDeps>)` (`test/helpers/app.ts`) faz o papel de
   `makeSut`: monta a app com as dependências padrão de teste (logger de teste, banco saudável,
   `FakeErpService`) e devolve `{ app, lines, deps }`. Dependência que o teste precisa controlar é criada
