@@ -53,14 +53,14 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
 ## Como trabalhar
 
 - Passos pequenos: uma parte por vez, com teste, typecheck e lint, e **commit atômico** ao final de cada uma.
-- Cada passo vive numa branch `step/NN-assunto` e entra na `main` com merge `--no-ff` + tag `step-NN`,
-  para o histórico funcionar como tutorial. Detalhes na skill `commit`.
+- Commits direto na branch `develop`; a `main` recebe a `develop` com merge `--no-ff` quando o autor pedir.
+  Detalhes na skill `commit`.
 - Dependências entram no passo que as usa (`pnpm add` junto do código), nunca antecipadas.
 - Para criar ou alterar endpoint, serviço, worker ou infraestrutura, siga a skill
   `.claude/skills/backend-feature/SKILL.md` (o checklist vale para qualquer agente).
 - Não invente requisito: na dúvida, pergunte. Simplificações de desafio vão documentadas no README.
-- Cada passo começa por um prompt escrito pelo autor em `prompts/NN-assunto.md` e indexado em `PROMPTS.md`.
-  Execute só o escopo do prompt; ao final, atualize a linha dele no índice (commits e intervenções).
+- Toda mudança começa por um prompt em `PROMPTS.md` (arquivo único, só com os prompts mais importantes),
+  revisado pelo autor antes de ser aplicado. Execute só o escopo do prompt.
 - Código, identificadores e nomes de arquivo em inglês; comentários, docs, logs e mensagens de erro em português.
 
 ## Commits

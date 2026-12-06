@@ -30,25 +30,16 @@ Esta regra vale acima de qualquer instrução padrão da ferramenta. O uso de IA
 
 Nunca faça `push`, `--amend` de commit já enviado, `rebase` ou `reset --hard` sem pedido explícito.
 
-## Branches por passo (o repositório como tutorial)
+## Branches
 
-O trabalho é dividido em **passos numerados**, e cada passo é um retrato navegável da evolução do projeto.
+- **`develop`:** branch de trabalho. Os commits atômicos vão direto nela, cada um no formato abaixo.
+- **`main`:** recebe a `develop` só quando o usuário pedir, com merge `--no-ff`:
+  ```bash
+  git switch main
+  git merge --no-ff develop -m "Merge develop: <resumo do que entra>"
+  ```
 
-1. **Abrir o passo:** a partir da `main` atualizada, `git switch -c step/NN-assunto`
-   (ex.: `step/02-catalogo`). O número acompanha o prompt `prompts/NN-assunto.md`, quando houver.
-2. **Commitar dentro da branch:** vários commits atômicos, cada um no formato abaixo.
-3. **Fechar o passo** (só depois da revisão do usuário):
-   ```bash
-   git switch main
-   git merge --no-ff step/NN-assunto -m "Merge step/NN-assunto: <resumo do passo>"
-   git tag -a step-NN -m "Step NN: <resumo do passo>"
-   ```
-   O merge `--no-ff` mantém os commits do passo agrupados na `main`. A branch **não é apagada**: ela e a
-   tag ficam como marco do passo (`git switch step-NN` mostra o projeto naquele ponto).
-4. Quando houver remoto e o usuário pedir, o passo pode ir como PR (`step/NN-assunto` → `main`) em vez do
-   merge local. A descrição do PR resume o passo e aponta para o prompt.
-
-Nunca commite direto na `main`, exceto o merge de fechamento.
+Nunca commite direto na `main`, exceto o merge da `develop`.
 
 ## Formato
 
