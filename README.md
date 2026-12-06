@@ -3,7 +3,8 @@
 Serviço backend da **CaseCellShop**: vitrine de produtos com cache, checkout assíncrono e
 acompanhamento do status do pedido. Feito para a Parte 1.B do desafio técnico.
 
-> Em construção: por enquanto o serviço expõe a vitrine com cache em memória (`GET /products`), o checkout com
+> Em construção: por enquanto o serviço expõe a vitrine (`GET /products`) com cache em memória,
+> stale-while-revalidate, stale-if-error e single-flight, o checkout com
 > reserva atômica de estoque e idempotência (`POST /checkout`), o status do pedido
 > (`GET /orders/{orderId}/status`) e a base (health check, OpenAPI, erros em Problem
 > Details e propagação de `x-request-id`/`x-correlation-id`).
@@ -112,26 +113,59 @@ Cada item (resumido):
 }
 ```
 
-- **Cache do catálogo (cache-aside com TTL):** a página do catálogo do ERP fica no cache por
-  `CATALOG_CACHE_TTL_MS` (padrão 30 s), uma entrada por combinação de `page` e `limit`. Dentro do TTL a
-  vitrine não chama o ERP. Com `LOG_LEVEL=debug`, o log `products.listed` mostra `cache: "hit"` ou
-  `"miss"`, `durationMs` e `erpDurationMs` (zero no acerto). Enquanto o ERP fake não simula latência
-  (passo 17), a diferença aparece na contagem de idas ao ERP, não no tempo.
-- **O que não entra no cache:** a disponibilidade, que muda a cada venda e vem do banco em toda
-  requisição (cacheá-la mostraria como disponível um produto já esgotado), e o erro do ERP: uma falha
-  nunca fica guardada, e a próxima requisição tenta o ERP de novo.
-- **Preço defasado:** um preço alterado no ERP pode aparecer desatualizado na vitrine por até um TTL. O
-  checkout não lê preço do cache: confirma no ERP e responde `409 PRICE_CHANGED` se o cliente viu outro
-  valor, então ninguém é cobrado por um preço diferente sem saber.
+- **Cache strategies:** o tempo de cada entry vem de uma strategy em código
+  (`src/infra/cache/cache-strategies.ts`), não de env: é política versionada junto com o código.
+  `short` (fresh 1 s, stale-while-revalidate 9 s, stale-if-error 24 h) serve dados que mudam muito, como
+  preço; `long` (fresh 1 h, stale-while-revalidate 23 h, stale-if-error 24 h), dados que quase não mudam.
+  O catálogo usa `short`. Referência: os tempos seguem o `CacheShort`/`CacheLong` do Hydrogen (Shopify) e
+  o stale-if-error de 24 h segue o exemplo da documentação da Fastly.
+- **Estados do cache** (uma entry por combinação de `page` e `limit`, age = agora menos `cachedAt`):
+
+  | Age da entry | Estado (`cache` no log) | O que a vitrine faz |
+  |---|---|---|
+  | sem entry | `miss` | Fetch no ERP e grava; com o ERP fora, `503` |
+  | até o fresh | `hit` | Responde com a entry, sem chamar o ERP |
+  | até o fim do stale-while-revalidate | `stale` | Responde na hora com a entry e faz o refresh em background |
+  | até o fim do stale-if-error | `revalidated` ou `fallback` | Fetch no ERP antes de responder; se o ERP falhar, responde com a entry stale |
+
+- **Transparência:** toda resposta da vitrine traz `meta.cache: { stale, ageSeconds }` e o header `Age`
+  (RFC 9111). `stale: true` avisa o front que os preços podem ter mudado no ERP.
+
+  ```bash
+  curl -si 'http://localhost:3000/products?limit=1' | grep -i '^age'   # Age: 0 (miss)
+  sleep 2
+  curl -si 'http://localhost:3000/products?limit=1' | grep -i '^age'   # Age: 2 (stale, refresh em background)
+  ```
+
+- **Single-flight:** requests simultâneos pela mesma página esperam o mesmo fetch no ERP, então cada
+  instância faz no máximo uma ida ao ERP por página, inclusive com o cache vazio na subida (sem cache
+  stampede). Com muitas instâncias, um lock distribuído (`SET NX` no Redis) seria a evolução.
+- **Backoff entre refreshes:** depois de uma falha do ERP, a página entra em backoff exponencial com full
+  jitter (base 1 s, cap 60 s, helper `backoffDelayMs` em `src/shared/async/backoff.ts`). Durante o
+  backoff a vitrine não chama o ERP: responde com a entry stale ou `503`. Não é retry dentro do request:
+  cada request faz no máximo um fetch e responde na hora; o backoff só evita bater no ERP no ritmo do
+  tráfego justamente quando ele está fraco. Um sucesso zera o backoff.
+- **O que não entra no cache:** a disponibilidade, que muda a cada venda e vem do banco em todo request
+  (cacheá-la mostraria como disponível um produto já esgotado), e o erro do ERP: uma falha nunca fica
+  guardada.
+- **Preço defasado:** com o ERP no ar, um preço alterado aparece na vitrine em até 10 s (fresh mais
+  stale-while-revalidate); com o ERP fora, o catálogo stale vale por até 24 h. O checkout não lê preço do
+  cache: confirma no ERP e responde `409 PRICE_CHANGED` se o cliente viu outro valor, então ninguém é
+  cobrado por um preço diferente sem saber.
 - **Falha do cache:** se o cache falhar ao ler ou gravar, a vitrine segue direto para o ERP e registra
   `products.cache_unavailable`. O cache é otimização, não dependência.
+- **Logs:** com `LOG_LEVEL=debug`, `products.listed` mostra `cache` (`hit`, `stale`, `miss`,
+  `revalidated` ou `fallback`), `cacheAgeMs`, `durationMs` e `erpDurationMs`. Refresh em background gera
+  `products.cache_refreshed` (debug) ou `products.cache_refresh_failed` (warn); fallback gera
+  `products.catalog_unavailable` com `fallback: true`.
 - **Cache em memória x Redis:** o `MemoryCache` (sobre a `lru-cache`) serve para testes, dev e uma
-  instância só, com limite de `CATALOG_CACHE_MAX_ENTRIES` entradas (padrão 1000; sai a menos usada),
-  porque a chave inclui a página escolhida pelo cliente. Com várias instâncias, cada uma teria o próprio
-  cache; produção usa Redis atrás do mesmo contrato `Cache` (passo 12). O comportamento sob falha do
-  ERP (servir dado vencido, juntar requisições simultâneas e fallback) é o passo 09.
-- **ERP fora ou lento:** a resposta é `503` em Problem Details (`CATALOG_UNAVAILABLE`) com
-  `Retry-After: 5`, nunca `500` nem requisição pendurada. Não há retry dentro da requisição.
+  instância só, com limite de `CATALOG_CACHE_MAX_ENTRIES` entries (padrão 1000; sai a menos usada),
+  porque a key inclui a página escolhida pelo cliente. Com várias instâncias, cada uma teria o próprio
+  cache; produção usa Redis atrás do mesmo contrato `Cache` (passo 12), e a lógica de stale e
+  single-flight, que fica no use case, vale igual para os dois.
+- **ERP fora ou lento sem catálogo stale utilizável:** a resposta é `503` em Problem Details
+  (`CATALOG_UNAVAILABLE`) com `Retry-After: 5`, nunca `500` nem request pendurado. Não há retry dentro do
+  request.
 - **Produto sem estoque cadastrado:** aparece esgotado (`inStock: false`) e gera o log
   `products.stock_missing`. Na dúvida, não se vende o que não se sabe se existe.
 - **Quantidade exata (`availableQuantity`):** exposta por decisão consciente, sabendo que concorrentes
