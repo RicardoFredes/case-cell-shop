@@ -26,7 +26,7 @@ Estruturar a base de uma aplicação backend em Node.js com TypeScript utilizand
 
     | Camada | Pode importar | Não pode importar |
     |---|---|---|
-    | `modules/*/use-cases` | `zod`, `shared/errors`, tipos de domínio e as portas (tipos de repositório) do próprio módulo | `hono`, `@hono/*`, `drizzle-orm`, `pg`, `@electric-sql/pglite` |
+    | `modules/*/use-cases` | `zod`, `shared/errors`, tipos de domínio, as portas (tipos de repositório) do próprio módulo e, só com `import type`, os contratos de serviços externos (ex.: `ErpService` de `infra/erp`) | `hono`, `@hono/*`, `drizzle-orm`, `pg`, `@electric-sql/pglite` |
     | `modules/*/repositories`, `modules/*/database` | `drizzle-orm`, `infra/database` | `hono`, `@hono/*` |
     | `modules/*/http` | `hono`, `@hono/zod-openapi`, `shared/http`, os casos de uso do módulo | `drizzle-orm`, `pg`, `@electric-sql/pglite` |
     | `infra/database` | Drizzle e drivers | `hono`, `@hono/*` |
