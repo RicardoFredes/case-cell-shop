@@ -5,7 +5,7 @@ import {
   productStock,
   type StockSeedEntry,
   seedStock,
-} from '../../src/modules/products/index.js';
+} from '../../src/modules/inventory/index.js';
 import { createTestDatabase } from '../helpers/database.js';
 
 const makeStockEntries = (): StockSeedEntry[] => [

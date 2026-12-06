@@ -2,7 +2,7 @@ import { loadConfig } from './config.js';
 import { createDatabase, migrateDatabase } from './infra/database/client.js';
 import { CATALOG_SEED } from './infra/erp/index.js';
 import { createLogger } from './infra/telemetry/logger.js';
-import { buildStockSeed, seedStock } from './modules/products/index.js';
+import { buildStockSeed, seedStock } from './modules/inventory/index.js';
 
 // Composition root da seed de demonstração (`make seed` / `pnpm db:seed`). Só para PostgreSQL: com PGlite
 // em memória o banco vive dentro do processo da API, e quem semeia é o próprio server.ts.

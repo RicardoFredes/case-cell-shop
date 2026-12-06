@@ -4,7 +4,7 @@ import { loadConfig } from './config.js';
 import { createDatabase, type Database, migrateDatabase } from './infra/database/client.js';
 import { CATALOG_SEED, FakeErpService } from './infra/erp/index.js';
 import { createLogger } from './infra/telemetry/logger.js';
-import { buildStockSeed, seedStock } from './modules/products/index.js';
+import { buildStockSeed, seedStock } from './modules/inventory/index.js';
 
 const config = loadConfig();
 const logger = createLogger({ level: config.LOG_LEVEL, service: config.OTEL_SERVICE_NAME });

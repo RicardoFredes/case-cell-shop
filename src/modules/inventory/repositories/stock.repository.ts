@@ -1,10 +1,9 @@
 import { inArray } from 'drizzle-orm';
 import type { AppDatabase } from '../../../infra/database/client.js';
 import { productStock } from '../database/stock.schema.js';
-import type { StockReader } from '../use-cases/list-products.use-case.js';
 
-/** Leitura da disponibilidade no banco da loja. */
-export class DrizzleStockRepository implements StockReader {
+/** Leitura da disponibilidade no banco da loja. Só o módulo dono escreve SQL em `product_stock`. */
+export class DrizzleStockRepository {
   constructor(private readonly db: AppDatabase) {}
 
   /** Uma consulta para todos os ids (sem N+1). Ids sem linha de estoque ficam fora do mapa. */
