@@ -74,6 +74,7 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
 - **Prompt primeiro:** todo passo começa por um prompt em `prompts/NN-assunto.md`, revisado e aprovado
   pelo autor antes de qualquer código. Execute só o escopo do prompt. `PROMPTS.md` é só o índice: ao
   avançar um passo, atualize o status, os commits e as observações (onde a IA errou ou foi corrigida).
+  Para escrever, revisar ou fechar um prompt, siga `.claude/skills/step-prompt/SKILL.md`.
 - **Testes antes da implementação:** escreva os testes do passo **comentados** e peça revisão. Depois,
   implemente em fatias: a cada fatia, descomente os testes que ela cobre e faça um commit com tudo
   passando. Nenhum commit deixa teste falhando.
