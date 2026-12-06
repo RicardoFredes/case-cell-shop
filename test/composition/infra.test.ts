@@ -3,13 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createInfra, type Infra } from '@/composition/infra.js';
 import { loadConfig } from '@/config.js';
 import { MemoryCache } from '@/infra/cache/index.js';
+import { ErpFaultSettings, FakeErpService, UnstableErpService } from '@/infra/erp/index.js';
 
 const opened: Infra[] = [];
 
 /** Without DATABASE_URL and REDIS_URL: in-memory PGlite and in-memory cache. */
-const makeSut = async () => {
+const makeSut = async (env: Record<string, string> = {}) => {
   const { logger, lines } = createTestLogger();
-  const sut = await createInfra(loadConfig({}), logger);
+  const sut = await createInfra(loadConfig(env), logger);
   opened.push(sut);
   return { sut, lines };
 };
@@ -43,6 +44,36 @@ describe('createInfra', () => {
     // Assert
     expect(closed).toBe(true);
     await expect(sut.database.ping()).rejects.toThrow();
+  });
+
+  it('injects the ERP directly, without fault control, in production', async () => {
+    // Arrange
+    const { sut } = await makeSut({ NODE_ENV: 'production' });
+
+    // Act
+    const { erp, erpFaults } = sut;
+
+    // Assert
+    expect(erp).toBeInstanceOf(FakeErpService);
+    expect(erpFaults).toBeUndefined();
+  });
+
+  it('wraps the ERP in the healthy UnstableErpService outside production, so faults can be turned on at runtime', async () => {
+    // Arrange
+    const { sut } = await makeSut();
+
+    // Act
+    const { erp, erpFaults } = sut;
+
+    // Assert
+    expect(erp).toBeInstanceOf(UnstableErpService);
+    expect(erpFaults).toBeInstanceOf(ErpFaultSettings);
+    expect(erpFaults?.current()).toMatchObject({
+      failureRate: 0,
+      hangRate: 0,
+      lostResponseRate: 0,
+      latencyMs: 0,
+    });
   });
 
   it('boots a migrated and seeded PGlite with the in-memory cache when no URL is configured', async () => {

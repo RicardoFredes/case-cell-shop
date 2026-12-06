@@ -26,6 +26,7 @@ const app = createApp({
   cacheHealth: infra.cacheHealth,
   corsOrigins: config.CORS_ORIGINS,
   devtools: config.NODE_ENV !== 'production',
+  erpFaults: infra.erpFaults,
   useCases,
 });
 

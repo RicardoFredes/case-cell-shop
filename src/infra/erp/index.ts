@@ -7,7 +7,7 @@ export type {
   ErpProductImage,
   ErpService,
 } from './erp.service.js';
-export { ERP_FAULT_SCENARIOS, type ErpFaultScenario } from './erp-fault-scenarios.js';
+export { ERP_FAULT_SCENARIOS, type ErpFaultScenario, isErpFaultScenario } from './erp-fault-scenarios.js';
 export {
   ERP_REJECTED_REASON,
   ErpInvalidResponseError,

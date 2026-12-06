@@ -2,7 +2,7 @@ import { seedDemoStock } from '@/composition/demo-seed.js';
 import type { Config } from '@/config.js';
 import { type Cache, createRedisCache, MemoryCache } from '@/infra/cache/index.js';
 import { createDatabase, type Database, migrateDatabase } from '@/infra/database/client.js';
-import { type ErpService, FakeErpService } from '@/infra/erp/index.js';
+import { ErpFaultSettings, type ErpService, FakeErpService, UnstableErpService } from '@/infra/erp/index.js';
 import { MemoryQueue, type Queue } from '@/infra/queue/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import type { HealthDeps } from '@/shared/http/health.routes.js';
@@ -15,6 +15,8 @@ export type Infra = {
   /** What readiness reports about the cache; only Redis has a `ping` (the in-memory cache cannot be down). */
   cacheHealth: HealthDeps['cache'];
   erp: ErpService;
+  /** Runtime control of the simulated ERP faults; only outside production, where the devtools route exists. */
+  erpFaults?: ErpFaultSettings;
   /** Carries outbox events to the worker. In memory: the worker runs in the API process. */
   queue: Queue;
   /**
@@ -44,8 +46,7 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
 
   const { cache: catalogCache, health: cacheHealth } = createCatalogCache(config, logger, resources);
 
-  // TODO: swap for the real ERP client once it exists; use cases depend only on the ErpService contract.
-  const erp = new FakeErpService();
+  const { erp, erpFaults } = createErp(config, logger);
 
   // Created last so it closes first: the worker finishes its messages while database and cache are open.
   const queue = new MemoryQueue(logger);
@@ -56,6 +57,7 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
     catalogCache,
     cacheHealth,
     erp,
+    erpFaults,
     queue,
     close: async () => {
       let ok = true;
@@ -70,6 +72,16 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
       return ok;
     },
   };
+}
+
+// TODO: swap for the real ERP client once it exists; use cases depend only on the ErpService contract.
+function createErp(config: Config, logger: Logger): { erp: ErpService; erpFaults?: ErpFaultSettings } {
+  const fake = new FakeErpService();
+  if (config.NODE_ENV === 'production') return { erp: fake };
+  // Always wrapped outside production: healthy, it only passes calls through, and the devtools route can
+  // turn faults on without a restart.
+  const erpFaults = new ErpFaultSettings({ logger });
+  return { erp: new UnstableErpService({ inner: fake, faults: erpFaults, logger }), erpFaults };
 }
 
 /** Redis when configured (shared between instances); the in-memory cache serves dev and a single instance. */

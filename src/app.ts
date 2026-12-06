@@ -1,6 +1,8 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
 import type { UseCases } from './composition/use-cases.js';
+import { registerErpDevtoolsRoutes } from './infra/erp/http/erp-faults.routes.js';
+import type { ErpFaultSettings } from './infra/erp/index.js';
 import type { Logger } from './infra/telemetry/logger.js';
 import { registerOrderDevtoolsRoutes, registerOrderRoutes } from './modules/orders/index.js';
 import { registerProductRoutes } from './modules/products/index.js';
@@ -21,10 +23,20 @@ export type AppDeps = {
   corsOrigins: string[];
   /** Registers the `/devtools` routes, which force states by hand. Never `true` in production. */
   devtools: boolean;
+  /** Simulated ERP faults, controlled by a devtools route; absent when the ERP is not wrapped. */
+  erpFaults?: ErpFaultSettings;
   useCases: UseCases;
 };
 
-export function createApp({ logger, database, cacheHealth, corsOrigins, devtools, useCases }: AppDeps) {
+export function createApp({
+  logger,
+  database,
+  cacheHealth,
+  corsOrigins,
+  devtools,
+  erpFaults,
+  useCases,
+}: AppDeps) {
   const app = new OpenAPIHono({
     // zod validation failures (body, query, params) become a 422 with per-field errors, via onError.
     defaultHook: validationHook,
@@ -48,6 +60,7 @@ export function createApp({ logger, database, cacheHealth, corsOrigins, devtools
   // The only place that decides whether development tools exist: every `/devtools` route goes here.
   if (devtools) {
     registerOrderDevtoolsRoutes(app, { forceOrderStatus: useCases.forceOrderStatus });
+    if (erpFaults) registerErpDevtoolsRoutes(app, { faults: erpFaults });
   }
 
   app.doc31('/openapi.json', {

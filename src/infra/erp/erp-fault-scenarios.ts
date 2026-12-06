@@ -15,3 +15,7 @@ export const ERP_FAULT_SCENARIOS = {
 } as const satisfies Record<string, ErpFaults>;
 
 export type ErpFaultScenario = keyof typeof ERP_FAULT_SCENARIOS;
+
+export function isErpFaultScenario(name: string): name is ErpFaultScenario {
+  return Object.hasOwn(ERP_FAULT_SCENARIOS, name);
+}
