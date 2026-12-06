@@ -34,6 +34,9 @@ function appWithErrors() {
   app.get('/boom', () => {
     throw new Error('segredo interno');
   });
+  app.get('/retry-later', () => {
+    throw new AppError('Tente de novo em instantes', { code: 'BUSY', status: 503, retryAfterSeconds: 5 });
+  });
   app.openapi(
     createRoute({
       method: 'post',
@@ -164,6 +167,16 @@ describe('Problem Details (RFC 9457)', () => {
     const res = await local.request('/teapot');
 
     expect(await problemOf(res)).toMatchObject({ type: `${TAG}no-tea`, title: "I'm a Teapot", status: 418 });
+  });
+
+  it('sends Retry-After when the AppError carries retryAfterSeconds, and omits it otherwise', async () => {
+    const withHeader = await app.request('/retry-later');
+    const withoutHeader = await app.request('/conflict');
+
+    expect(withHeader.status).toBe(503);
+    expect(withHeader.headers.get('retry-after')).toBe('5');
+    expect(await problemOf(withHeader)).toMatchObject({ code: 'BUSY', status: 503 });
+    expect(withoutHeader.headers.get('retry-after')).toBeNull();
   });
 
   it('500 about:blank without leaking details, with the stack logged', async () => {

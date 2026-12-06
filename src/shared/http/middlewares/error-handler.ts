@@ -11,6 +11,7 @@ type ProblemInput = Pick<ProblemDetails, 'status' | 'code' | 'detail' | 'errors'
   /** Ausentes em erros HTTP genéricos: viram `about:blank` e a frase padrão do status. */
   type?: string;
   title?: string;
+  retryAfterSeconds?: number;
 };
 
 function problem(c: Context, input: ProblemInput): Response {
@@ -26,9 +27,9 @@ function problem(c: Context, input: ProblemInput): Response {
     correlationId: context?.correlationId,
     errors: input.errors,
   };
-  return c.body(JSON.stringify(body), input.status as ContentfulStatusCode, {
-    'content-type': PROBLEM_CONTENT_TYPE,
-  });
+  const headers: Record<string, string> = { 'content-type': PROBLEM_CONTENT_TYPE };
+  if (input.retryAfterSeconds !== undefined) headers['retry-after'] = String(input.retryAfterSeconds);
+  return c.body(JSON.stringify(body), input.status as ContentfulStatusCode, headers);
 }
 
 // O validator do Hono sinaliza corpo JSON ilegível só por esta mensagem (HTTPException 400).
@@ -45,6 +46,7 @@ export function globalErrorHandler(logger: Logger): ErrorHandler {
         code: err.code,
         detail: err.message,
         errors: err.errors,
+        retryAfterSeconds: err.retryAfterSeconds,
       });
     }
     if (err instanceof HTTPException) {

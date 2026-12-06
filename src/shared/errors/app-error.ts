@@ -14,6 +14,8 @@ type AppErrorOptions = {
   title?: string;
   /** Erros por campo (só validação). */
   errors?: FieldError[];
+  /** Quando vale tentar de novo (ex.: dependência fora do ar). A borda HTTP vira o header `Retry-After`. */
+  retryAfterSeconds?: number;
   cause?: unknown;
 };
 
@@ -26,6 +28,7 @@ export class AppError extends Error {
   readonly status: number;
   readonly title: string;
   readonly errors: FieldError[] | undefined;
+  readonly retryAfterSeconds: number | undefined;
 
   constructor(detail: string, options: AppErrorOptions) {
     super(detail, { cause: options.cause });
@@ -34,6 +37,7 @@ export class AppError extends Error {
     this.status = options.status;
     this.title = options.title ?? STATUS_CODES[options.status] ?? 'Error';
     this.errors = options.errors;
+    this.retryAfterSeconds = options.retryAfterSeconds;
   }
 
   /** Ex.: `OUT_OF_STOCK` → `tag:casecellshop.dev,2026:problem:out-of-stock`. */
