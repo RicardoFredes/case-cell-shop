@@ -1,5 +1,5 @@
 import { ErpInvoiceRejectedError, type ErpService } from '@/infra/erp/index.js';
-import type { QueueMessage } from '@/infra/queue/index.js';
+import { NonRetryableMessageError, type QueueMessage } from '@/infra/queue/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import { type OrderPlacedEvent, OrderPlacedEventSchema } from '@/modules/orders/events/order-placed.event.js';
 import type { OrderRepository } from '@/modules/orders/repositories/order.repository.js';
@@ -16,6 +16,12 @@ type HandleOrderPlacedDeps = {
   erpTimeoutMs: number;
   logger: Logger;
 };
+
+/** What the ERP call ended in, before it is recorded on the order. */
+type InvoiceOutcome =
+  | { status: 'INVOICED'; invoiceId: string }
+  | { status: 'FAILED'; rejection: ErpInvoiceRejectedError }
+  | { status: 'RECONCILING'; reason: 'timeout' | 'error'; err: unknown };
 
 /**
  * Consumes `order.placed` and invoices the order in the ERP. Delivery is at-least-once and the ERP does not
@@ -45,12 +51,12 @@ export class HandleOrderPlacedUseCase {
   private async handle(message: QueueMessage): Promise<void> {
     const parsed = OrderPlacedEventSchema.safeParse(message.payload);
     if (!parsed.success) {
-      // Retrying never fixes a malformed payload or an unknown version.
       this.logger.error(
         { event: 'order_event.invalid', messageId: message.id, issues: parsed.error.issues },
-        'evento order.placed inválido; mensagem descartada',
+        'evento order.placed inválido; mensagem vai para a DLQ',
       );
-      return;
+      // A retry never fixes a malformed payload or an unknown version.
+      throw new NonRetryableMessageError('invalid_payload', { cause: parsed.error });
     }
     const { orderId, eventId } = parsed.data;
 
@@ -58,9 +64,10 @@ export class HandleOrderPlacedUseCase {
     if (!order) {
       this.logger.error(
         { event: 'order_event.order_not_found', orderId, eventId },
-        'evento order.placed de pedido inexistente; mensagem descartada',
+        'evento order.placed de pedido inexistente; mensagem vai para a DLQ',
       );
-      return;
+      // The event is written in the same transaction as the order, so a retry cannot make it appear.
+      throw new NonRetryableMessageError('order_not_found');
     }
     if (order.status !== 'PENDING') {
       this.logger.info(
@@ -75,38 +82,76 @@ export class HandleOrderPlacedUseCase {
     if (!(await this.orders.claimInvoicing(orderId))) {
       this.logger.info(
         { event: 'order_event.duplicate', orderId, eventId, status: order.status },
-        'faturamento do pedido já reivindicado por outra entrega; ERP não chamado',
+        'faturamento do pedido já tem claim de outra delivery; ERP não chamado',
       );
       return;
     }
-    await this.invoice(parsed.data);
+    await this.record(orderId, await this.callErp(parsed.data));
   }
 
-  /** Never rethrows: a redelivery would find the claim and could not call the ERP again anyway. */
-  private async invoice({ orderId, items, totalCents, currency }: OrderPlacedEvent): Promise<void> {
+  /** Only the ERP call is classified here; it never throws, so a retry cannot reach the ERP again. */
+  private async callErp({ orderId, items, totalCents, currency }: OrderPlacedEvent): Promise<InvoiceOutcome> {
     try {
       const { invoiceId } = await withTimeout(
         (signal) => this.erp.createInvoice({ orderId, items, totalCents, currency }, { signal }),
         { ms: this.erpTimeoutMs, operation: 'erp.createInvoice' },
       );
-      await this.orders.markInvoiced(orderId, invoiceId);
-      this.logger.info({ event: 'order.invoiced', orderId, invoiceId }, 'pedido faturado no ERP');
+      return { status: 'INVOICED', invoiceId };
     } catch (err) {
-      if (err instanceof ErpInvoiceRejectedError) {
-        await this.orders.markFailed(orderId, err.reason);
+      if (err instanceof ErpInvoiceRejectedError) return { status: 'FAILED', rejection: err };
+      // Timeout is not failure: the invoice may have been issued, so the order waits for reconciliation.
+      return { status: 'RECONCILING', reason: err instanceof TimeoutError ? 'timeout' : 'error', err };
+    }
+  }
+
+  /**
+   * A failure here is infrastructure (the ERP already answered): it is logged with the invoice id, so an
+   * issued invoice is never lost, and rethrown for the queue to retry. The retry finds the claim and leaves
+   * the order to reconciliation.
+   */
+  private async record(orderId: string, outcome: InvoiceOutcome): Promise<void> {
+    try {
+      await this.apply(orderId, outcome);
+    } catch (err) {
+      this.logger.error(
+        {
+          event: 'order.outcome_not_recorded',
+          orderId,
+          outcome: outcome.status,
+          invoiceId: outcome.status === 'INVOICED' ? outcome.invoiceId : undefined,
+          err,
+        },
+        'falha ao gravar o desfecho do faturamento; pedido fica para a reconciliação',
+      );
+      throw err;
+    }
+  }
+
+  private async apply(orderId: string, outcome: InvoiceOutcome): Promise<void> {
+    switch (outcome.status) {
+      case 'INVOICED':
+        await this.orders.markInvoiced(orderId, outcome.invoiceId);
+        this.logger.info(
+          { event: 'order.invoiced', orderId, invoiceId: outcome.invoiceId },
+          'pedido faturado no ERP',
+        );
+        return;
+      case 'FAILED': {
+        const { reason, erpMessage } = outcome.rejection;
+        await this.orders.markFailed(orderId, reason);
         this.logger.warn(
-          { event: 'order.invoice_rejected', orderId, reason: err.reason, erpMessage: err.erpMessage },
+          { event: 'order.invoice_rejected', orderId, reason, erpMessage },
           'ERP rejeitou o faturamento; pedido FAILED e estoque devolvido',
         );
         return;
       }
-      // Timeout is not failure: the invoice may have been issued, so the order waits for reconciliation.
-      const reason = err instanceof TimeoutError ? 'timeout' : 'error';
-      await this.orders.markReconciling(orderId, reason);
-      this.logger.warn(
-        { event: 'order.invoice_uncertain', orderId, reason, err },
-        'resultado do faturamento incerto; pedido em RECONCILING',
-      );
+      case 'RECONCILING':
+        await this.orders.markReconciling(orderId, outcome.reason);
+        this.logger.warn(
+          { event: 'order.invoice_uncertain', orderId, reason: outcome.reason, err: outcome.err },
+          'resultado do faturamento incerto; pedido em RECONCILING',
+        );
+        return;
     }
   }
 }

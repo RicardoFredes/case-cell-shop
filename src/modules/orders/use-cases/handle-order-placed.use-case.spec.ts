@@ -1,7 +1,7 @@
 import { createTestLogger } from '@test/helpers/logger.js';
 import { describe, expect, it, vi } from 'vitest';
 import { ErpInvoiceRejectedError, type ErpService } from '@/infra/erp/index.js';
-import type { QueueMessage } from '@/infra/queue/index.js';
+import { NonRetryableMessageError, type QueueMessage } from '@/infra/queue/index.js';
 import type { OrderPlacedEvent } from '@/modules/orders/events/order-placed.event.js';
 import type { OrderRepository, PlacedOrder } from '@/modules/orders/repositories/order.repository.js';
 import { HandleOrderPlacedUseCase } from './handle-order-placed.use-case.js';
@@ -65,14 +65,16 @@ describe('HandleOrderPlacedUseCase', () => {
     it.each([
       ['a malformed payload', { orderId: 'not-a-uuid' }],
       ['an unknown version', makeEvent({ version: 2 })],
-    ])('drops %s with order_event.invalid, without reading the order', async (_, payload) => {
+    ])('sends %s to the DLQ with order_event.invalid, without reading the order', async (_, payload) => {
       // Arrange
       const { sut, findById, lines } = makeSut();
 
       // Act
-      await sut.execute(makeMessage(payload));
+      const run = sut.execute(makeMessage(payload));
 
       // Assert
+      await expect(run).rejects.toBeInstanceOf(NonRetryableMessageError);
+      await expect(run).rejects.toMatchObject({ reason: 'invalid_payload' });
       expect(findById).not.toHaveBeenCalled();
       expect(lines).toContainEqual(
         expect.objectContaining({ level: 'error', event: 'order_event.invalid', messageId: EVENT_ID }),
@@ -80,16 +82,58 @@ describe('HandleOrderPlacedUseCase', () => {
     });
   });
 
+  describe('dependency failures', () => {
+    it('rethrows a failure to claim the order without calling the ERP', async () => {
+      // Arrange
+      const { sut, orders, createInvoice } = makeSut();
+      orders.claimInvoicing.mockRejectedValue(new Error('banco fora'));
+
+      // Act
+      const run = sut.execute(makeMessage());
+
+      // Assert
+      await expect(run).rejects.toThrow('banco fora');
+      expect(createInvoice).not.toHaveBeenCalled();
+    });
+
+    it('logs the invoice id and rethrows when the issued invoice cannot be recorded', async () => {
+      // Arrange
+      const { sut, orders, lines } = makeSut();
+      orders.markInvoiced.mockRejectedValue(new Error('banco fora'));
+
+      // Act
+      const run = sut.execute(makeMessage());
+
+      // Assert
+      await expect(run).rejects.toThrow('banco fora');
+      expect(orders.markReconciling).not.toHaveBeenCalled();
+      expect(lines).toContainEqual(
+        expect.objectContaining({
+          level: 'error',
+          event: 'order.outcome_not_recorded',
+          orderId: ORDER_ID,
+          outcome: 'INVOICED',
+          invoiceId: INVOICE_ID,
+        }),
+      );
+      expect(lines).not.toContainEqual(expect.objectContaining({ event: 'order.invoiced' }));
+    });
+  });
+
   describe('business rules', () => {
-    it('drops an event whose order does not exist with order_event.order_not_found', async () => {
+    it('sends an event whose order does not exist to the DLQ with order_event.order_not_found', async () => {
       // Arrange
       const { sut, findById, lines } = makeSut();
       findById.mockResolvedValue(null);
 
       // Act
-      await sut.execute(makeMessage());
+      const run = sut.execute(makeMessage());
 
       // Assert
+      await expect(run).rejects.toMatchObject({
+        name: 'NonRetryableMessageError',
+        reason: 'order_not_found',
+      });
       expect(lines).toContainEqual(
         expect.objectContaining({ level: 'error', event: 'order_event.order_not_found', orderId: ORDER_ID }),
       );

@@ -1,5 +1,5 @@
 import { createTestLogger } from '@test/helpers/logger.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DeadLetter, DeadLetterStore } from './dead-letter.js';
 import { NonRetryableMessageError } from './errors.js';
 import { MemoryQueue, type SetTimer } from './memory-queue.js';
@@ -42,8 +42,8 @@ function manualTimers() {
   return { setTimer, scheduled, fireAll };
 }
 
-/** Lets the queue deliver what is ready (`setImmediate` hop and handler). */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+/** Waits until the queue has delivered enough for the assertion to hold (no fixed sleep: CI can be slow). */
+const eventually = (assertion: () => void) => vi.waitFor(assertion, { timeout: 1_000, interval: 1 });
 
 const makeSut = ({ save }: { save?: DeadLetterStore['save'] } = {}) => {
   const { logger, lines } = createTestLogger();
@@ -104,7 +104,7 @@ describe('MemoryQueue', () => {
 
       // Act
       await sut.publish(makeMessage('1'));
-      await settle();
+      await eventually(() => expect(deadLetters).toHaveLength(1));
 
       // Assert
       expect(timers.scheduled).toHaveLength(0);
@@ -129,13 +129,13 @@ describe('MemoryQueue', () => {
 
       // Act
       await sut.publish(makeMessage('1'));
-      await settle();
+      await eventually(() => expect(timers.scheduled).toHaveLength(1));
       const firstDelay = timers.scheduled[0]?.ms;
       timers.fireAll();
-      await settle();
+      await eventually(() => expect(timers.scheduled).toHaveLength(1));
       const secondDelay = timers.scheduled[0]?.ms;
       timers.fireAll();
-      await settle();
+      await eventually(() => expect(deadLetters).toHaveLength(1));
 
       // Assert
       expect(attempts).toEqual([1, 2, 3]);
@@ -171,7 +171,7 @@ describe('MemoryQueue', () => {
       // Act
       await sut.publish(makeMessage('1'));
       await sut.publish(makeMessage('2'));
-      await settle();
+      await sut.close();
 
       // Assert
       expect(handled).toEqual(['2']);
@@ -193,7 +193,7 @@ describe('MemoryQueue', () => {
         throw new Error('banco fora');
       });
       await sut.publish(makeMessage('1'));
-      await settle();
+      await eventually(() => expect(timers.scheduled).toHaveLength(1));
 
       // Act
       await sut.close();
@@ -218,7 +218,7 @@ describe('MemoryQueue', () => {
       await sut.publish(makeMessage('1'));
       await sut.publish(makeMessage('2'));
       await sut.publish(makeMessage('3'));
-      await settle();
+      await eventually(() => expect(handled).toHaveLength(2));
 
       // Assert
       expect(handled).toEqual(['2', '3']);
@@ -292,9 +292,9 @@ describe('MemoryQueue', () => {
 
       // Act
       await sut.publish(makeMessage('1'));
-      await settle();
+      await eventually(() => expect(timers.scheduled).toHaveLength(1));
       timers.fireAll();
-      await settle();
+      await sut.close();
 
       // Assert
       expect(attempts).toEqual([1, 2]);
