@@ -17,7 +17,8 @@ make up-obs    # API + PostgreSQL + Jaeger (traces em http://localhost:16686)
 make down      # derruba os containers
 ```
 
-O `.env` é opcional aqui: sem ele o compose usa os valores padrão.
+O `.env` é opcional aqui: sem ele o compose usa os valores padrão. Os dados do PostgreSQL ficam em
+`.data/postgres`, dentro do repo e fora do git; `make clean` apaga a pasta e zera o banco.
 
 ## Rodar localmente
 
@@ -52,7 +53,7 @@ Com a API de pé em `http://localhost:3000`:
 | `make db` | Sobe só o PostgreSQL |
 | `make logs s=api` | Acompanha os logs de um serviço |
 | `make ps` / `make psql` | Status dos containers / console do PostgreSQL |
-| `make down` / `make clean` | Derruba os containers (o `clean` também apaga os volumes) |
+| `make down` / `make clean` | Derruba os containers (o `clean` também apaga os volumes e o `.data/`) |
 | `pnpm test` | Testes (vitest) |
 | `pnpm typecheck` / `pnpm lint` | Checagem de tipos / lint e formatação (biome) |
 | `pnpm build` / `pnpm start` | Compila para `dist/` e roda a versão compilada |

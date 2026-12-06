@@ -32,8 +32,9 @@ db: ## Sobe só o Postgres, para rodar `pnpm dev` na máquina
 down: ## Derruba os containers (mantém os volumes)
 	$(COMPOSE) --profile '*' down
 
-clean: ## Derruba os containers e apaga os volumes (zera o banco)
+clean: ## Derruba os containers e apaga os volumes e o .data/ (zera o banco)
 	$(COMPOSE) --profile '*' down -v
+	rm -rf .data
 
 logs: ## Acompanha os logs (filtre com s=<serviço>, ex.: make logs s=api)
 	$(COMPOSE) logs -f $(s)

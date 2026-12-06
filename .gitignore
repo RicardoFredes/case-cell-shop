@@ -7,3 +7,4 @@ coverage/
 .claude/settings.local.json
 desafio.pdf
 .temp/
+.data/
