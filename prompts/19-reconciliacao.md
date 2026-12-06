@@ -61,25 +61,27 @@ risco, não o elimina: o README documenta.
   - `reconciliation_attempts integer not null default 0`;
   - `next_reconciliation_at timestamptz` (null: elegível assim que passar a janela).
 - `OrderRepository` ganha (nomes indicativos; transições continuam condicionais e devolvem `boolean`):
-  - `claimForReconciliation({ settleMs, limit })`: seleciona pedidos `RECONCILING`, ou `PENDING` com claim,
-    com `invoicing_started_at < now() - settleMs`, `next_reconciliation_at` nulo ou vencido e tentativas
-    abaixo do limite, com `FOR UPDATE SKIP LOCKED`, e empurra `next_reconciliation_at` para
-    `now() + settleMs` (lease) na mesma transação. Devolve os pedidos com itens, total e moeda, para
+  - `claimForReconciliation({ settleMs, leaseMs, limit, maxAttempts, ignoreSchedule? })`: seleciona pedidos
+    `RECONCILING`, ou `PENDING` com claim, com `invoicing_started_at <= now() - settleMs` (sem claim, como o
+    `RECONCILING` forçado em devtools, conta o `created_at`), `next_reconciliation_at` nulo ou vencido e
+    tentativas abaixo do limite, com `FOR UPDATE SKIP LOCKED`, e empurra `next_reconciliation_at` para
+    `now() + leaseMs` na mesma transação. `ignoreSchedule` dispensa a janela e o agendamento (devtools). Devolve os pedidos com itens, total e moeda, para
     refaturar sem outra leitura. Duas réplicas nunca pegam o mesmo pedido.
   - `reclaimInvoicing(orderId)`: renova `invoicing_started_at = now()` antes de faturar de novo, commitado
     antes da chamada, como o claim do 16.
   - `resolveInvoiced(orderId, invoiceId)` e `resolveFailed(orderId, reason)`: de `RECONCILING` ou
     `PENDING` com claim para o status final; `resolveFailed` devolve o estoque na mesma transação.
-  - `scheduleReconciliation(orderId, { attempts, nextAt, reason })`: registra a tentativa e o motivo em
-    `status_reason`; um `PENDING` com claim passa a `RECONCILING` aqui.
+  - `scheduleReconciliation(orderId, { attempts, delayMs, reason })`: registra a tentativa, o motivo em
+    `status_reason` e `next_reconciliation_at = now() + delayMs`, no relógio do banco (o mesmo da janela);
+    um `PENDING` com claim passa a `RECONCILING` aqui.
 - As transições do worker (`markInvoiced`, `markReconciling`, `markFailed`) não mudam.
 
 ### 3. `ReconcileOrdersUseCase` (`src/modules/orders/use-cases/reconcile-orders.use-case.ts`)
-- `{ orders, erp, logger, lookupTimeoutMs, invoiceTimeoutMs, settleMs, batchSize, maxAttempts, retry, now?, random? }`
+- `{ orders, erp, logger, lookupTimeoutMs, invoiceTimeoutMs, settleMs, batchSize, maxAttempts, retry, random? }`
   pelo construtor; `retry` é `{ baseMs, maxMs }` para o `backoffDelayMs`.
 - `runOnce(): Promise<ReconciliationSummary>`, com `{ invoiced, reinvoiced, failed, retried, exhausted }`.
   Cada pedido é tratado isoladamente: a falha de um não interrompe o ciclo.
-- Segue a tabela "Decisão por pedido". O próximo `nextAt` é `now + max(settleMs, backoffDelayMs(attempt))`.
+- Segue a tabela "Decisão por pedido". O `delayMs` da próxima tentativa é `max(settleMs, backoffDelayMs(attempt))`.
 - Logs, cada um com `orderId` e `attempt`:
   - `order.reconciled` (`info`, com `outcome`: `found_invoice`, `reinvoiced` ou `failed`);
   - `reconciliation.attempt_failed` (`warn`, com `stage`: `lookup` ou `invoice`, e `reason`);

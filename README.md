@@ -53,6 +53,8 @@ Com a API de pé em `http://localhost:3000`:
 | `GET /orders/{orderId}/status` | Acompanha o pedido (destino do `Location` do checkout) |
 | `PUT /devtools/orders/{orderId}/status` | Só fora de produção: força um desfecho do worker num pedido `PENDING` |
 | `GET`/`PUT`/`DELETE /devtools/erp/faults` | Só fora de produção: liga e desliga falhas simuladas do ERP com a API no ar |
+| `GET /devtools/erp/held-calls` e `POST .../{callId}/release` | Só fora de produção: lista as chamadas presas no ERP simulado e escolhe o desfecho de cada uma |
+| `POST /devtools/reconciliation/run` | Só fora de produção: roda um ciclo de reconciliação na hora |
 | `GET /health` | Liveness: o processo está de pé |
 | `GET /ready` | Readiness: estado do banco e do cache em `checks`; só o banco fora dá `503` (Problem Details com os mesmos `checks`) |
 | `GET /docs` | Documentação interativa (Scalar) |
@@ -423,13 +425,41 @@ chamada ao ERP por pedido**.
   | Timeout (`ERP_INVOICE_TIMEOUT_MS`, 3000 ms) ou erro técnico | `RECONCILING` | Continua reservado: a nota pode ter sido emitida |
 
   Timeout não é falha: nunca leva a `FAILED`. O worker não relança, porque chamar de novo poderia faturar
-  duas vezes.
+  duas vezes. Quem resolve o pedido incerto é a reconciliação (abaixo).
 - **Tradutor da resposta do ERP:** não conhecemos a implementação do ERP, então a resposta bruta passa por
   `erp-invoice.translator.ts` (validada com zod) antes de sair do adaptador. O banco só grava valores
   nossos: o `invoice_id` validado e um `status_reason` curto (`erp_rejected`, `timeout`, `error`), nunca a
   mensagem do ERP, que vai só para o log. Resposta fora do formato conta como erro técnico.
 - **Logs:** `order.invoiced`, `order.invoice_rejected` e `order.invoice_uncertain`, todos com o
   `correlationId` do checkout.
+
+### Reconciliação
+
+Um job do worker, a cada `RECONCILIATION_INTERVAL_MS` (10 s), dá desfecho aos pedidos incertos: os
+`RECONCILING` e os `PENDING` com a reivindicação feita e sem resposta (o processo caiu durante a chamada ao
+ERP, ou a gravação do desfecho falhou). Como o ERP não deduplica, **o job pergunta ao ERP se a nota do pedido
+existe antes de decidir** (`findInvoiceByOrderId`, uma leitura pela referência externa que a fatura envia):
+
+| Situação no ciclo | Tratamento |
+|---|---|
+| ERP tem nota para o pedido | `INVOICED` com essa nota, sem faturar de novo |
+| ERP não tem nota | Fatura de novo, com nova reivindicação commitada antes: nota → `INVOICED`; rejeição → `FAILED` e estoque devolvido |
+| Consulta ou nova fatura com timeout ou erro | Nada muda; nova tentativa num ciclo seguinte, com backoff. Nunca `FAILED` por timeout |
+| Última tentativa (`RECONCILIATION_MAX_ATTEMPTS`, 5) e o ERP confirma que não há nota | `FAILED` e estoque devolvido (`reconciliation_exhausted`) |
+| Última tentativa sem resposta do ERP | Fica `RECONCILING`, fora do job, com o log `order.reconciliation_exhausted` (`error`) para operação |
+
+- **Janela de acomodação** (`RECONCILIATION_SETTLE_MS`, 30 s): o pedido só entra no ciclo quando a última
+  chamada ao ERP tem pelo menos essa idade. O timeout corta a espera do nosso lado, mas o ERP pode terminar a
+  chamada depois; consultar cedo demais não acharia a nota e faturaria duas vezes. **A janela reduz esse
+  risco, não o elimina:** um ERP que emite a nota mais de 30 s depois da chamada ainda gera nota duplicada.
+  Fechar de vez exigiria que o ERP deduplicasse pela referência externa.
+- **Várias réplicas:** cada ciclo reserva os pedidos com `FOR UPDATE SKIP LOCKED` e empurra o
+  `next_reconciliation_at` (lease) na mesma transação, então duas réplicas nunca reconciliam o mesmo pedido.
+- **Backoff:** entre tentativas, o maior entre a janela e o backoff com jitter
+  (`RECONCILIATION_RETRY_BASE_MS` 30 s, teto `RECONCILIATION_RETRY_MAX_MS` 10 min). O retry é sempre num
+  ciclo seguinte, nunca em laço.
+- **Logs:** `order.reconciled` (`outcome`: `found_invoice`, `reinvoiced` ou `failed`),
+  `reconciliation.attempt_failed` (`stage`: `lookup` ou `invoice`) e `order.reconciliation_exhausted`.
 
 ### Acompanhar e simular no desenvolvimento
 
@@ -479,16 +509,43 @@ curl -X DELETE localhost:3000/devtools/erp/faults               # volta ao ERP s
 | `flaky` | 20% de falha, 10% sem resposta, 200 ms de latência | Mistura realista: backoff do refresh do cache |
 | `slow-invoicing` | Latência de 5 s só no `createInvoice` | Pedido `PENDING` por 3 s no status, até o timeout da fatura levar a `RECONCILING` |
 | `invoice-down` | Falha só no `createInvoice` | `RECONCILING` por erro do ERP |
-| `invoice-lost-response` | O ERP emite a nota e a resposta se perde | `RECONCILING`: a nota existe e a loja não sabe |
+| `invoice-lost-response` | O ERP emite a nota e a resposta se perde | `RECONCILING`: a nota existe e a loja não sabe; a reconciliação acha a nota (`found_invoice`) |
+| `lookup-down` | Falha só na consulta da nota | A reconciliação sem resposta do ERP: nada muda, nova tentativa depois |
+| `manual-invoicing` | Todo `createInvoice` fica preso até um desfecho manual | O ERP terminando a chamada antes ou depois do timeout, quando se quer (abaixo) |
 
 Para uma combinação própria, `PUT /devtools/erp/faults` com `latencyMs`, `latencyJitterMs`, `failureRate`,
-`hangRate`, `lostResponseRate` (frações de 0 a 1, soma até 1) e `operations` (`listProducts`,
-`getProductsByIds`, `createInvoice`); campo ausente fica saudável. O log `erp.faults_changed` registra cada
+`hangRate`, `lostResponseRate`, `holdRate` (frações de 0 a 1, soma até 1) e `operations` (`listProducts`,
+`getProductsByIds`, `createInvoice`, `findInvoiceByOrderId`); campo ausente fica saudável. O log `erp.faults_changed` registra cada
 mudança, e `erp.fault_injected` (`debug`) registra cada falha sorteada.
 
 - **Só nesta instância:** a configuração fica em memória, então com várias instâncias cada uma tem a sua.
-- **Sem rejeição simulada:** o caminho `FAILED` se testa com `PUT /devtools/orders/{orderId}/status`.
+- **Rejeição:** o caminho `FAILED` se testa com `PUT /devtools/orders/{orderId}/status` ou com o modo
+  manual (`reject`).
 - **Em produção** não há decorator nem rota: o ERP entra direto.
+
+**Modo manual.** Com taxas aleatórias, o caso mais perigoso da reconciliação (o ERP termina a chamada depois
+do nosso timeout) não se reproduz quando se quer. No cenário `manual-invoicing`, cada `createInvoice` fica
+preso no ERP simulado até alguém escolher o desfecho. A chamada continua presa depois do timeout de quem
+chamou (`callerWaiting: false`): soltar com `answer` nesse momento emite uma nota que a loja não recebeu.
+
+```bash
+curl -X PUT localhost:3000/devtools/erp/faults/scenarios/manual-invoicing
+# checkout; depois de 3 s (ERP_INVOICE_TIMEOUT_MS) o pedido está RECONCILING
+curl localhost:3000/devtools/erp/held-calls                     # chamadas presas, com orderId
+curl -X POST localhost:3000/devtools/erp/held-calls/<callId>/release \
+  -H 'content-type: application/json' -d '{"outcome":"answer"}'  # o ERP emite a nota agora
+curl -X POST localhost:3000/devtools/reconciliation/run         # found_invoice: INVOICED, sem nota nova
+```
+
+| `outcome` | No ERP | Quem chamou ainda espera | Quem chamou já desistiu |
+|---|---|---|---|
+| `answer` | Executa a chamada (emite a nota) | Recebe o resultado | Ninguém recebe: nota emitida depois do timeout |
+| `reject` | Nada emitido; só `createInvoice` | Fatura rejeitada: `FAILED` | Ninguém recebe |
+| `fail` | Nada executado | ERP indisponível: `RECONCILING` | Ninguém recebe |
+
+`DELETE /devtools/erp/faults` para de prender as próximas chamadas, mas não solta as presas. Para ver um
+`reject` chegar ao worker, suba com `ERP_INVOICE_TIMEOUT_MS=60000`. O `POST /devtools/reconciliation/run`
+ignora a janela de acomodação e o backoff, então use depois do timeout do faturamento.
 
 ### Retry e DLQ
 
@@ -533,9 +590,8 @@ O reprocessamento das mensagens da DLQ vem num passo seguinte (operação).
   vem junto com o RabbitMQ: um novo entrypoint só para o worker.
 - **Mensagens só em memória:** se o processo cair, as mensagens já publicadas e não processadas se perdem
   (o outbox já as marcou como publicadas). O RabbitMQ, com fila durável e confirmação, fecha essa lacuna.
-- **Pedido parado até a reconciliação:** um pedido em `RECONCILING`, ou `PENDING` com a reivindicação
-  feita e sem resposta (o processo caiu durante a chamada ao ERP), fica parado até o job de reconciliação,
-  que vem num passo seguinte. Nenhuma entrega chama o ERP de novo para ele.
+- **Pedido fora do job de reconciliação:** um pedido que esgota as tentativas sem resposta do ERP fica
+  `RECONCILING` até alguém resolver à mão; a ferramenta de operação vem num passo seguinte.
 
 ## Uso de IA
 
