@@ -1,4 +1,4 @@
-/** A operação não terminou no prazo. Não significa que falhou: o efeito pode ter acontecido. */
+/** The operation did not finish in time. It does not mean it failed: the side effect may have happened. */
 export class TimeoutError extends Error {
   readonly operation: string;
   readonly timeoutMs: number;
@@ -13,13 +13,13 @@ export class TimeoutError extends Error {
 
 type TimeoutOptions = {
   ms: number;
-  /** Nome da operação para logs e erros (ex.: `db.ping`, `erp.createInvoice`). */
+  /** Operation name for logs and errors (e.g. `db.ping`, `erp.createInvoice`). */
   operation: string;
 };
 
 /**
- * Executa `fn` com prazo. No timeout, rejeita com `TimeoutError` e aborta o `AbortSignal` entregue a
- * `fn`, para que a operação possa cancelar o I/O em andamento.
+ * On timeout, rejects with `TimeoutError` and aborts the `AbortSignal` handed to `fn`, so the operation
+ * can cancel in-flight I/O.
  */
 export async function withTimeout<T>(
   fn: (signal: AbortSignal) => Promise<T>,

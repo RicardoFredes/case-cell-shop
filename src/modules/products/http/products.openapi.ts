@@ -3,8 +3,6 @@ import { paginatedResponse, problemResponse } from '../../../shared/http/openapi
 import { PaginationQuerySchema } from '../../../shared/http/schemas/envelope.schema.js';
 import { ProductSchema } from './product.schema.js';
 
-// Contrato das operações de products: método, caminho, entrada e todas as respostas.
-
 export const listProductsRoute = createRoute({
   method: 'get',
   path: '/products',

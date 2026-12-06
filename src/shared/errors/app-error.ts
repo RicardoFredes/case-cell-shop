@@ -1,27 +1,27 @@
 import { STATUS_CODES } from 'node:http';
 
-/** Erro de um campo da requisição (caminho com pontos, ex.: `items.0.quantity`). */
+/** `field` is a dotted path, e.g. `items.0.quantity`. */
 export type FieldError = { field: string; message: string };
 
 const PROBLEM_TYPE_PREFIX = 'tag:casecellshop.dev,2026:problem:';
 
 type AppErrorOptions = {
-  /** Código estável e legível por máquina (ex.: `OUT_OF_STOCK`). Também define o `type` do problema. */
+  /** Stable machine-readable code (e.g. `OUT_OF_STOCK`). Also defines the problem `type`. */
   code: string;
-  /** Status HTTP sugerido para a borda; o domínio não conhece HTTP, só esta dica numérica. */
+  /** HTTP status suggested to the edge; the domain does not know HTTP, only this numeric hint. */
   status: number;
-  /** Rótulo fixo do tipo, em inglês. Padrão: a frase do status HTTP. */
+  /** Fixed label for the type, in English. Defaults to the HTTP status phrase. */
   title?: string;
-  /** Erros por campo (só validação). */
+  /** Per-field errors (validation only). */
   errors?: FieldError[];
-  /** Quando vale tentar de novo (ex.: dependência fora do ar). A borda HTTP vira o header `Retry-After`. */
+  /** When it is worth retrying (e.g. a dependency is down). The HTTP edge turns it into the `Retry-After` header. */
   retryAfterSeconds?: number;
   cause?: unknown;
 };
 
 /**
- * Erro esperado da aplicação. Vira Problem Details com `type` próprio (tag URI derivada do `code`),
- * `title` fixo e a mensagem como `detail`.
+ * Expected application error. Becomes Problem Details with its own `type` (tag URI derived from `code`),
+ * a fixed `title` and the message as `detail`.
  */
 export class AppError extends Error {
   readonly code: string;
@@ -40,7 +40,7 @@ export class AppError extends Error {
     this.retryAfterSeconds = options.retryAfterSeconds;
   }
 
-  /** Ex.: `OUT_OF_STOCK` → `tag:casecellshop.dev,2026:problem:out-of-stock`. */
+  /** E.g. `OUT_OF_STOCK` → `tag:casecellshop.dev,2026:problem:out-of-stock`. */
   get type(): string {
     return PROBLEM_TYPE_PREFIX + this.code.toLowerCase().replaceAll('_', '-');
   }

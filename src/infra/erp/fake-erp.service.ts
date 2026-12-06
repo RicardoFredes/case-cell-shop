@@ -1,7 +1,7 @@
 import { CATALOG_SEED } from './catalog.seed.js';
 import type { ErpCallOptions, ErpProduct, ErpService } from './erp.service.js';
 
-/** Cópia profunda o suficiente para o formato do produto (inclui `attributes` e `images`). */
+/** Deep enough for the product shape (covers `attributes` and `images`). */
 function copyProduct(product: ErpProduct): ErpProduct {
   return {
     ...product,
@@ -10,20 +10,20 @@ function copyProduct(product: ErpProduct): ErpProduct {
   };
 }
 
-/** O que um teste pode mudar num produto; `id` é fixo e `updatedAt` é calculado. */
+/** What a test may change on a product; `id` is fixed and `updatedAt` is computed. */
 export type ErpProductChanges = Partial<Omit<ErpProduct, 'id' | 'updatedAt'>>;
 
 type FakeErpOptions = {
-  /** Relógio usado no `updatedAt` de `updateProduct`. */
+  /** Clock used for the `updatedAt` set by `updateProduct`. */
   now?: () => Date;
 };
 
 /**
- * ERP em memória, injetado no lugar do ERP real. Responde na hora e sem falhas.
- * TODO: a simulação de latência, timeout e erros entra no passo "ERP instável".
+ * In-memory ERP injected in place of the real one. Answers instantly and never fails.
+ * TODO: simulate latency, timeouts and errors.
  */
 export class FakeErpService implements ErpService {
-  // Map preserva a ordem de inserção: a listagem continua estável depois de updateProduct.
+  // Map keeps insertion order, so listing stays stable after updateProduct.
   private readonly products: Map<string, ErpProduct>;
   private readonly now: () => Date;
 
@@ -53,8 +53,8 @@ export class FakeErpService implements ErpService {
   }
 
   /**
-   * Só do fake (fora do contrato `ErpService`): simula uma mudança feita no ERP, como um novo preço,
-   * para testes de integração. Devolve o produto atualizado.
+   * Fake-only (outside the `ErpService` contract): simulates a change made in the ERP, such as a new price,
+   * for integration tests. Returns the updated product.
    */
   updateProduct(id: string, changes: ErpProductChanges): ErpProduct {
     const current = this.products.get(id);

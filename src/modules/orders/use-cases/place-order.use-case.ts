@@ -15,7 +15,7 @@ import type { NewOrderItem, OrderRepository, PlacedOrder } from '../repositories
 export type PlaceOrderItemInput = {
   productId: string;
   quantity: number;
-  /** Preço que o cliente viu na vitrine; diferente do atual → `PriceChangedError`. */
+  /** Price the customer saw on the storefront; if it differs from the current one → `PriceChangedError`. */
   expectedUnitPriceCents: number;
 };
 
@@ -26,13 +26,14 @@ type PlaceOrderDeps = {
   orders: OrderRepository;
   logger: Logger;
   erpTimeoutMs: number;
-  /** Gerador do id do pedido (padrão `randomUUID`). O id existe antes da transação (idempotência, passo 11). */
+  /** Defaults to `randomUUID`. The id exists before the transaction, which idempotency relies on. */
   newId?: () => string;
 };
 
 /**
- * Checkout: confirma o preço na fonte (ERP, nunca o cache), compara com o que o cliente viu e reserva o
- * estoque gravando o pedido `PENDING` numa transação só. O ERP é chamado fora da transação e com timeout.
+ * Confirms the price at the source (ERP, never the cache), compares it with what the customer saw, and
+ * reserves stock while writing the `PENDING` order in a single transaction. The ERP is called outside the
+ * transaction and with a timeout.
  */
 export class PlaceOrderUseCase {
   private readonly erp: PlaceOrderDeps['erp'];
@@ -76,7 +77,7 @@ export class PlaceOrderUseCase {
     return placed;
   }
 
-  /** Uma chamada ao ERP para todos os itens, fora da transação e com prazo. */
+  /** One ERP call for all items, outside the transaction and with a deadline. */
   private async fetchCurrentPrices(productIds: string[]): Promise<ErpProduct[]> {
     try {
       return await withTimeout((signal) => this.erp.getProductsByIds(productIds, { signal }), {
@@ -93,7 +94,7 @@ export class PlaceOrderUseCase {
     }
   }
 
-  /** Produto inexistente ou preço diferente do que o cliente viu param o checkout antes de tocar o banco. */
+  /** A missing product or a price different from what the customer saw stops checkout before touching the database. */
   private priceItems(items: PlaceOrderItemInput[], products: Map<string, ErpProduct>): NewOrderItem[] {
     const missing: OrderItemRef[] = [];
     const changes: PriceChange[] = [];

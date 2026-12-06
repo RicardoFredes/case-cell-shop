@@ -1,20 +1,20 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 export type RequestContext = {
-  /** Identifica esta requisição neste serviço. */
+  /** Identifies this request within this service. */
   requestId: string;
-  /** Identifica a jornada inteira entre serviços (vem do cliente ou nasce aqui). */
+  /** Identifies the whole cross-service journey (comes from the client or is created here). */
   correlationId: string;
 };
 
 const storage = new AsyncLocalStorage<RequestContext>();
 
-/** Executa `fn` com o contexto disponível para todo código assíncrono disparado a partir dele. */
+/** The context stays available to all async code started from `fn`. */
 export function runWithRequestContext<T>(context: RequestContext, fn: () => T): T {
   return storage.run(context, fn);
 }
 
-/** Contexto da requisição corrente, ou `undefined` fora de uma requisição (ex.: worker, boot). */
+/** `undefined` outside a request (e.g. worker, boot). */
 export function getRequestContext(): RequestContext | undefined {
   return storage.getStore();
 }

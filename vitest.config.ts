@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-// Unidade: `.spec.ts` ao lado do código. Integração: `.test.ts` em `test/` (app.request, PGlite/Postgres).
+// Unit: `.spec.ts` next to the code. Integration: `.test.ts` under `test/` (`createTestApp` client, PGlite/Postgres).
 export default defineConfig({
   test: {
     passWithNoTests: true,

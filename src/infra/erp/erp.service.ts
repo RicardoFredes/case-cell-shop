@@ -1,45 +1,45 @@
-/** Imagem do produto, hospedada fora da loja (o ERP só guarda a URL). */
+/** Hosted outside the store; the ERP only stores the URL. */
 export type ErpProductImage = {
-  /** URL absoluta https. */
+  /** Absolute https URL. */
   url: string;
-  /** Texto alternativo (acessibilidade), em português. */
+  /** Alt text (accessibility), in Portuguese. */
   alt: string;
 };
 
-/** Produto como o ERP legado entrega: fonte de catálogo e preço. */
+/** Shape delivered by the legacy ERP, the source of truth for catalog and price. */
 export type ErpProduct = {
-  /** Chave técnica estável: o estoque da loja a espelha. */
+  /** Stable technical key: the store stock mirrors it. */
   id: string;
-  /** Código comercial do ERP, ex.: 'CCS-IP15-SIL'. */
+  /** ERP commercial code, e.g. 'CCS-IP15-SIL'. */
   sku: string;
   name: string;
   description: string;
   brand: string;
-  /** Tipo do produto, ex.: 'phone-case', 'screen-protector', 'charger'. */
+  /** Product type, e.g. 'phone-case', 'screen-protector', 'charger'. */
   category: string;
   /**
-   * Específicos da categoria, ex.: { deviceModel: 'iPhone 15', material: 'Silicone' }. Vender outro tipo
-   * de produto muda só os dados, não o contrato.
+   * Category-specific, e.g. { deviceModel: 'iPhone 15', material: 'Silicone' }. Selling another kind of
+   * product changes only the data, not the contract.
    */
   attributes: Record<string, string>;
-  /** Ordenadas: a primeira é a principal. Pode vir vazia. */
+  /** Ordered: the first one is the main image. May be empty. */
   images: ErpProductImage[];
-  /** Preço de venda em centavos inteiros (sem ponto flutuante em dinheiro): o único que o checkout cobra. */
+  /** Sale price in integer cents (no floating point for money): the only price checkout charges. */
   priceCents: number;
-  /** Preço "de" (promoção), em centavos; `null` quando não há promoção. */
+  /** Original ("was") price in cents; `null` when there is no sale. */
   compareAtPriceCents: number | null;
   /** ISO 8601. */
   updatedAt: string;
 };
 
 export type ErpCallOptions = {
-  /** Cancela a chamada (ex.: timeout de quem chama). */
+  /** Cancels the call (e.g. the caller's timeout). */
   signal?: AbortSignal;
 };
 
 /**
- * Contrato do ERP. Casos de uso dependem só deste tipo; o composition root decide qual implementação
- * injetar (hoje o `FakeErpService`). Operações novas (faturamento) entram no passo que as usa.
+ * Use cases depend only on this type; the composition root decides which implementation to inject
+ * (currently `FakeErpService`).
  */
 export interface ErpService {
   listProducts(
@@ -47,6 +47,6 @@ export interface ErpService {
     options?: ErpCallOptions,
   ): Promise<{ items: ErpProduct[]; totalItems: number }>;
 
-  /** Devolve só os encontrados, na ordem pedida; quem chama decide o que fazer com o que faltou. */
+  /** Returns only the products found, in the requested order; the caller decides what to do with the missing ones. */
   getProductsByIds(ids: string[], options?: ErpCallOptions): Promise<ErpProduct[]>;
 }

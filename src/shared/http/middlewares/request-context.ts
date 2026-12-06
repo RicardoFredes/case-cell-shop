@@ -5,7 +5,7 @@ import { runWithRequestContext } from '../context/request-context.js';
 export const REQUEST_ID_HEADER = 'x-request-id';
 export const CORRELATION_ID_HEADER = 'x-correlation-id';
 
-// Aceita só IDs curtos e sem caracteres de controle, para não permitir injeção em logs e headers.
+// Accepts only short IDs without control characters, to prevent injection into logs and headers.
 const SAFE_ID = /^[\w.:-]{1,128}$/;
 
 function readId(value: string | undefined): string | undefined {
@@ -13,8 +13,8 @@ function readId(value: string | undefined): string | undefined {
 }
 
 /**
- * Cria o contexto da requisição: reaproveita `x-request-id`/`x-correlation-id` válidos vindos do
- * cliente (ou gera novos), devolve ambos nos headers da resposta e os expõe via AsyncLocalStorage.
+ * Reuses valid `x-request-id`/`x-correlation-id` sent by the client (or generates new ones), echoes both
+ * in the response headers and exposes them through AsyncLocalStorage.
  */
 export function requestContext(): MiddlewareHandler {
   return async (c, next) => {

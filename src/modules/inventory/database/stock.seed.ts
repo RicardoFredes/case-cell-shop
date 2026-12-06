@@ -4,8 +4,8 @@ import { productStock } from './stock.schema.js';
 export type StockSeedEntry = { productId: string; available: number };
 
 /**
- * Insere o estoque inicial sem sobrescrever o que já existe: rodar de novo não duplica linhas nem repõe
- * estoque vendido. Devolve quantas linhas entraram.
+ * Never overwrites existing rows: running it again neither duplicates rows nor restocks what was sold.
+ * Returns how many rows were inserted.
  */
 export async function seedStock(database: Pick<Database, 'db'>, entries: StockSeedEntry[]): Promise<number> {
   if (entries.length === 0) return 0;
@@ -18,8 +18,8 @@ export async function seedStock(database: Pick<Database, 'db'>, entries: StockSe
 }
 
 /**
- * Estoque de demonstração derivado do catálogo, determinístico para a demo ter todos os casos: a maioria
- * com 50, alguns esgotados (0), alguns com estoque baixo (1 a 3) e o último produto sem linha de estoque.
+ * Deterministic so the demo covers every case: most at 50, some sold out (0), some low (1 to 3) and the
+ * last product with no stock row at all.
  */
 export function buildStockSeed(products: readonly { id: string }[]): StockSeedEntry[] {
   return products.slice(0, -1).map((product, index) => {

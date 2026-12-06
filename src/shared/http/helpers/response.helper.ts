@@ -4,7 +4,7 @@ import type { PaginationMeta } from '../schemas/envelope.schema.js';
 
 type PaginationInput = { page: number; limit: number; totalItems: number };
 
-/** Calcula os metadados de paginação; lista vazia tem zero páginas. */
+/** An empty list has zero pages. */
 export function buildPaginationMeta({ page, limit, totalItems }: PaginationInput): PaginationMeta {
   const totalPages = Math.ceil(totalItems / limit);
   return {
@@ -23,7 +23,7 @@ function requestMeta() {
   return { requestId: context.requestId };
 }
 
-/** Respostas de sucesso no envelope padrão do contrato (prompt 03). */
+/** Success responses in the contract's standard envelope. */
 export const HttpResponse = {
   ok<T extends object>(c: Context, data: T) {
     return c.json({ data, meta: requestMeta() }, 200);
@@ -33,7 +33,7 @@ export const HttpResponse = {
     return c.json({ data, meta: requestMeta() }, 201);
   },
 
-  /** Processamento assíncrono: `Location` aponta para onde acompanhar o resultado. */
+  /** Async processing: `Location` points to where the result can be followed. */
   accepted<T extends object>(c: Context, data: T, location: string) {
     c.header('Location', location);
     return c.json({ data, meta: requestMeta() }, 202);

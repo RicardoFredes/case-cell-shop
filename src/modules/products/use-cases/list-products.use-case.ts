@@ -6,7 +6,7 @@ import { CatalogUnavailableError } from '../errors.js';
 
 export type ListProductsInput = { page: number; limit: number };
 
-/** Produto da vitrine: catálogo e preço do ERP, disponibilidade do banco da loja. */
+/** Catalog and price come from the ERP; availability comes from the store database. */
 export type Product = {
   id: string;
   sku: string;
@@ -15,10 +15,10 @@ export type Product = {
   brand: string;
   category: string;
   attributes: Record<string, string>;
-  /** Na ordem do ERP: a primeira é a principal. Vazia quando o produto não tem foto. */
+  /** In ERP order: the first one is the main image. Empty when the product has no photo. */
   images: ErpProductImage[];
   priceCents: number;
-  /** Preço "de": só quando maior que `priceCents` (promoção de verdade); senão `null`. */
+  /** Original ("was") price: only when greater than `priceCents` (a real sale); otherwise `null`. */
   compareAtPriceCents: number | null;
   currency: 'BRL';
   availableQuantity: number;
@@ -32,13 +32,13 @@ type ListProductsDeps = {
   stock: StockReader;
   logger: Logger;
   erpTimeoutMs: number;
-  /** Relógio em milissegundos para medir durações (padrão `performance.now`). */
+  /** Millisecond clock for measuring durations (defaults to `performance.now`). */
   now?: () => number;
 };
 
 /**
- * Vitrine sem cache: a cada chamada lê catálogo e preço do ERP (com timeout) e completa com a
- * disponibilidade da loja. Falha do ERP vira `CatalogUnavailableError`; falha do banco sobe como está.
+ * Uncached storefront: every call reads catalog and price from the ERP (with a timeout) and fills in the
+ * store availability. An ERP failure becomes `CatalogUnavailableError`; a database failure propagates as is.
  */
 export class ListProductsUseCase {
   private readonly erp: ListProductsDeps['erp'];
@@ -65,7 +65,7 @@ export class ListProductsUseCase {
 
     const missing = ids.filter((id) => !availability.has(id));
     if (missing.length > 0) {
-      // Produto do ERP sem estoque cadastrado: aparece esgotado. Não se vende o que não se sabe se existe.
+      // ERP product with no stock row: shown as sold out. We do not sell what we cannot confirm exists.
       this.logger.warn(
         { event: 'products.stock_missing', productIds: missing },
         'produtos do ERP sem linha de estoque na loja',
@@ -90,8 +90,8 @@ export class ListProductsUseCase {
   }
 
   /**
-   * Preço "de" que não é maior que o de venda é dado inconsistente do ERP: mostrar "de R$ 59,90 por
-   * R$ 69,90" informaria errado o cliente. A vitrine omite o preço "de" e avisa no log.
+   * A "was" price not greater than the sale price is inconsistent ERP data: showing "was R$ 59,90, now
+   * R$ 69,90" would mislead the customer. The storefront omits the "was" price and logs a warning.
    */
   private validCompareAtPrice(product: ErpProduct): number | null {
     const { compareAtPriceCents, priceCents } = product;

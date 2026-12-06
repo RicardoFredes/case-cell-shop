@@ -9,7 +9,7 @@ import { buildStockSeed, seedStock } from './modules/inventory/index.js';
 const config = loadConfig();
 const logger = createLogger({ level: config.LOG_LEVEL, service: config.OTEL_SERVICE_NAME });
 
-// Boot: banco conectado e migrado antes de abrir a porta. Falha aqui encerra o processo (fail fast).
+// Database connected and migrated before opening the port. Any failure here exits the process (fail fast).
 let database: Database;
 try {
   database = await createDatabase({
@@ -21,8 +21,8 @@ try {
     pingTimeoutMs: config.DB_PING_TIMEOUT_MS,
   });
   await migrateDatabase(database, logger);
-  // PGlite em memória nasce vazio e nenhum comando externo o alcança: só aqui a API semeia ao subir.
-  // Com PostgreSQL (inclusive produção) a API nunca insere dados no boot; a demo usa `make seed`.
+  // In-memory PGlite starts empty and no external command can reach it, so this is the only case where the
+  // API seeds on boot. With PostgreSQL (including production) the API never inserts data on boot; the demo uses `make seed`.
   if (database.driver === 'pglite') {
     const inserted = await seedStock(database, buildStockSeed(CATALOG_SEED));
     logger.info({ event: 'db.seeded', table: 'product_stock', inserted }, 'estoque de demonstração aplicado');
@@ -32,7 +32,7 @@ try {
   process.exit(1);
 }
 
-// TODO: trocar pelo cliente do ERP real quando houver; casos de uso dependem só do contrato ErpService.
+// TODO: swap for the real ERP client once it exists; use cases depend only on the ErpService contract.
 const erp = new FakeErpService();
 
 const app = createApp({
@@ -47,14 +47,14 @@ const server = serve({ fetch: app.fetch, port: config.PORT }, (info) => {
   logger.info({ event: 'server.started', port: info.port }, 'servidor ouvindo');
 });
 
-// Falha ao abrir a porta (ex.: EADDRINUSE) vira log estruturado em vez de stack trace cru.
+// Failing to bind the port (e.g. EADDRINUSE) becomes a structured log instead of a raw stack trace.
 server.on('error', (err) => {
   logger.fatal({ event: 'server.failed', err }, 'falha no servidor HTTP');
   process.exit(1);
 });
 
-// Graceful shutdown: para de aceitar conexões, espera as em andamento, fecha o banco e só então sai.
-// Um timeout de segurança força a saída se algo travar.
+// Graceful shutdown: stop accepting connections, wait for in-flight ones, close the database, then exit.
+// A safety timeout forces the exit if something hangs.
 let shuttingDown = false;
 function shutdown(signal: NodeJS.Signals): void {
   if (shuttingDown) return;

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-/** Query de listagem: `?page=1&limit=20`, com coerção de string para número. */
+/** `?page=1&limit=20`, coerced from string to number. */
 export const PaginationQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1).meta({ example: 1 }),
   limit: z.coerce.number().int().min(1).max(100).default(20).meta({ example: 20 }),
@@ -25,12 +25,12 @@ const RequestMetaSchema = z.object({
   requestId: z.string().meta({ example: '0f8e5c0e-4b6a-4a8e-9c1d-2f3e4a5b6c7d' }),
 });
 
-/** `{ data, meta }` para recurso único (200, 201, 202). `data` é sempre objeto. */
+/** `{ data, meta }` for a single resource (200, 201, 202). `data` is always an object. */
 export function createSingleResponseSchema<T extends z.ZodObject>(dataSchema: T) {
   return z.object({ data: dataSchema, meta: RequestMetaSchema });
 }
 
-/** `{ data: { items }, meta: { requestId, pagination } }` para listagens paginadas. */
+/** `{ data: { items }, meta: { requestId, pagination } }` for paginated listings. */
 export function createPaginatedResponseSchema<T extends z.ZodType>(itemSchema: T) {
   return z.object({
     data: z.object({ items: z.array(itemSchema) }),

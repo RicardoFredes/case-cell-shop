@@ -1,4 +1,4 @@
-# Atalhos para o ambiente local com Docker Compose. `make` sem alvo lista os comandos.
+# Shortcuts for the local Docker Compose environment. `make` with no target lists the commands.
 COMPOSE := docker compose
 OTLP_JAEGER := http://jaeger:4318
 PNPM_VERSION := $(shell node -p "require('./package.json').packageManager.split('@')[1]" 2>/dev/null)

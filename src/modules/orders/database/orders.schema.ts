@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { check, integer, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
-/** Pedido da loja. Nasce `PENDING` na mesma transação que reserva o estoque; o ERP fatura depois. */
+/** Born `PENDING` in the same transaction that reserves stock; the ERP invoices it later. */
 export const orders = pgTable(
   'orders',
   {
@@ -14,7 +14,7 @@ export const orders = pgTable(
   (table) => [check('orders_total_cents_non_negative', sql`${table.totalCents} >= 0`)],
 );
 
-/** Itens do pedido com o preço congelado no momento do checkout (mudança posterior no ERP não afeta). */
+/** Price is frozen at checkout time (later ERP changes do not affect it). */
 export const orderItems = pgTable(
   'order_items',
   {

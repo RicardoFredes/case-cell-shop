@@ -13,29 +13,29 @@ import * as schema from './schema.js';
 
 const MIGRATIONS_FOLDER = fileURLToPath(new URL('./migrations', import.meta.url));
 
-// Resultado comum aos dois drivers: só `rows`. Evita depender de campos que só um deles tem
-// (`rowCount` no pg, `affectedRows` no PGlite).
+// Result shape common to both drivers: only `rows`. Avoids depending on fields only one of them has
+// (`rowCount` in pg, `affectedRows` in PGlite).
 type Rows<TRow> = { rows: TRow[] };
 interface AppQueryResultHKT extends PgQueryResultHKT {
   type: Rows<this['row']>;
 }
 
-/** Instância Drizzle usada pelos repositórios, igual para PostgreSQL (`pg`) e PGlite. */
+/** Same type for PostgreSQL (`pg`) and PGlite. */
 export type AppDatabase = PgDatabase<AppQueryResultHKT, typeof schema>;
 
 export type Database = {
   db: AppDatabase;
   driver: 'pg' | 'pglite';
-  /** `select 1` com timeout; rejeita se o banco não responder. */
+  /** `select 1` with a timeout; rejects if the database does not answer. */
   ping(): Promise<void>;
-  /** Aplica as migrations pendentes (prefira `migrateDatabase`, que também loga). */
+  /** Prefer `migrateDatabase`, which also logs. */
   migrate(): Promise<void>;
   close(): Promise<void>;
 };
 
 type DatabaseOptions = {
   logger: Logger;
-  /** URL `postgres://`. Sem ela, usa PGlite em memória. */
+  /** `postgres://` URL. Without it, uses in-memory PGlite. */
   url?: string;
   poolMax?: number;
   connectionTimeoutMs?: number;
@@ -52,7 +52,7 @@ function connect(options: DatabaseOptions): Connection {
     return {
       db,
       driver: 'pglite',
-      // O migrator de cada driver exige a instância concreta, por isso é amarrado aqui.
+      // Each driver's migrator requires the concrete instance, so it is bound here.
       migrate: () => migratePglite(db, { migrationsFolder: MIGRATIONS_FOLDER }),
       closeClient: () => client.close(),
     };
@@ -64,7 +64,7 @@ function connect(options: DatabaseOptions): Connection {
     connectionTimeoutMillis: options.connectionTimeoutMs ?? 2_000,
     statement_timeout: options.statementTimeoutMs ?? 5_000,
   });
-  // Conexão ociosa que cai (ex.: Postgres reiniciou) emite erro no pool; sem listener, derruba o processo.
+  // An idle connection that drops (e.g. Postgres restarted) emits an error on the pool; without a listener it crashes the process.
   pool.on('error', (err) => options.logger.error({ event: 'db.pool_error', err }, 'erro em conexão ociosa'));
   const db = drizzlePg(pool, { schema });
   return {
@@ -75,7 +75,7 @@ function connect(options: DatabaseOptions): Connection {
   };
 }
 
-/** Conecta ao banco (PostgreSQL ou PGlite) e valida a conexão antes de devolver (fail fast no boot). */
+/** Validates the connection before returning it (fail fast on boot). */
 export async function createDatabase(options: DatabaseOptions): Promise<Database> {
   const { db, driver, migrate, closeClient } = connect(options);
   const pingTimeoutMs = options.pingTimeoutMs ?? 1_000;
@@ -108,7 +108,6 @@ export async function createDatabase(options: DatabaseOptions): Promise<Database
   return database;
 }
 
-/** Aplica as migrations pendentes de `src/infra/database/migrations`. */
 export async function migrateDatabase(database: Database, logger: Logger): Promise<void> {
   await database.migrate();
 

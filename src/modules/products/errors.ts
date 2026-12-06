@@ -1,9 +1,9 @@
 import { AppError } from '../../shared/errors/index.js';
 
-/** Segundos sugeridos ao cliente antes de tentar de novo (header `Retry-After`). */
+/** Seconds suggested to the client before retrying (`Retry-After` header). */
 const CATALOG_RETRY_AFTER_SECONDS = 5;
 
-/** O ERP (fonte do catálogo e do preço) falhou ou não respondeu no prazo; a vitrine não tem o que mostrar. */
+/** The ERP (source of catalog and price) failed or timed out; the storefront has nothing to show. */
 export class CatalogUnavailableError extends AppError {
   constructor(cause: unknown) {
     super('Catálogo temporariamente indisponível. Tente novamente em instantes.', {

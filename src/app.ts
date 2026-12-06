@@ -15,19 +15,19 @@ import { ProblemDetailsSchema } from './shared/http/schemas/problem-details.sche
 
 export type AppDeps = {
   logger: Logger;
-  /** `ping` para a readiness; `db` para os repositórios dos módulos. */
+  /** `ping` serves readiness; `db` serves the module repositories. */
   database: HealthDeps['database'] & { db: AppDatabase };
-  /** Fonte de catálogo e preço; os módulos que usam o ERP recebem esta instância. */
+  /** Source of truth for catalog and price; every module that talks to the ERP shares this instance. */
   erp: ErpService;
-  /** Prazo da leitura do catálogo no ERP pela vitrine. O padrão vive só no `config.ts`. */
+  /** Storefront deadline for reading the ERP catalog. The default lives only in `config.ts`. */
   erpCatalogTimeoutMs: number;
-  /** Prazo da confirmação de preços no ERP pelo checkout. O padrão vive só no `config.ts`. */
+  /** Checkout deadline for confirming prices in the ERP. The default lives only in `config.ts`. */
   erpPricingTimeoutMs: number;
 };
 
 export function createApp({ logger, database, erp, erpCatalogTimeoutMs, erpPricingTimeoutMs }: AppDeps) {
   const app = new OpenAPIHono({
-    // Falha de validação do zod (body, query, params) vira 422 com erros por campo, via onError.
+    // zod validation failures (body, query, params) become a 422 with per-field errors, via onError.
     defaultHook: (result) => {
       if (!result.success) {
         throw new ValidationError(
@@ -38,7 +38,7 @@ export function createApp({ logger, database, erp, erpCatalogTimeoutMs, erpPrici
     },
   });
 
-  // Ordem importa: o contexto envolve o logger para que toda linha carregue requestId/correlationId.
+  // Order matters: the context wraps the logger so every log line carries requestId/correlationId.
   app.use(requestContext());
   app.use(requestLogger(logger));
   app.onError(globalErrorHandler(logger));
@@ -48,7 +48,7 @@ export function createApp({ logger, database, erp, erpCatalogTimeoutMs, erpPrici
 
   registerHealthRoutes(app, { logger, database });
 
-  // Vitrine: products lê a disponibilidade pela porta StockReader; quem a implementa é o inventory.
+  // Storefront: products reads availability through the StockReader port, implemented by inventory.
   const listProducts = new ListProductsUseCase({
     erp,
     stock: new DrizzleStockRepository(database.db),
@@ -57,7 +57,7 @@ export function createApp({ logger, database, erp, erpCatalogTimeoutMs, erpPrici
   });
   registerProductRoutes(app, { listProducts });
 
-  // Checkout: preço confirmado no ERP; reserva de estoque e pedido numa transação do módulo orders.
+  // Checkout: price confirmed in the ERP; stock reservation and order in a single orders-module transaction.
   const placeOrder = new PlaceOrderUseCase({
     erp,
     orders: new DrizzleOrderRepository(database.db),

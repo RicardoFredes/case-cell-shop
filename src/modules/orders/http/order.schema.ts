@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// Contrato HTTP do checkout. Teto de 100 itens: técnico, contra payload abusivo e transação longa.
+// The 100-item cap is technical: it guards against abusive payloads and long transactions.
 
 const MAX_ITEMS = 100;
 
@@ -18,7 +18,7 @@ const CheckoutItemSchema = z
 export const CheckoutRequestSchema = z
   .object({ items: z.array(CheckoutItemSchema).min(1).max(MAX_ITEMS) })
   .superRefine(({ items }, ctx) => {
-    // Produto repetido: o cliente soma as quantidades num item só; a API não adivinha a intenção.
+    // Repeated product: the client must merge the quantities into one item; the API does not guess intent.
     const seen = new Set<string>();
     items.forEach((item, index) => {
       if (seen.has(item.productId)) {

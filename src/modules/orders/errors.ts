@@ -1,18 +1,18 @@
 import { AppError } from '../../shared/errors/index.js';
 
-/** Segundos sugeridos ao cliente antes de tentar de novo (header `Retry-After`). */
+/** Seconds suggested to the client before retrying (`Retry-After` header). */
 const PRICING_RETRY_AFTER_SECONDS = 5;
 
-/** Item do pedido identificado pela posição no corpo da requisição (para apontar `items.N.*`). */
+/** Identified by its position in the request body, so errors can point to `items.N.*`. */
 export type OrderItemRef = { index: number; productId: string };
 
-/** Preço que o cliente viu diferente do preço atual no ERP. */
+/** The price the customer saw (`expected`) differs from the current ERP price. */
 export type PriceChange = OrderItemRef & { expectedUnitPriceCents: number; currentUnitPriceCents: number };
 
 const formatBrl = (cents: number) =>
   (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-/** Algum item não tem estoque suficiente. Nada do pedido foi reservado (tudo ou nada). */
+/** Nothing in the order was reserved (all or nothing). */
 export class OutOfStockError extends AppError {
   readonly unavailable: OrderItemRef[];
 
@@ -30,7 +30,6 @@ export class OutOfStockError extends AppError {
   }
 }
 
-/** Algum `productId` não existe no ERP. */
 export class ProductNotFoundError extends AppError {
   readonly missing: OrderItemRef[];
 
@@ -49,8 +48,8 @@ export class ProductNotFoundError extends AppError {
 }
 
 /**
- * O preço atual no ERP difere do que o cliente viu. Nada foi reservado: o cliente confirma o novo preço
- * com outro checkout. Garante que ninguém pague um valor diferente do mostrado sem saber.
+ * Nothing was reserved: the customer confirms the new price with another checkout. Guarantees nobody
+ * unknowingly pays an amount different from the one shown.
  */
 export class PriceChangedError extends AppError {
   readonly changes: PriceChange[];
@@ -69,7 +68,7 @@ export class PriceChangedError extends AppError {
   }
 }
 
-/** O ERP (fonte do preço) falhou ou não respondeu no prazo; o checkout não cobra preço que não confirmou. */
+/** The ERP (source of price) failed or timed out; checkout never charges a price it has not confirmed. */
 export class PricingUnavailableError extends AppError {
   constructor(cause: unknown) {
     super('Não foi possível confirmar os preços agora. Tente novamente em instantes.', {

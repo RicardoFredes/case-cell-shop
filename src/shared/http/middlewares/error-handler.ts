@@ -8,7 +8,7 @@ import { getRequestContext } from '../context/request-context.js';
 import { PROBLEM_CONTENT_TYPE, type ProblemDetails } from '../schemas/problem-details.schema.js';
 
 type ProblemInput = Pick<ProblemDetails, 'status' | 'code' | 'detail' | 'errors'> & {
-  /** Ausentes em erros HTTP genéricos: viram `about:blank` e a frase padrão do status. */
+  /** Absent for generic HTTP errors: they become `about:blank` and the default status phrase. */
   type?: string;
   title?: string;
   retryAfterSeconds?: number;
@@ -32,10 +32,10 @@ function problem(c: Context, input: ProblemInput): Response {
   return c.body(JSON.stringify(body), input.status as ContentfulStatusCode, headers);
 }
 
-// O validator do Hono sinaliza corpo JSON ilegível só por esta mensagem (HTTPException 400).
+// Hono's validator signals an unparseable JSON body only through this message (HTTPException 400).
 const MALFORMED_JSON_MESSAGE = 'Malformed JSON';
 
-/** Converte qualquer erro em Problem Details; erro inesperado é logado e não vaza mensagem interna. */
+/** Turns any error into Problem Details; an unexpected error is logged and never leaks its internal message. */
 export function globalErrorHandler(logger: Logger): ErrorHandler {
   return (err, c) => {
     if (err instanceof AppError) {

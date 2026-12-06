@@ -2,8 +2,8 @@ import { sql } from 'drizzle-orm';
 import { check, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 
 /**
- * Disponibilidade vendável da loja, por produto do ERP. É a única fonte de estoque: a vitrine mostra e o
- * checkout decide pela reserva atômica. O `check` é a rede de segurança contra estoque negativo.
+ * Sellable availability per ERP product. The single source of stock: the storefront displays it and
+ * checkout decides through the atomic reservation. The `check` is the safety net against negative stock.
  */
 export const productStock = pgTable(
   'product_stock',

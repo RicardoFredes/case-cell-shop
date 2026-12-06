@@ -9,7 +9,7 @@ export const FieldErrorSchema = z
   })
   .meta({ id: 'FieldError' });
 
-/** Corpo de erro padrão (RFC 9457), com as extensões `code`, `requestId`, `correlationId` e `errors`. */
+/** RFC 9457 body, with the `code`, `requestId`, `correlationId` and `errors` extensions. */
 export const ProblemDetailsSchema = z
   .object({
     type: z.string().meta({

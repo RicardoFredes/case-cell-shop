@@ -5,7 +5,6 @@ import { listProductsRoute } from './products.openapi.js';
 
 export type ProductRoutesDeps = { listProducts: Pick<ListProductsUseCase, 'execute'> };
 
-/** `GET /products`. Rota fina: valida, chama o caso de uso e responde no envelope paginado. */
 export function registerProductRoutes(app: OpenAPIHono, { listProducts }: ProductRoutesDeps): void {
   app.openapi(listProductsRoute, async (c) => {
     const { page, limit } = c.req.valid('query');

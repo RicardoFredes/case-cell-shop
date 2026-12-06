@@ -2,14 +2,14 @@ import type { z } from 'zod';
 import { createPaginatedResponseSchema, createSingleResponseSchema } from '../schemas/envelope.schema.js';
 import { PROBLEM_CONTENT_TYPE, ProblemDetailsSchema } from '../schemas/problem-details.schema.js';
 
-// Respostas reutilizáveis do `createRoute`: o contrato de cada rota declara só status e descrição.
+// Reusable `createRoute` responses, so each route contract declares only status and description.
 
 const RETRY_AFTER_HEADER = {
   description: 'Segundos até tentar de novo',
   schema: { type: 'integer' as const },
 };
 
-/** `200` de listagem no envelope paginado (`data.items` + `meta.pagination`). */
+/** `200` listing in the paginated envelope (`data.items` + `meta.pagination`). */
 export function paginatedResponse<T extends z.ZodType>(itemSchema: T, description: string) {
   return {
     description,
@@ -17,7 +17,7 @@ export function paginatedResponse<T extends z.ZodType>(itemSchema: T, descriptio
   };
 }
 
-/** `202` de processamento assíncrono (`data` + `meta`), com `Location` apontando onde acompanhar. */
+/** `202` for async processing (`data` + `meta`), with `Location` pointing to where to follow it. */
 export function acceptedResponse<T extends z.ZodObject>(dataSchema: T, description: string) {
   return {
     description,
@@ -28,7 +28,7 @@ export function acceptedResponse<T extends z.ZodObject>(dataSchema: T, descripti
   };
 }
 
-/** Erro em Problem Details (RFC 9457); `retryAfter` declara o header `Retry-After` (ex.: `503`). */
+/** Problem Details error (RFC 9457); `retryAfter` declares the `Retry-After` header (e.g. `503`). */
 export function problemResponse(description: string, { retryAfter = false } = {}) {
   return {
     description,

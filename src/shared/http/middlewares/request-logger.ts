@@ -1,10 +1,9 @@
 import type { MiddlewareHandler } from 'hono';
 import type { Logger } from '../../../infra/telemetry/logger.js';
 
-// Health e readiness rodam a cada poucos segundos (Docker, orquestrador): ficam em debug para não poluir.
+// Health and readiness are polled every few seconds (Docker, orchestrator): log them at debug to avoid noise.
 const QUIET_PATHS = new Set(['/health', '/ready']);
 
-/** Loga uma linha por requisição concluída, com rota, status e duração. */
 export function requestLogger(logger: Logger): MiddlewareHandler {
   return async (c, next) => {
     const start = performance.now();

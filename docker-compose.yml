@@ -2,7 +2,7 @@ name: case-cell-shop
 
 services:
   # ==========================================
-  # CORE (Sobe por padrão com: docker compose up)
+  # CORE (started by default with: docker compose up)
   # ==========================================
   api:
     build:
@@ -16,9 +16,9 @@ services:
       PORT: 3000
       DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-app_db}
       OTEL_SERVICE_NAME: case-cell-shop
-      # URL base: o SDK acrescenta /v1/traces. Vazio desliga a exportação (o make up-obs liga o Jaeger).
+      # Base URL: the SDK appends /v1/traces. Empty disables export (make up-obs points it at Jaeger).
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-      # Variáveis já preparadas para os serviços futuros:
+      # Variables already wired for the future services:
       REDIS_URL: redis://redis:6379
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}@rabbitmq:5672
     depends_on:
@@ -47,21 +47,21 @@ services:
       - app-network
 
   # ==========================================
-  # OBSERVABILIDADE (Opcional: --profile observability)
+  # OBSERVABILITY (optional: --profile observability)
   # ==========================================
   jaeger:
     image: jaegertracing/all-in-one:latest
     profiles: ["observability"]
     ports:
-      - "16686:16686" # UI Web para visualizar os traces
-      - "4318:4318"   # Porta OTLP HTTP (compatível com o mesmo exportador do Datadog)
+      - "16686:16686" # Web UI for browsing traces
+      - "4318:4318"   # OTLP HTTP port (same exporter works with Datadog)
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
     networks:
       - app-network
 
   # ==========================================
-  # SERVIÇOS FUTUROS (Opcional: --profile full)
+  # FUTURE SERVICES (optional: --profile full)
   # ==========================================
   redis:
     image: redis:7-alpine
@@ -85,8 +85,8 @@ services:
     profiles: ["full", "queue"]
     restart: unless-stopped
     ports:
-      - "5672:5672"   # Porta AMQP (aplicação)
-      - "15672:15672" # Painel Web Management (guest / guest)
+      - "5672:5672"   # AMQP port (application)
+      - "15672:15672" # Management web UI (guest / guest)
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-guest}

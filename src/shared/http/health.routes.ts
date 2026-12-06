@@ -7,7 +7,7 @@ import { problemResponse } from './openapi/responses.js';
 
 export type HealthDeps = {
   logger: Logger;
-  /** Só o necessário para a readiness: o banco responde? */
+  /** Only what readiness needs: does the database answer? */
   database: { ping(): Promise<void> };
 };
 
@@ -62,7 +62,7 @@ const readyRoute = createRoute({
   },
 });
 
-/** `/health` (liveness) e `/ready` (readiness). Sem envelope: quem consome é a infraestrutura. */
+/** No envelope: the consumer is the infrastructure, not API clients. */
 export function registerHealthRoutes(app: OpenAPIHono, { logger, database }: HealthDeps): void {
   app.openapi(healthRoute, (c) => c.json({ status: 'ok' as const, uptimeSeconds: process.uptime() }, 200));
 

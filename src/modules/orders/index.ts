@@ -1,4 +1,3 @@
-// API pública do módulo orders (checkout e pedidos).
 export { orderItems, orders } from './database/orders.schema.js';
 export {
   type OrderItemRef,

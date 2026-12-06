@@ -5,7 +5,6 @@ import { checkoutRoute } from './orders.openapi.js';
 
 export type OrderRoutesDeps = { placeOrder: Pick<PlaceOrderUseCase, 'execute'> };
 
-/** `POST /checkout`. Rota fina: valida, chama o caso de uso e responde `202` com `Location` do status. */
 export function registerOrderRoutes(app: OpenAPIHono, { placeOrder }: OrderRoutesDeps): void {
   app.openapi(checkoutRoute, async (c) => {
     const { items } = c.req.valid('json');

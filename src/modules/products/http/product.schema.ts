@@ -1,7 +1,5 @@
 import { z } from 'zod';
 
-// Contrato HTTP do recurso produto (como sai na vitrine), separado da operação que o devolve.
-
 const ProductImageSchema = z
   .object({
     url: z

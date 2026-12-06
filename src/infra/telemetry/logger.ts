@@ -6,13 +6,13 @@ export type Logger = pino.Logger;
 type LoggerOptions = {
   level: Level | 'silent';
   service: string;
-  /** Destino alternativo (ex.: captura em testes). Padrão: stdout. */
+  /** Alternative destination (e.g. capture in tests). Defaults to stdout. */
   destination?: DestinationStream;
 };
 
 /**
- * Logger JSON estruturado. O mixin injeta `requestId` e `correlationId` da requisição corrente
- * (AsyncLocalStorage) em toda linha, sem precisar repassar o contexto manualmente.
+ * The mixin injects the current request's `requestId` and `correlationId` (AsyncLocalStorage) into every
+ * line, so the context never has to be passed around by hand.
  */
 export function createLogger({ level, service, destination }: LoggerOptions): Logger {
   return pino(
