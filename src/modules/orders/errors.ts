@@ -1,5 +1,5 @@
-import { AppError, NotFoundError } from '../../shared/errors/index.js';
-import { formatBrl } from '../../shared/format/currency.js';
+import { AppError, NotFoundError } from '@/shared/errors/index.js';
+import { formatBrl } from '@/shared/format/currency.js';
 
 /** Seconds suggested to the client before retrying (`Retry-After` header). */
 const PRICING_RETRY_AFTER_SECONDS = 5;

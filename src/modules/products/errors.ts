@@ -1,4 +1,4 @@
-import { AppError } from '../../shared/errors/index.js';
+import { AppError } from '@/shared/errors/index.js';
 
 /** Seconds suggested to the client before retrying (`Retry-After` header). */
 const CATALOG_RETRY_AFTER_SECONDS = 5;

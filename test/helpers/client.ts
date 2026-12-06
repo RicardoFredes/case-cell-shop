@@ -1,4 +1,4 @@
-import type { createApp } from '../../src/app.js';
+import type { createApp } from '@/app.js';
 
 type App = ReturnType<typeof createApp>;
 

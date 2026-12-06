@@ -2,10 +2,10 @@ import { STATUS_CODES } from 'node:http';
 import type { Context, ErrorHandler, NotFoundHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import type { Logger } from '../../../infra/telemetry/logger.js';
-import { AppError } from '../../errors/index.js';
-import { getRequestContext } from '../context/request-context.js';
-import { PROBLEM_CONTENT_TYPE, type ProblemDetails } from '../schemas/problem-details.schema.js';
+import type { Logger } from '@/infra/telemetry/logger.js';
+import { AppError } from '@/shared/errors/index.js';
+import { getRequestContext } from '@/shared/http/context/request-context.js';
+import { PROBLEM_CONTENT_TYPE, type ProblemDetails } from '@/shared/http/schemas/problem-details.schema.js';
 
 type ProblemInput = Pick<ProblemDetails, 'status' | 'code' | 'detail' | 'errors'> & {
   /** Absent for generic HTTP errors: they become `about:blank` and the default status phrase. */

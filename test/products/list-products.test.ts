@@ -1,9 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Cache } from '../../src/infra/cache/index.js';
-import type { Database } from '../../src/infra/database/client.js';
-import { CATALOG_SEED, type ErpService, FakeErpService } from '../../src/infra/erp/index.js';
-import { productStock, seedStock } from '../../src/modules/inventory/index.js';
+import type { Cache } from '@/infra/cache/index.js';
+import type { Database } from '@/infra/database/client.js';
+import { CATALOG_SEED, type ErpService, FakeErpService } from '@/infra/erp/index.js';
+import { productStock, seedStock } from '@/modules/inventory/index.js';
 import { createTestApp } from '../helpers/app.js';
 import { createTestDatabase } from '../helpers/database.js';
 import { makeErpDouble, seedProduct } from '../helpers/erp.js';

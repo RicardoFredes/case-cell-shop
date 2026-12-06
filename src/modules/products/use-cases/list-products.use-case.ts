@@ -3,13 +3,13 @@ import {
   type Cache,
   type CacheStrategy,
   cacheEntryTtlMs,
-} from '../../../infra/cache/index.js';
-import type { ErpProduct, ErpProductImage, ErpService } from '../../../infra/erp/index.js';
-import type { Logger } from '../../../infra/telemetry/logger.js';
-import { backoffDelayMs } from '../../../shared/async/backoff.js';
-import { TimeoutError, withTimeout } from '../../../shared/async/with-timeout.js';
-import type { StockReader } from '../../inventory/index.js';
-import { CatalogUnavailableError } from '../errors.js';
+} from '@/infra/cache/index.js';
+import type { ErpProduct, ErpProductImage, ErpService } from '@/infra/erp/index.js';
+import type { Logger } from '@/infra/telemetry/logger.js';
+import type { StockReader } from '@/modules/inventory/index.js';
+import { CatalogUnavailableError } from '@/modules/products/errors.js';
+import { backoffDelayMs } from '@/shared/async/backoff.js';
+import { TimeoutError, withTimeout } from '@/shared/async/with-timeout.js';
 
 export type ListProductsInput = { page: number; limit: number };
 

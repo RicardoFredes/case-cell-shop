@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Database } from '../../src/infra/database/client.js';
+import type { Database } from '@/infra/database/client.js';
 import {
   DrizzleStockRepository,
   productStock,
   type StockSeedEntry,
   seedStock,
-} from '../../src/modules/inventory/index.js';
+} from '@/modules/inventory/index.js';
 import { createTestDatabase } from '../helpers/database.js';
 
 const makeStockEntries = (): StockSeedEntry[] => [

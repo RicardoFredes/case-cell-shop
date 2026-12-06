@@ -1,11 +1,11 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
-import { requireRequestContext } from '../../../shared/http/context/request-context.js';
-import { HttpResponse } from '../../../shared/http/helpers/response.helper.js';
-import { validationHook } from '../../../shared/http/validation-hook.js';
-import { IdempotencyKeyInvalidError, IdempotencyKeyMissingError } from '../errors.js';
-import { isFinalStatus } from '../order-status.js';
-import type { GetOrderStatusUseCase } from '../use-cases/get-order-status.use-case.js';
-import type { PlaceOrderUseCase } from '../use-cases/place-order.use-case.js';
+import { IdempotencyKeyInvalidError, IdempotencyKeyMissingError } from '@/modules/orders/errors.js';
+import { isFinalStatus } from '@/modules/orders/order-status.js';
+import type { GetOrderStatusUseCase } from '@/modules/orders/use-cases/get-order-status.use-case.js';
+import type { PlaceOrderUseCase } from '@/modules/orders/use-cases/place-order.use-case.js';
+import { requireRequestContext } from '@/shared/http/context/request-context.js';
+import { HttpResponse } from '@/shared/http/helpers/response.helper.js';
+import { validationHook } from '@/shared/http/validation-hook.js';
 import { checkoutRoute, orderStatusRoute } from './orders.openapi.js';
 
 export type OrderRoutesDeps = {

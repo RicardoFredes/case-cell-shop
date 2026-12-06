@@ -1,6 +1,9 @@
 import type { z } from 'zod';
-import { createPaginatedResponseSchema, createSingleResponseSchema } from '../schemas/envelope.schema.js';
-import { PROBLEM_CONTENT_TYPE, ProblemDetailsSchema } from '../schemas/problem-details.schema.js';
+import {
+  createPaginatedResponseSchema,
+  createSingleResponseSchema,
+} from '@/shared/http/schemas/envelope.schema.js';
+import { PROBLEM_CONTENT_TYPE, ProblemDetailsSchema } from '@/shared/http/schemas/problem-details.schema.js';
 
 // Reusable `createRoute` responses, so each route contract declares only status and description.
 

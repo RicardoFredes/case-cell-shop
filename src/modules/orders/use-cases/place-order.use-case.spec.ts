@@ -1,16 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeErpProduct } from '../../../../test/helpers/erp-product.js';
-import { createTestLogger } from '../../../../test/helpers/logger.js';
-import type { ErpService } from '../../../infra/erp/index.js';
-import { TimeoutError } from '../../../shared/async/with-timeout.js';
+import type { ErpService } from '@/infra/erp/index.js';
 import {
   IdempotencyKeyReusedError,
   OutOfStockError,
   PriceChangedError,
   PricingUnavailableError,
   ProductNotFoundError,
-} from '../errors.js';
-import type { OrderRepository, PlacedOrder, StoredOrder } from '../repositories/order.repository.js';
+} from '@/modules/orders/errors.js';
+import type {
+  OrderRepository,
+  PlacedOrder,
+  StoredOrder,
+} from '@/modules/orders/repositories/order.repository.js';
+import { TimeoutError } from '@/shared/async/with-timeout.js';
+import { makeErpProduct } from '../../../../test/helpers/erp-product.js';
+import { createTestLogger } from '../../../../test/helpers/logger.js';
 import { type PlaceOrderInput, PlaceOrderUseCase } from './place-order.use-case.js';
 
 const ERP_TIMEOUT_MS = 100;

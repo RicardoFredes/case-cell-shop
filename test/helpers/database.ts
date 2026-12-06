@@ -1,5 +1,5 @@
-import { createDatabase, type Database, migrateDatabase } from '../../src/infra/database/client.js';
-import { createLogger } from '../../src/infra/telemetry/logger.js';
+import { createDatabase, type Database, migrateDatabase } from '@/infra/database/client.js';
+import { createLogger } from '@/infra/telemetry/logger.js';
 
 /** In-memory PGlite, isolated per call and already migrated. Close it with `close()` when the test ends. */
 export async function createTestDatabase(): Promise<Database> {

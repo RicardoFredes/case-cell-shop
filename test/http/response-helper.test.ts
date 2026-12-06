@@ -1,10 +1,10 @@
 import { z } from '@hono/zod-openapi';
 import { describe, expect, it } from 'vitest';
-import { HttpResponse } from '../../src/shared/http/helpers/response.helper.js';
+import { HttpResponse } from '@/shared/http/helpers/response.helper.js';
 import {
   createPaginatedResponseSchema,
   createSingleResponseSchema,
-} from '../../src/shared/http/schemas/envelope.schema.js';
+} from '@/shared/http/schemas/envelope.schema.js';
 import { createTestApp } from '../helpers/app.js';
 
 const Item = z.object({ id: z.string(), name: z.string() });

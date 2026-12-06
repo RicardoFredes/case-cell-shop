@@ -1,4 +1,4 @@
-import { createLogger } from '../../src/infra/telemetry/logger.js';
+import { createLogger } from '@/infra/telemetry/logger.js';
 
 export type LogLine = Record<string, unknown> & { level: string; message?: string; msg?: string };
 

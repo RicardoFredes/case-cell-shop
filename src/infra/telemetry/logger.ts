@@ -1,5 +1,5 @@
 import { type DestinationStream, type Level, pino } from 'pino';
-import { getRequestContext } from '../../shared/http/context/request-context.js';
+import { getRequestContext } from '@/shared/http/context/request-context.js';
 
 export type Logger = pino.Logger;
 

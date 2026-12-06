@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from 'hono';
-import type { Logger } from '../../../infra/telemetry/logger.js';
+import type { Logger } from '@/infra/telemetry/logger.js';
 
 // Health and readiness are polled every few seconds (Docker, orchestrator): log them at debug to avoid noise.
 const QUIET_PATHS = new Set(['/health', '/ready']);

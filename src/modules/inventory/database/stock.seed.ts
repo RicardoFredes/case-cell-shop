@@ -1,4 +1,4 @@
-import type { Database } from '../../../infra/database/client.js';
+import type { Database } from '@/infra/database/client.js';
 import { productStock } from './stock.schema.js';
 
 export type StockSeedEntry = { productId: string; available: number };

@@ -1,5 +1,5 @@
-import { OrderNotFoundError } from '../errors.js';
-import type { OrderRepository, PlacedOrder } from '../repositories/order.repository.js';
+import { OrderNotFoundError } from '@/modules/orders/errors.js';
+import type { OrderRepository, PlacedOrder } from '@/modules/orders/repositories/order.repository.js';
 
 export type GetOrderStatusInput = { orderId: string };
 

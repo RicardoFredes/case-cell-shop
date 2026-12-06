@@ -118,6 +118,13 @@ para o destino que diz quem pode reusá-la:
 - [ ] Dentro do arquivo, sem repetição: projeção de `select` e mapeamento de linha repetidos viram uma
       constante e uma função `to<Tipo>` no próprio arquivo.
 
+## Imports
+
+- [ ] Arquivo de `src/` fora do diretório atual: alias `@/` (`@/infra/database/client.js`), nunca
+      `../`. Mesmo diretório: `./`. Helper de `test/helpers/` continua relativo (o alias só cobre `src/`).
+- [ ] Mantenha a extensão `.js` (ESM com `NodeNext`). O `tsc` não reescreve o alias: o `tsc-alias` do
+      `pnpm build` faz isso no `dist/`; o `tsx` e o vitest (`resolve.tsconfigPaths`) leem o `tsconfig`.
+
 ## Antipadrões (recuse)
 
 - Camada, interface ou classe que só repassa chamada, criada "para o futuro".

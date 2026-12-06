@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { createDatabase, migrateDatabase } from '../../src/infra/database/client.js';
+import { createDatabase, migrateDatabase } from '@/infra/database/client.js';
 import { createTestDatabase } from '../helpers/database.js';
 import { createTestLogger } from '../helpers/logger.js';
 

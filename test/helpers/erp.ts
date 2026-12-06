@@ -1,4 +1,4 @@
-import { CATALOG_SEED, type ErpProduct, type ErpService } from '../../src/infra/erp/index.js';
+import { CATALOG_SEED, type ErpProduct, type ErpService } from '@/infra/erp/index.js';
 
 /** ERP seed product by position; fails early if the seed shrinks. */
 export const seedProduct = (index: number): ErpProduct => {

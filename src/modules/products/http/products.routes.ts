@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
-import { HttpResponse } from '../../../shared/http/helpers/response.helper.js';
-import type { ListProductsUseCase } from '../use-cases/list-products.use-case.js';
+import type { ListProductsUseCase } from '@/modules/products/use-cases/list-products.use-case.js';
+import { HttpResponse } from '@/shared/http/helpers/response.helper.js';
 import { listProductsRoute } from './products.openapi.js';
 
 export type ProductRoutesDeps = { listProducts: Pick<ListProductsUseCase, 'execute'> };

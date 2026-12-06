@@ -1,4 +1,4 @@
-import type { ErpProduct } from '../../src/infra/erp/index.js';
+import type { ErpProduct } from '@/infra/erp/index.js';
 
 /**
  * Valid ERP product for tests; each test changes only the field that matters to it. The only place to

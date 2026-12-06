@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Database } from '../../src/infra/database/client.js';
-import { outboxEvents } from '../../src/infra/database/schema.js';
-import { type ErpService, FakeErpService } from '../../src/infra/erp/index.js';
-import { productStock, seedStock } from '../../src/modules/inventory/index.js';
+import type { Database } from '@/infra/database/client.js';
+import { outboxEvents } from '@/infra/database/schema.js';
+import { type ErpService, FakeErpService } from '@/infra/erp/index.js';
+import { productStock, seedStock } from '@/modules/inventory/index.js';
 import { createTestApp } from '../helpers/app.js';
 import type { TestClient } from '../helpers/client.js';
 import { createTestDatabase } from '../helpers/database.js';

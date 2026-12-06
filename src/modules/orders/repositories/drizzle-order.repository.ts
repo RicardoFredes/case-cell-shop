@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, gte, sql } from 'drizzle-orm';
-import type { AppDatabase } from '../../../infra/database/client.js';
-import { isUniqueViolation } from '../../../infra/database/errors.js';
-import { outboxEvents } from '../../../infra/database/outbox.schema.js';
-import { compareStrings } from '../../../shared/collections/compare.js';
-import { productStock } from '../../inventory/index.js';
-import { orderItems, orders } from '../database/orders.schema.js';
-import { IdempotencyKeyReusedError, type OrderItemRef, OutOfStockError } from '../errors.js';
-import { ORDER_PLACED, type OrderPlacedEvent } from '../events/order-placed.event.js';
+import type { AppDatabase } from '@/infra/database/client.js';
+import { isUniqueViolation } from '@/infra/database/errors.js';
+import { outboxEvents } from '@/infra/database/outbox.schema.js';
+import { productStock } from '@/modules/inventory/index.js';
+import { orderItems, orders } from '@/modules/orders/database/orders.schema.js';
+import { IdempotencyKeyReusedError, type OrderItemRef, OutOfStockError } from '@/modules/orders/errors.js';
+import { ORDER_PLACED, type OrderPlacedEvent } from '@/modules/orders/events/order-placed.event.js';
+import { compareStrings } from '@/shared/collections/compare.js';
 import type {
   NewOrder,
   OrderRepository,

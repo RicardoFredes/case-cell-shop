@@ -1,7 +1,7 @@
 import { createRoute, type OpenAPIHono } from '@hono/zod-openapi';
 import { z } from 'zod';
-import type { Logger } from '../../infra/telemetry/logger.js';
-import { AppError } from '../errors/index.js';
+import type { Logger } from '@/infra/telemetry/logger.js';
+import { AppError } from '@/shared/errors/index.js';
 import { CORRELATION_ID_HEADER, REQUEST_ID_HEADER } from './middlewares/request-context.js';
 import { problemResponse } from './openapi/responses.js';
 

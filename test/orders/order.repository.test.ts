@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Database } from '../../src/infra/database/client.js';
-import { outboxEvents } from '../../src/infra/database/schema.js';
-import { productStock, seedStock } from '../../src/modules/inventory/index.js';
+import type { Database } from '@/infra/database/client.js';
+import { outboxEvents } from '@/infra/database/schema.js';
+import { productStock, seedStock } from '@/modules/inventory/index.js';
 import {
   DrizzleOrderRepository,
   IdempotencyKeyReusedError,
@@ -11,7 +11,7 @@ import {
   OutOfStockError,
   orderItems,
   orders,
-} from '../../src/modules/orders/index.js';
+} from '@/modules/orders/index.js';
 import { createTestDatabase } from '../helpers/database.js';
 
 const ORDER_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';

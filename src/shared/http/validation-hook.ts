@@ -1,5 +1,5 @@
 import type { ZodError } from 'zod';
-import { ValidationError } from '../errors/index.js';
+import { ValidationError } from '@/shared/errors/index.js';
 
 /** Turns zod issues into a 422 `ValidationError` with one entry per field (`items.0.quantity`). */
 export function toValidationError(error: ZodError): ValidationError {

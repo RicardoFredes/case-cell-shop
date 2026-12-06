@@ -1,5 +1,5 @@
 import { createRoute } from '@hono/zod-openapi';
-import { acceptedResponse, okResponse, problemResponse } from '../../../shared/http/openapi/responses.js';
+import { acceptedResponse, okResponse, problemResponse } from '@/shared/http/openapi/responses.js';
 import {
   CheckoutRequestSchema,
   IdempotencyHeadersSchema,

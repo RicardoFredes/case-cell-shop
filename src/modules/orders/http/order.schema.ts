@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ORDER_STATUSES } from '../order-status.js';
+import { ORDER_STATUSES } from '@/modules/orders/order-status.js';
 
 // The 100-item cap is technical: it guards against abusive payloads and long transactions.
 

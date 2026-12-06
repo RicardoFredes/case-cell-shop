@@ -7,8 +7,8 @@ import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
 import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator';
 import pg from 'pg';
-import { withTimeout } from '../../shared/async/with-timeout.js';
-import type { Logger } from '../telemetry/logger.js';
+import type { Logger } from '@/infra/telemetry/logger.js';
+import { withTimeout } from '@/shared/async/with-timeout.js';
 import * as schema from './schema.js';
 
 // <root>/db/migrations, three levels up from both src/infra/database/ (tsx) and dist/infra/database/ (build).

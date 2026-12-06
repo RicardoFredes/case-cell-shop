@@ -1,7 +1,7 @@
-import { type AppDeps, createApp } from '../../src/app.js';
-import { MemoryCache } from '../../src/infra/cache/index.js';
-import type { AppDatabase } from '../../src/infra/database/client.js';
-import { FakeErpService } from '../../src/infra/erp/index.js';
+import { type AppDeps, createApp } from '@/app.js';
+import { MemoryCache } from '@/infra/cache/index.js';
+import type { AppDatabase } from '@/infra/database/client.js';
+import { FakeErpService } from '@/infra/erp/index.js';
 import { createTestClient } from './client.js';
 import { healthyDatabase } from './database.js';
 import { createTestLogger } from './logger.js';

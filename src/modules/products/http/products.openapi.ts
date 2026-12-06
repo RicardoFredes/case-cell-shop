@@ -1,7 +1,7 @@
 import { createRoute } from '@hono/zod-openapi';
 import { z } from 'zod';
-import { paginatedResponse, problemResponse } from '../../../shared/http/openapi/responses.js';
-import { PaginationQuerySchema } from '../../../shared/http/schemas/envelope.schema.js';
+import { paginatedResponse, problemResponse } from '@/shared/http/openapi/responses.js';
+import { PaginationQuerySchema } from '@/shared/http/schemas/envelope.schema.js';
 import { ProductSchema } from './product.schema.js';
 
 const CatalogCacheMetaSchema = z

@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { ErpProduct, ErpService } from '../../../infra/erp/index.js';
-import type { Logger } from '../../../infra/telemetry/logger.js';
-import { TimeoutError, withTimeout } from '../../../shared/async/with-timeout.js';
+import type { ErpProduct, ErpService } from '@/infra/erp/index.js';
+import type { Logger } from '@/infra/telemetry/logger.js';
 import {
   IdempotencyKeyReusedError,
   type OrderItemRef,
@@ -10,8 +9,13 @@ import {
   PriceChangedError,
   PricingUnavailableError,
   ProductNotFoundError,
-} from '../errors.js';
-import type { NewOrderItem, OrderRepository, PlaceOrderResult } from '../repositories/order.repository.js';
+} from '@/modules/orders/errors.js';
+import type {
+  NewOrderItem,
+  OrderRepository,
+  PlaceOrderResult,
+} from '@/modules/orders/repositories/order.repository.js';
+import { TimeoutError, withTimeout } from '@/shared/async/with-timeout.js';
 
 export type PlaceOrderItemInput = {
   productId: string;

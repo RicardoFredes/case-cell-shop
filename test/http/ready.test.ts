@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { TimeoutError } from '../../src/shared/async/with-timeout.js';
+import { TimeoutError } from '@/shared/async/with-timeout.js';
 import { createTestApp, type TestAppOverrides } from '../helpers/app.js';
 import { createTestDatabase } from '../helpers/database.js';
 

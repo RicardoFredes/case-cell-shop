@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
-import { requireRequestContext } from '../context/request-context.js';
-import type { PaginationMeta } from '../schemas/envelope.schema.js';
+import { requireRequestContext } from '@/shared/http/context/request-context.js';
+import type { PaginationMeta } from '@/shared/http/schemas/envelope.schema.js';
 
 type PaginationInput = { page: number; limit: number; totalItems: number };
 

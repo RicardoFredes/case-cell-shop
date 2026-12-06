@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { OrderNotFoundError } from '../errors.js';
-import type { OrderRepository, PlacedOrder } from '../repositories/order.repository.js';
+import { OrderNotFoundError } from '@/modules/orders/errors.js';
+import type { OrderRepository, PlacedOrder } from '@/modules/orders/repositories/order.repository.js';
 import { GetOrderStatusUseCase } from './get-order-status.use-case.js';
 
 const ORDER_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';

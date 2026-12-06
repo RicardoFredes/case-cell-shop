@@ -1,6 +1,6 @@
 import { inArray } from 'drizzle-orm';
-import type { AppDatabase } from '../../../infra/database/client.js';
-import { productStock } from '../database/stock.schema.js';
+import type { AppDatabase } from '@/infra/database/client.js';
+import { productStock } from '@/modules/inventory/database/stock.schema.js';
 import type { StockReader } from './stock.repository.js';
 
 /** Only the owning module writes SQL against `product_stock`. */

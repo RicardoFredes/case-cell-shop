@@ -1,5 +1,5 @@
-import type { Currency } from '../currency.js';
-import type { OrderStatus } from '../order-status.js';
+import type { Currency } from '@/modules/orders/currency.js';
+import type { OrderStatus } from '@/modules/orders/order-status.js';
 
 export type NewOrderItem = { productId: string; quantity: number; unitPriceCents: number };
 
