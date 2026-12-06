@@ -85,6 +85,9 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
   para qualquer agente, não só para o Claude Code.
 - Código, identificadores, nomes de arquivo, nomes de testes (`describe`/`it`), comentários no código e
   `title` dos Problem Details em inglês; docs, logs e mensagens de erro (`detail`) em português.
+- **Termos técnicos em inglês no texto em português** (prompts, README, `PROMPTS.md`): o termo que os devs
+  usam em inglês não é traduzido. Ex.: queue, consumer, retry, attempt, delay, backoff, claim, delivery,
+  request, timeout, cache, fallback, lock, batch, payload, shutdown, loop. A prosa continua em português.
 - **Comentário só para o que o código não diz:** o porquê de uma decisão, uma regra que não pode ser
   quebrada (ordem de lock, atomicidade, idempotência) ou um contrato que o tipo não expressa. Não comente
   o que o nome já diz nem conte história do processo (passo, prompt, "entra depois"): isso fica no commit
