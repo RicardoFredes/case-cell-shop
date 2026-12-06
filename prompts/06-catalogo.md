@@ -39,10 +39,11 @@ a disponibilidade dos itens da página (uma consulta com `IN`, nunca uma por ite
   precisa dela dentro da transação de `placeOrder`, por isso o schema é público e os repositórios não são.
 
 ### 3. Seed do estoque (só dev/demo)
-- `src/infra/database/seed.ts`:
+- `src/modules/products/database/stock.seed.ts` (no módulo dono da tabela; a infra não conhece módulos):
   - `seedStock(database, entries)` insere com `on conflict do nothing`. Reiniciar a API com PostgreSQL
     real **não** repõe o estoque vendido.
-  - `buildStockSeed(products)` (função pura) gera as entradas a partir do `CATALOG_SEED`.
+  - `buildStockSeed(products)` (função pura) gera as entradas a partir do catálogo recebido; o módulo
+    não importa o `CATALOG_SEED`, quem o entrega é o `server.ts`.
 - As quantidades saem de uma regra determinística sobre o catálogo, para a demo ter todos os casos:
   - a maioria com `50`;
   - alguns com `0` (esgotados);
@@ -55,11 +56,12 @@ a disponibilidade dos itens da página (uma consulta com `IN`, nunca uma por ite
 ```text
 src/modules/products/
 ├── database/stock.schema.ts
+├── database/stock.seed.ts               # seedStock, buildStockSeed
 ├── repositories/stock.repository.ts     # DrizzleStockRepository
 ├── use-cases/list-products.use-case.ts  # ListProductsUseCase + porta StockReader
 ├── http/products.routes.ts              # GET /products
 ├── errors.ts                            # CatalogUnavailableError
-└── index.ts                             # registerProductRoutes, ListProductsUseCase, schema, tipos
+└── index.ts                             # registerProductRoutes, ListProductsUseCase, schema, seed, tipos
 ```
 
 **Dependências do caso de uso** (só o que ele usa):
@@ -131,7 +133,7 @@ que só termina quando o `signal` aborta), já que o `FakeErpService` não simul
 - ERP que lança erro → `CatalogUnavailableError` e log `products.catalog_unavailable`.
 - Sucesso gera `products.listed` com `durationMs` e `erpDurationMs`.
 
-**Regra da seed, unidade** (`src/infra/database/seed.spec.ts`):
+**Regra da seed, unidade** (`src/modules/products/database/stock.seed.spec.ts`):
 - `buildStockSeed` é determinística, cobre `50`, `0`, `1` a `3` e deixa exatamente um id sem entrada.
 
 **Erro com `Retry-After`, integração** (em `test/http/problem-details.test.ts`):
