@@ -7,6 +7,15 @@ const envSchema = z.object({
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   OTEL_SERVICE_NAME: z.string().default('case-cell-shop'),
+  // Sem DATABASE_URL a aplicação usa PGlite em memória (dev sem Docker e testes).
+  DATABASE_URL: z
+    .string()
+    .regex(/^postgres(ql)?:\/\//, 'DATABASE_URL deve ser uma URL postgres://')
+    .optional(),
+  DB_POOL_MAX: z.coerce.number().int().positive().default(10),
+  DB_CONNECTION_TIMEOUT_MS: z.coerce.number().int().positive().default(2_000),
+  DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(5_000),
+  DB_PING_TIMEOUT_MS: z.coerce.number().int().positive().default(1_000),
 });
 
 export type Config = z.infer<typeof envSchema>;
