@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Guia de entrada para agentes de IA (Claude Code, Codex, Cursor, Copilot) e para quem chega ao projeto.
-**Leia antes de editar:** este arquivo, `docs/architecture.md` (como o sistema funciona),
-`docs/database.md` (modelagem e operações do banco) e `docs/coding-standards.md` (como o código é escrito).
+**Leia antes de editar:** este arquivo, `prompts/01-setup.md` (arquitetura, estrutura de pastas e
+fronteiras entre camadas) e o prompt do passo em andamento (índice em `PROMPTS.md`).
 
 ## O projeto
 
@@ -14,18 +14,22 @@ Serviço backend da **CaseCellShop**, varejista de capinhas em hipercrescimento 
 - `GET /orders/{orderId}/status`: acompanhamento do pedido;
 - worker assíncrono fatura no ERP com timeout, retry com backoff, DLQ e reconciliação.
 
-É um desafio técnico: ERP, banco e fila são simulados em memória; interface só onde há troca real (cache memória/Redis, ERP fake, fila, relógio).
-Redis é opcional via `REDIS_URL`.
+É um desafio técnico: o ERP e a fila são simulados; o banco da loja é PostgreSQL (PGlite em memória nos
+testes e no dev sem `DATABASE_URL`). Interface só onde há troca real (ERP fake, fila, relógio).
 
 ## Stack
 
-Node.js 22 · TypeScript estrito · Hono + `@hono/zod-openapi` · zod · pino · OpenTelemetry ·
-`@prometheus-io/client` · ioredis (opcional) · vitest · biome · pnpm.
+Node.js 26 LTS · TypeScript estrito · Hono + `@hono/zod-openapi` · zod · pino · Drizzle ORM +
+PostgreSQL (`pg`) / PGlite · vitest · biome · pnpm · Docker Compose. OpenTelemetry entra no prompt de
+observabilidade.
 
 ## Comandos
 
 ```bash
-pnpm install
+nvm use           # Node do .nvmrc
+make install      # confere Node/pnpm, instala dependências e cria o .env
+make dev          # API local em modo watch (PGlite sem DATABASE_URL)
+make up           # API + PostgreSQL no Docker
 pnpm test         # vitest
 pnpm typecheck    # tsc --noEmit
 pnpm lint         # biome check
@@ -36,9 +40,12 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
 
 ## Regras de ouro (não negociáveis)
 
-1. **Simples e por módulo:** cada módulo (`catalog`, `checkout`, `orders`, `billing`...) tem rota fina +
-   serviço com a regra. Dependências entram pelo construtor e só o `app.ts` instancia. Interface só onde
-   há segunda implementação real. Ver `docs/architecture.md#organização-do-código`.
+1. **Simples e por módulo:** cada módulo em `src/modules/<módulo>/` tem `http/` (rota fina),
+   `use-cases/` (classes com a regra), `repositories/` e `database/` (Drizzle), e expõe só o necessário
+   pelo `index.ts`. Dependências entram pelo construtor e só o composition root (`app.ts`/`server.ts`)
+   instancia. Hono e Drizzle nunca chegam aos casos de uso: a fronteira é fiscalizada pelo `pnpm lint`
+   (ver "Fronteiras e Acoplamento" em `prompts/01-setup.md`). Interface só onde há segunda
+   implementação real.
 2. **Cache é dica, não verdade.** Checkout nunca lê preço ou estoque do cache: preço vem da fonte e
    estoque é decidido pela reserva atômica.
 3. **Todo efeito colateral é idempotente:** checkout (`Idempotency-Key`), consumidor da fila
@@ -46,7 +53,8 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
 4. **Todo I/O externo tem timeout.** Retry só na fila (backoff exponencial + jitter + DLQ), nunca em
    laço dentro de uma requisição HTTP.
 5. **Timeout não é falha.** Estado incerto vai para `RECONCILING`, nunca direto para `FAILED`.
-6. **Fluxo novo nasce observável:** log com `event`, métrica e span. Ver `docs/coding-standards.md#observabilidade`.
+6. **Fluxo novo nasce observável:** log estruturado com `event` (e, depois do prompt de observabilidade,
+   métrica e span).
 7. **Mudança de comportamento vem com teste** no mesmo commit. Concorrência se testa com concorrência real.
 8. **Contrato primeiro:** toda rota é declarada com schema zod/OpenAPI, e todo erro sai como Problem Details (RFC 9457).
 

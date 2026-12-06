@@ -1,69 +1,79 @@
 ---
 name: backend-feature
-description: Implement or change an endpoint, service, worker, job or infrastructure piece (cache, db, queue, ERP) in the case-cell-shop service following its simple module-per-domain structure, SOLID, observability and testing standards. Use when adding or modifying behavior in src/ (catalog, checkout, orders, billing, db, erp).
+description: Implement or change an endpoint, use case, repository, worker, job or infrastructure piece (cache, db, queue, ERP) in the case-cell-shop service following its module-per-domain structure, layer boundaries, observability and testing standards. Use when adding or modifying behavior in src/ (modules, infra, shared).
 ---
 
 # Implementar uma funcionalidade no case-cell-shop
 
-Leia antes: `docs/architecture.md` (módulos, fluxos, invariantes) e `docs/coding-standards.md` (regras).
-Mantenha simples: o menor código que entrega a garantia, em passo pequeno e com commit atômico.
+Leia antes: `prompts/01-setup.md` (estrutura de pastas e "Fronteiras e Acoplamento") e o prompt do passo
+em andamento em `prompts/`. Mantenha simples: o menor código que entrega a garantia, em passo pequeno e
+com commit atômico.
 
 ## 0. Entender e delimitar
 
 - Qual problema do case isto resolve (vitrine, overselling, faturamento)? Qual invariante pode quebrar?
 - Defina o **contrato** primeiro: entrada, saída, erros possíveis e se é síncrono ou assíncrono.
 - Se houver ambiguidade de requisito, pergunte antes de codar.
+- Escreva os testes do passo **comentados** e peça revisão antes de implementar.
 
-## 1. Regra e tipos (no módulo)
+## 1. Domínio (`src/modules/<módulo>/`)
 
-- [ ] Tipos e funções puras no próprio módulo (ex.: `orders/order.ts`), sem I/O nem `Date.now()`.
-- [ ] Erro de negócio novo: classe com `code` estável e `httpStatus`.
-- [ ] Mudou status de pedido? Atualize a máquina de estados e o diagrama em `docs/architecture.md`.
+- [ ] Tipos e funções puras do domínio no próprio módulo, sem I/O nem `Date.now()` (relógio injetado).
+- [ ] Schemas de domínio importam de `zod` (nunca o `z` de `@hono/zod-openapi`).
+- [ ] Erro de negócio novo: subclasse de `AppError` com `code` estável e `status`.
 
-## 2. Serviço (`<modulo>/<modulo>.service.ts`)
+## 2. Caso de uso (`<módulo>/use-cases/`)
 
-- [ ] Dependências via `constructor(private readonly deps: {...})`; use `Pick<>` para receber só o necessário.
-- [ ] Sem import de Hono, sem `process.env`, sem `new` de infraestrutura.
-- [ ] Recurso disputado? Update condicional ou compare-and-set, **nunca** check-then-act.
+- [ ] Classe com dependências no construtor; dependa de **portas** (tipos declarados pelo módulo) que
+      recebem e devolvem tipos de domínio, e peça só o que usa.
+- [ ] Sem Hono, sem Drizzle, sem `process.env`, sem `new` de infraestrutura (o `pnpm lint` barra imports).
+- [ ] Recurso disputado? Update condicional ou compare-and-set no repositório, **nunca** check-then-act.
 - [ ] Efeito colateral? Defina a chave de idempotência.
-- [ ] I/O externo fora da transação; retry fica na fila, não aqui.
-- [ ] Span `modulo.operacao`, log com `event` e métricas da operação.
+- [ ] I/O externo fora da transação e com timeout; retry fica na fila, não aqui.
+- [ ] Log com `event` (métrica e span depois do prompt de observabilidade).
 
-## 3. Infraestrutura (`db/`, `erp/`, `catalog/cache.ts`, `billing/queue.ts`)
+## 3. Repositório e infraestrutura (`<módulo>/repositories/`, `<módulo>/database/`, `src/infra/`)
 
-- [ ] Só crie interface se houver segunda implementação real ou troca necessária em teste.
+- [ ] Repositório implementa a porta do caso de uso e recebe o `db` pelo construtor; nunca devolve
+      linhas do Drizzle (`InferSelectModel`).
+- [ ] Operação atômica inteira dentro de um método do repositório; não exponha `tx` ao caso de uso.
+- [ ] Tabela nova: schema em `<módulo>/database/`, reexportado em `src/infra/database/schema.ts`, e
+      migration gerada com `pnpm db:generate`.
 - [ ] Todo I/O com timeout; erros classificados (transitório, timeout, permanente).
-- [ ] Persistência em memória documenta o SQL equivalente no comentário.
 - [ ] Interface com mais de uma implementação? Mesma suíte de teste para todas.
 
-## 4. Entrada (`<modulo>.routes.ts`, worker ou job)
+## 4. Entrada (`<módulo>/http/`, worker ou job)
 
-- [ ] Rota com `createRoute` + schema zod declarando **todos** os responses (sucesso e erro).
-- [ ] Rota fina: valida, chama o serviço, mapeia o resultado. Erro sai pelo handler de Problem Details em `http/`.
-- [ ] Worker: valida a mensagem com zod, restaura `traceparent` e `correlationId`, e é idempotente.
+- [ ] Rota com `createRoute` + schemas zod declarando **todos** os responses (sucesso e erro), usando
+      os envelopes e o `ProblemDetailsSchema` de `src/shared/http`.
+- [ ] Rota fina: valida, chama o caso de uso, mapeia o resultado. Erro sai pelo error handler global.
+- [ ] Worker: valida a mensagem com zod, restaura `correlationId` e é idempotente.
 
-## 5. Montagem (`app.ts`, `config.ts`)
+## 5. Montagem (`app.ts`, `server.ts`, `config.ts`)
 
-- [ ] Instancie e injete no `app.ts`. Config nova só em `config.ts` + `.env.example`.
+- [ ] Instancie e injete no composition root. Config nova só em `config.ts` + `.env.example`.
 
 ## 6. Testes (`test/`)
 
-- [ ] Unitário do serviço com as implementações em memória e `Clock` controlado.
+- [ ] Caso de uso com implementações falsas das portas e relógio controlado.
+- [ ] Repositório com SQL real no PGlite (`createTestDatabase`).
 - [ ] Integração HTTP via `app.request()` cobrindo sucesso e cada erro do contrato.
-- [ ] Concorrência real (`Promise.all`) quando houver recurso disputado, com asserção da invariante.
+- [ ] Concorrência real (`Promise.all`) quando houver recurso disputado, com asserção da invariante;
+      rode também contra PostgreSQL real (`TEST_DATABASE_URL`), porque o PGlite serializa conexões.
 - [ ] Caminho de falha: timeout, retry, DLQ ou fallback, conforme o caso.
 
 ## 7. Fechar o passo
 
 - [ ] `pnpm typecheck && pnpm lint && pnpm test` passando.
-- [ ] Docs atualizados se mudou fluxo, contrato, métrica ou decisão (`docs/`, README, OpenAPI).
-- [ ] Linha do prompt atualizada no índice `PROMPTS.md` (commits gerados e intervenções).
+- [ ] README atualizado se mudou fluxo, contrato, comando ou decisão.
+- [ ] Linha do prompt atualizada no índice `PROMPTS.md` (status, commits e observações).
 - [ ] Commit atômico seguindo a skill `commit` (`.claude/skills/commit/SKILL.md`). Pare e peça revisão.
 
 ## Antipadrões (recuse)
 
 - Camada, interface ou classe que só repassa chamada, criada "para o futuro".
-- Serviço lendo preço ou estoque do cache para decidir o checkout.
+- Caso de uso importando Hono, Drizzle ou recebendo `db`/`tx`.
+- Checkout lendo preço ou estoque do cache para decidir.
 - `try/catch` que engole erro ou loga e segue sem decidir.
 - Retry em laço dentro da requisição HTTP.
 - Marcar `FAILED` após timeout do ERP sem reconciliar.
