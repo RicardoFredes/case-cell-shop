@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { check, integer, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import type { Currency, OrderStatus } from '../repositories/order.repository.js';
+import type { Currency } from '../currency.js';
+import type { OrderStatus } from '../order-status.js';
 
 /** Born `PENDING` in the same transaction that reserves stock; the ERP invoices it later. */
 export const orders = pgTable(

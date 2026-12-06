@@ -38,6 +38,11 @@ com commit atômico.
 - [ ] Repositório declara `implements` da porta (`class DrizzleXRepository implements XRepository`) e
       recebe o `db` pelo construtor; nunca devolve linhas do Drizzle (`InferSelectModel`).
 - [ ] O contrato fica no módulo dono da implementação; outro módulo importa só o tipo pelo `index.ts`.
+- [ ] Contrato e implementação em arquivos separados, como em `infra/`: `<recurso>.repository.ts` traz
+      a `interface` e os tipos que ela recebe e devolve (sem Drizzle); `<tecnologia>-<recurso>.repository.ts`
+      traz a classe (`drizzle-order.repository.ts`). Caso de uso importa só o contrato. Tipo de domínio
+      usado por mais de uma camada (`OrderStatus`, `Currency`) fica na raiz do módulo, não no repositório.
+      Nada de `*.types.ts` nem pasta `types/`: o tipo mora com quem o define.
 - [ ] Operação atômica inteira dentro de um método do repositório; não exponha `tx` ao caso de uso.
 - [ ] Tabela nova: schema em `<módulo>/database/`, reexportado em `src/infra/database/schema.ts`, e
       migration gerada com `pnpm db:generate`. Artefatos de banco que não são código (SQL gerado,

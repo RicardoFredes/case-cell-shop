@@ -1,3 +1,4 @@
+export type { Currency } from './currency.js';
 export { orderItems, orders } from './database/orders.schema.js';
 export {
   IdempotencyKeyInvalidError,
@@ -17,17 +18,15 @@ export {
   OrderPlacedEventSchema,
 } from './events/order-placed.event.js';
 export { type OrderRoutesDeps, registerOrderRoutes } from './http/orders.routes.js';
-export { isFinalStatus, ORDER_STATUSES } from './order-status.js';
-export {
-  type Currency,
-  DrizzleOrderRepository,
-  type NewOrder,
-  type NewOrderItem,
-  type OrderRepository,
-  type OrderStatus,
-  type PlacedOrder,
-  type PlaceOrderResult,
-  type StoredOrder,
+export { isFinalStatus, ORDER_STATUSES, type OrderStatus } from './order-status.js';
+export { DrizzleOrderRepository } from './repositories/drizzle-order.repository.js';
+export type {
+  NewOrder,
+  NewOrderItem,
+  OrderRepository,
+  PlacedOrder,
+  PlaceOrderResult,
+  StoredOrder,
 } from './repositories/order.repository.js';
 export {
   type GetOrderStatusInput,
