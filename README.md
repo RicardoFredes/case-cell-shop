@@ -3,8 +3,9 @@
 Serviço backend da **CaseCellShop**: vitrine de produtos com cache, checkout assíncrono e
 acompanhamento do status do pedido. Feito para a Parte 1.B do desafio técnico.
 
-> Em construção: por enquanto o serviço expõe a vitrine sem cache (`GET /products`) e a base (health
-> check, OpenAPI, erros em Problem Details e propagação de `x-request-id`/`x-correlation-id`).
+> Em construção: por enquanto o serviço expõe a vitrine sem cache (`GET /products`), o checkout com
+> reserva atômica de estoque (`POST /checkout`) e a base (health check, OpenAPI, erros em Problem
+> Details e propagação de `x-request-id`/`x-correlation-id`).
 
 ## Rodar com Docker
 
@@ -44,6 +45,7 @@ Com a API de pé em `http://localhost:3000`:
 | Rota | Descrição |
 |---|---|
 | `GET /products?page=1&limit=20` | Vitrine: catálogo e preço do ERP com a disponibilidade da loja |
+| `POST /checkout` | Inicia a compra: confirma preços, reserva o estoque e responde `202` com o pedido `PENDING` |
 | `GET /health` | Liveness: o processo está de pé |
 | `GET /ready` | Readiness: o banco responde (`503` em Problem Details se não) |
 | `GET /docs` | Documentação interativa (Scalar) |
@@ -64,6 +66,7 @@ Com a API de pé em `http://localhost:3000`:
 | `make down` / `make clean` | Derruba os containers (o `clean` também apaga os volumes) |
 | `pnpm test` | Testes (vitest): unidade e integração |
 | `pnpm test:unit` / `pnpm test:integration` | Só unidade (`src/**/*.spec.ts`) / só integração (`test/**/*.test.ts`) |
+| `TEST_DATABASE_URL=... pnpm test` | Roda também as suítes em PostgreSQL real (concorrência do checkout). Use um banco só de testes: a suíte apaga as tabelas |
 | `pnpm typecheck` / `pnpm lint` | Checagem de tipos / lint e formatação (biome) |
 | `pnpm build` / `pnpm start` | Compila para `dist/` e roda a versão compilada |
 | `pnpm db:generate` | Gera migration a partir dos schemas Drizzle |
@@ -129,6 +132,57 @@ Cada item (resumido):
 - **Estoque de demonstração:** maioria com 50 unidades, alguns esgotados, alguns com 1 a 3 (para a demo
   de concorrência do checkout) e um produto sem linha de estoque. A API nunca insere dados ao subir com
   PostgreSQL: a seed é um comando (`make seed`), não migration, e rodar de novo não repõe estoque vendido.
+
+## Checkout (`POST /checkout`)
+
+```bash
+curl -i -X POST http://localhost:3000/checkout -H 'content-type: application/json' \
+  -d '{"items":[{"productId":"case-iphone-15-silicone","quantity":2,"expectedUnitPriceCents":5990}]}'
+```
+
+```http
+HTTP/1.1 202 Accepted
+Location: /orders/0f8fad5b-d9cb-469f-a165-70867728950e/status
+
+{"data":{"orderId":"0f8fad5b-d9cb-469f-a165-70867728950e","status":"PENDING","totalCents":11980,"currency":"BRL"},
+ "meta":{"requestId":"..."}}
+```
+
+O `Location` segue o padrão async request-reply: aponta para onde acompanhar o pedido (a rota de status
+chega num passo seguinte). O faturamento no ERP será assíncrono; o `202` diz que o pedido foi aceito com
+estoque reservado, não que foi faturado.
+
+| Status | `code` | Quando |
+|---|---|---|
+| `422` | `VALIDATION_ERROR` | Corpo inválido, mais de 100 itens ou `productId` repetido |
+| `422` | `PRODUCT_NOT_FOUND` | Produto inexistente no ERP |
+| `409` | `PRICE_CHANGED` | O preço atual difere do `expectedUnitPriceCents`; `errors` traz o preço novo |
+| `409` | `OUT_OF_STOCK` | Algum item sem estoque; nada é reservado |
+| `503` | `PRICING_UNAVAILABLE` | ERP com erro ou sem resposta no prazo (`ERP_PRICING_TIMEOUT_MS`); `Retry-After: 5` |
+
+- **Sem venda além do estoque:** cada item é reservado com um `UPDATE ... SET available = available - n
+  WHERE product_id = ? AND available >= n`. A condição e a escrita são um comando só, então o banco trava
+  a linha e duas compras nunca decidem pelo mesmo saldo (nada de ler o saldo e depois escrever). Reserva e
+  pedido ficam numa transação: pedido com vários itens reserva tudo ou nada. Os itens são travados em
+  ordem de `productId`, o que evita deadlock entre pedidos `(A, B)` e `(B, A)`. O `check (available >= 0)`
+  da tabela é a rede de segurança.
+- **Prova:** `test/orders/checkout-concurrency.test.ts` dispara 50 checkouts simultâneos para 5 unidades e
+  exige exatamente 5 respostas `202`, 45 respostas `409` e saldo 0. O PGlite atende uma conexão por vez,
+  então a prova real é a mesma suíte em PostgreSQL (`TEST_DATABASE_URL`). Trocar a reserva por um
+  check-then-act faz o PostgreSQL aceitar as 50 compras e o teste falhar.
+- **Preço:** o checkout lê o preço direto do ERP, nunca do cache, numa chamada por pedido, com timeout e
+  fora da transação (I/O externo não segura conexão nem lock). O custo é depender do ERP: fora do ar,
+  a resposta é `503`. Como a vitrine terá cache, ela pode mostrar um preço defasado; por isso o cliente
+  envia o preço que viu (`expectedUnitPriceCents`) e, se mudou, recebe `409 PRICE_CHANGED` com o novo
+  valor. Ninguém paga um preço diferente do mostrado sem saber.
+- **Evoluções do preço:** um worker que atualiza o cache pelo `updated_at` do ERP reduziria a defasagem
+  da vitrine (último passo do plano, opcional). A médio prazo, catálogo e preço sincronizados para o
+  PostgreSQL da loja deixariam o checkout ler preço e reservar estoque na mesma transação, sem depender
+  do ERP.
+- **Simplificações:** teto técnico de 100 itens por pedido (contra payload abusivo e transação longa, não
+  é regra de negócio); sem limite de quantidade por item além do estoque; `productId` repetido é recusado
+  em vez de somado; moeda única (BRL). Liberação do estoque quando o faturamento falha e idempotência
+  (`Idempotency-Key`) chegam nos passos seguintes.
 
 ## Uso de IA
 
