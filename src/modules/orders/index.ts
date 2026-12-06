@@ -17,3 +17,8 @@ export {
   type OrderStatus,
   type PlacedOrder,
 } from './repositories/order.repository.js';
+export {
+  type PlaceOrderInput,
+  type PlaceOrderItemInput,
+  PlaceOrderUseCase,
+} from './use-cases/place-order.use-case.js';
