@@ -37,7 +37,7 @@ Estruturar a base de uma aplicação backend em Node.js com TypeScript utilizand
   - **Sem interface "para o futuro":** casos de uso e classes sem segunda implementação (dublês de teste contam) não ganham interface.
   - **Transações:** a operação atômica fica **dentro de um único método de repositório** (ex.: o checkout reserva estoque, cria o pedido e grava o outbox em `placeOrder`), sem expor `tx` ao caso de uso. Só crie uma porta genérica de transação (`runInTransaction`) se surgir um segundo caso real de transação entre repositórios.
   - **Infraestrutura mínima para quem consome:** dependências pedem só o que usam (ex.: a readiness recebe `{ ping(): Promise<void> }`, não o banco inteiro).
-  - **Schemas zod:** schemas de domínio importam de `zod`; só os schemas de contrato HTTP (em `http/` e `shared/http`) importam o `z` de `@hono/zod-openapi`.
+  - **Schemas zod:** todo schema importa o `z` de `zod`, inclusive os de contrato HTTP (`http/*.schema.ts` e `shared/http/schemas/`), documentados para o OpenAPI com `.meta({ id, description, example })`. Só o `createRoute` e o `OpenAPIHono` vêm de `@hono/zod-openapi`, em `*.openapi.ts`, `*.routes.ts` e no composition root. *(Ajustado depois: antes os schemas de contrato usavam o `z` de `@hono/zod-openapi` e o `.openapi()`, o que os prendia ao Hono.)*
   - **Testes:** casos de uso são testados com implementações falsas das portas (objetos simples que satisfazem o tipo); repositórios são testados com SQL real no PGlite.
   - **Fiscalização automática:** configure a regra `noRestrictedImports` do biome por pasta para que `pnpm lint` falhe quando uma camada importar o que não pode. A regra não depende de revisão humana.
 

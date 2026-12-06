@@ -1,4 +1,4 @@
-import type { z } from '@hono/zod-openapi';
+import type { z } from 'zod';
 import { createPaginatedResponseSchema, createSingleResponseSchema } from '../schemas/envelope.schema.js';
 import { PROBLEM_CONTENT_TYPE, ProblemDetailsSchema } from '../schemas/problem-details.schema.js';
 

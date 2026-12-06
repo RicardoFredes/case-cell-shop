@@ -94,6 +94,36 @@
           }
         }
       }
+    },
+    {
+      "includes": ["src/modules/*/http/*.schema.ts", "src/shared/http/schemas/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["hono", "hono/*", "@hono/*"],
+                    "message": "Schema de contrato em zod puro: documente com .meta({ id, description, example }), sem Hono (skill backend-feature)."
+                  },
+                  {
+                    "group": [
+                      "drizzle-orm",
+                      "drizzle-orm/*",
+                      "pg",
+                      "@electric-sql/pglite",
+                      "@electric-sql/pglite/*"
+                    ],
+                    "message": "Fronteira (prompts/01-setup.md): Drizzle e drivers só entram em repositories/, database/ e infra/database."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

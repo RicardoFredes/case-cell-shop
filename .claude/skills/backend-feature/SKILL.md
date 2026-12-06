@@ -19,7 +19,7 @@ com commit atômico.
 ## 1. Domínio (`src/modules/<módulo>/`)
 
 - [ ] Tipos e funções puras do domínio no próprio módulo, sem I/O nem `Date.now()` (relógio injetado).
-- [ ] Schemas de domínio importam de `zod` (nunca o `z` de `@hono/zod-openapi`).
+- [ ] Todo schema importa o `z` de `zod`, inclusive os de contrato HTTP (nunca o de `@hono/zod-openapi`).
 - [ ] Erro de negócio novo: subclasse de `AppError` com `code` estável e `status`.
 
 ## 2. Caso de uso (`<módulo>/use-cases/`)
@@ -59,6 +59,9 @@ com commit atômico.
 - [ ] Respostas do `createRoute` com os helpers de `src/shared/http/openapi/responses.ts`
       (`paginatedResponse`, `problemResponse(desc, { retryAfter })`), sem repetir `content` e
       `ProblemDetailsSchema` à mão. Formato que se repete em dois módulos vira helper novo ali.
+- [ ] `*.schema.ts` em zod puro, documentado com `.meta({ id, description, example })` (o `id` vira o
+      componente do OpenAPI), sem `.openapi()` nem import de Hono: só `*.openapi.ts` e `*.routes.ts`
+      conhecem o framework. O `pnpm lint` barra Hono em `http/*.schema.ts` e `shared/http/schemas/`.
 - [ ] Schemas e contratos são **importados**, nunca injetados: são declarativos e sem segunda
       implementação. Injeção (`deps`) é só para comportamento (casos de uso).
 - [ ] Rota fina: valida, chama o caso de uso, mapeia o resultado. Erro sai pelo error handler global.

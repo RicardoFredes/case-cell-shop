@@ -1,4 +1,5 @@
-import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { createRoute, type OpenAPIHono } from '@hono/zod-openapi';
+import { z } from 'zod';
 import type { Logger } from '../../infra/telemetry/logger.js';
 import { AppError } from '../errors/index.js';
 import { CORRELATION_ID_HEADER, REQUEST_ID_HEADER } from './middlewares/request-context.js';
@@ -21,16 +22,16 @@ const traceHeaders = {
 const HealthResponse = z
   .object({
     status: z.literal('ok'),
-    uptimeSeconds: z.number().openapi({ example: 42.1 }),
+    uptimeSeconds: z.number().meta({ example: 42.1 }),
   })
-  .openapi('HealthResponse');
+  .meta({ id: 'HealthResponse' });
 
 const ReadyResponse = z
   .object({
     status: z.literal('ready'),
     checks: z.object({ database: z.literal('ok') }),
   })
-  .openapi('ReadyResponse');
+  .meta({ id: 'ReadyResponse' });
 
 const healthRoute = createRoute({
   method: 'get',
