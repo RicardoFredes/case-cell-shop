@@ -4,7 +4,7 @@ import { FakeErpService } from '../../src/infra/erp/index.js';
 import { healthyDatabase } from '../helpers/database.js';
 import { createTestLogger } from '../helpers/logger.js';
 
-describe('structured logger (HTTP)', () => {
+describe('structured logger', () => {
   it('logs the request with event, route, status, duration and correlation ids', async () => {
     const { logger, lines } = createTestLogger();
     const app = createApp({ logger, database: healthyDatabase, erp: new FakeErpService() });
