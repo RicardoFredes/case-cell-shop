@@ -1,9 +1,10 @@
 import { and, eq, gte, sql } from 'drizzle-orm';
 import type { AppDatabase } from '../../../infra/database/client.js';
+import { isUniqueViolation } from '../../../infra/database/errors.js';
+import { compareStrings } from '../../../shared/collections/compare.js';
 import { productStock } from '../../inventory/index.js';
 import { orderItems, orders } from '../database/orders.schema.js';
 import { IdempotencyKeyReusedError, type OrderItemRef, OutOfStockError } from '../errors.js';
-
 import type { OrderStatus } from '../order-status.js';
 
 export type { OrderStatus };
@@ -57,34 +58,16 @@ export class DrizzleOrderRepository implements OrderRepository {
   constructor(private readonly db: AppDatabase) {}
 
   async findById(orderId: string): Promise<PlacedOrder | null> {
-    const [row] = await this.db
-      .select({
-        orderId: orders.id,
-        status: orders.status,
-        totalCents: orders.totalCents,
-        currency: orders.currency,
-        createdAt: orders.createdAt,
-      })
-      .from(orders)
-      .where(eq(orders.id, orderId));
-    if (!row) return null;
-    return { ...row, createdAt: row.createdAt.toISOString() };
+    const [row] = await this.db.select(placedOrderColumns).from(orders).where(eq(orders.id, orderId));
+    return row ? toPlacedOrder(row) : null;
   }
 
   async findByIdempotencyKey(idempotencyKey: string): Promise<StoredOrder | null> {
     const [row] = await this.db
-      .select({
-        orderId: orders.id,
-        status: orders.status,
-        totalCents: orders.totalCents,
-        currency: orders.currency,
-        createdAt: orders.createdAt,
-        requestHash: orders.requestHash,
-      })
+      .select({ ...placedOrderColumns, requestHash: orders.requestHash })
       .from(orders)
       .where(eq(orders.idempotencyKey, idempotencyKey));
-    if (!row) return null;
-    return { ...row, createdAt: row.createdAt.toISOString() };
+    return row ? { ...toPlacedOrder(row), requestHash: row.requestHash } : null;
   }
 
   async placeOrder(order: NewOrder): Promise<PlaceOrderResult> {
@@ -120,7 +103,7 @@ export class DrizzleOrderRepository implements OrderRepository {
       // Fixed order by productId: orders (A, B) and (B, A) lock rows in the same order, so no deadlock.
       const itemsInLockOrder = order.items
         .map((item, index) => ({ item, index }))
-        .sort((a, b) => compareIds(a.item.productId, b.item.productId));
+        .sort((a, b) => compareStrings(a.item.productId, b.item.productId));
 
       const unavailable: OrderItemRef[] = [];
       for (const { item, index } of itemsInLockOrder) {
@@ -149,19 +132,20 @@ export class DrizzleOrderRepository implements OrderRepository {
   }
 }
 
-/** Postgres `unique_violation`; drizzle may wrap the driver error, so the cause chain is walked. */
-function isUniqueViolation(err: unknown): boolean {
-  for (
-    let current: unknown = err;
-    current instanceof Object;
-    current = (current as { cause?: unknown }).cause
-  ) {
-    if ((current as { code?: unknown }).code === '23505') return true;
-  }
-  return false;
-}
+const placedOrderColumns = {
+  orderId: orders.id,
+  status: orders.status,
+  totalCents: orders.totalCents,
+  currency: orders.currency,
+  createdAt: orders.createdAt,
+};
 
-function compareIds(a: string, b: string): number {
-  if (a === b) return 0;
-  return a < b ? -1 : 1;
+function toPlacedOrder(row: Omit<PlacedOrder, 'createdAt'> & { createdAt: Date }): PlacedOrder {
+  return {
+    orderId: row.orderId,
+    status: row.status,
+    totalCents: row.totalCents,
+    currency: row.currency,
+    createdAt: row.createdAt.toISOString(),
+  };
 }
