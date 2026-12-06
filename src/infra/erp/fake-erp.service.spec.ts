@@ -68,4 +68,51 @@ describe('FakeErpService', () => {
     await expect(erp.listProducts({ page: 1, limit: 10 }, { signal })).rejects.toThrow('cancelado');
     await expect(erp.getProductsByIds(['x'], { signal })).rejects.toThrow('cancelado');
   });
+
+  describe('updateProduct', () => {
+    const fixedNow = () => new Date('2026-12-06T12:00:00.000Z');
+    const first = CATALOG_SEED[0] as ErpProduct;
+    const second = CATALOG_SEED[1] as ErpProduct;
+
+    it('changes the price seen by listProducts and getProductsByIds', async () => {
+      const erp = new FakeErpService(CATALOG_SEED, { now: fixedNow });
+
+      erp.updateProduct(second.id, { priceCents: 12345 });
+
+      const [byId] = await erp.getProductsByIds([second.id]);
+      const { items } = await erp.listProducts({ page: 1, limit: 2 });
+      expect(byId?.priceCents).toBe(12345);
+      expect(items.map((p) => p.id)).toEqual([first.id, second.id]);
+      expect(items[1]?.priceCents).toBe(12345);
+    });
+
+    it('stamps updatedAt with the injected clock and keeps the id', () => {
+      const erp = new FakeErpService(CATALOG_SEED, { now: fixedNow });
+
+      const updated = erp.updateProduct(first.id, { name: 'Novo nome', attributes: { material: 'Couro' } });
+
+      expect(updated).toEqual({
+        ...first,
+        name: 'Novo nome',
+        attributes: { material: 'Couro' },
+        updatedAt: '2026-12-06T12:00:00.000Z',
+      });
+    });
+
+    it('rejects an unknown id', () => {
+      const erp = new FakeErpService();
+
+      expect(() => erp.updateProduct('nao-existe', { priceCents: 1 })).toThrow('nao-existe');
+    });
+
+    it('does not let the returned product change the catalog', async () => {
+      const erp = new FakeErpService();
+
+      const updated = erp.updateProduct(first.id, { priceCents: 999 });
+      updated.priceCents = 1;
+
+      const [again] = await erp.getProductsByIds([first.id]);
+      expect(again?.priceCents).toBe(999);
+    });
+  });
 });
