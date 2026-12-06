@@ -6,3 +6,4 @@ export {
   cacheEntryTtlMs,
 } from './cache-strategies.js';
 export { MemoryCache } from './memory-cache.js';
+export { createRedisCache, RedisCache, type RedisCommands } from './redis-cache.js';
