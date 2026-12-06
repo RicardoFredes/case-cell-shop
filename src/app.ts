@@ -1,5 +1,6 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
+import type { Cache } from './infra/cache/index.js';
 import type { AppDatabase } from './infra/database/client.js';
 import type { ErpService } from './infra/erp/index.js';
 import type { Logger } from './infra/telemetry/logger.js';
@@ -23,9 +24,21 @@ export type AppDeps = {
   erpCatalogTimeoutMs: number;
   /** Checkout deadline for confirming prices in the ERP. The default lives only in `config.ts`. */
   erpPricingTimeoutMs: number;
+  /** One instance per process (or a shared Redis): requests only see each other's entries through it. */
+  catalogCache: Cache;
+  /** The default lives only in `config.ts`. */
+  catalogCacheTtlMs: number;
 };
 
-export function createApp({ logger, database, erp, erpCatalogTimeoutMs, erpPricingTimeoutMs }: AppDeps) {
+export function createApp({
+  logger,
+  database,
+  erp,
+  erpCatalogTimeoutMs,
+  erpPricingTimeoutMs,
+  catalogCache,
+  catalogCacheTtlMs,
+}: AppDeps) {
   const app = new OpenAPIHono({
     // zod validation failures (body, query, params) become a 422 with per-field errors, via onError.
     defaultHook: validationHook,
@@ -47,6 +60,8 @@ export function createApp({ logger, database, erp, erpCatalogTimeoutMs, erpPrici
     stock: new DrizzleStockRepository(database.db),
     logger,
     erpTimeoutMs: erpCatalogTimeoutMs,
+    cache: catalogCache,
+    cacheTtlMs: catalogCacheTtlMs,
   });
   registerProductRoutes(app, { listProducts });
 

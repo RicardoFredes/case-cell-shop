@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
+import { MemoryCache } from './infra/cache/index.js';
 import { createDatabase, type Database, migrateDatabase } from './infra/database/client.js';
 import { CATALOG_SEED, FakeErpService } from './infra/erp/index.js';
 import { createLogger } from './infra/telemetry/logger.js';
@@ -41,6 +42,8 @@ const app = createApp({
   erp,
   erpCatalogTimeoutMs: config.ERP_CATALOG_TIMEOUT_MS,
   erpPricingTimeoutMs: config.ERP_PRICING_TIMEOUT_MS,
+  catalogCache: new MemoryCache({ maxEntries: config.CATALOG_CACHE_MAX_ENTRIES }),
+  catalogCacheTtlMs: config.CATALOG_CACHE_TTL_MS,
 });
 
 const server = serve({ fetch: app.fetch, port: config.PORT }, (info) => {

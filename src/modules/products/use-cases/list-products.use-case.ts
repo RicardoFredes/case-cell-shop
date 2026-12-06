@@ -1,3 +1,4 @@
+import type { Cache } from '../../../infra/cache/index.js';
 import type { ErpProduct, ErpProductImage, ErpService } from '../../../infra/erp/index.js';
 import type { Logger } from '../../../infra/telemetry/logger.js';
 import { TimeoutError, withTimeout } from '../../../shared/async/with-timeout.js';
@@ -27,38 +28,65 @@ export type Product = {
 
 export type ListProductsOutput = { items: Product[]; totalItems: number };
 
+type CatalogPage = Awaited<ReturnType<ErpService['listProducts']>>;
+
 type ListProductsDeps = {
   erp: Pick<ErpService, 'listProducts'>;
   stock: StockReader;
   logger: Logger;
   erpTimeoutMs: number;
+  /** Holds ERP catalog pages only: availability changes with every sale, so it is always read fresh. */
+  cache: Cache;
+  cacheTtlMs: number;
   /** Millisecond clock for measuring durations (defaults to `performance.now`). */
   now?: () => number;
 };
 
 /**
- * Uncached storefront: every call reads catalog and price from the ERP (with a timeout) and fills in the
- * store availability. An ERP failure becomes `CatalogUnavailableError`; a database failure propagates as is.
+ * Storefront: the ERP catalog page comes from the cache (cache-aside with TTL) or, on a miss, from the ERP
+ * with a timeout; store availability is read from the database on every call. An ERP failure becomes
+ * `CatalogUnavailableError` and is never cached; a cache failure only skips the cache; a database failure
+ * propagates as is.
  */
 export class ListProductsUseCase {
   private readonly erp: ListProductsDeps['erp'];
   private readonly stock: StockReader;
   private readonly logger: Logger;
   private readonly erpTimeoutMs: number;
+  private readonly cache: Cache;
+  private readonly cacheTtlMs: number;
   private readonly now: () => number;
 
-  constructor({ erp, stock, logger, erpTimeoutMs, now = () => performance.now() }: ListProductsDeps) {
+  constructor({
+    erp,
+    stock,
+    logger,
+    erpTimeoutMs,
+    cache,
+    cacheTtlMs,
+    now = () => performance.now(),
+  }: ListProductsDeps) {
     this.erp = erp;
     this.stock = stock;
     this.logger = logger;
     this.erpTimeoutMs = erpTimeoutMs;
+    this.cache = cache;
+    this.cacheTtlMs = cacheTtlMs;
     this.now = now;
   }
 
   async execute({ page, limit }: ListProductsInput): Promise<ListProductsOutput> {
     const startedAt = this.now();
-    const catalog = await this.fetchCatalog({ page, limit });
-    const erpDurationMs = this.now() - startedAt;
+    const cacheKey = `products:catalog:page=${page}:limit=${limit}`;
+    let catalog = await this.readCache(cacheKey);
+    const cacheStatus = catalog ? 'hit' : 'miss';
+    let erpDurationMs = 0;
+    if (!catalog) {
+      const erpStartedAt = this.now();
+      catalog = await this.fetchCatalog({ page, limit });
+      erpDurationMs = this.now() - erpStartedAt;
+      await this.writeCache(cacheKey, catalog);
+    }
 
     const ids = catalog.items.map((product) => product.id);
     const availability = ids.length > 0 ? await this.stock.findAvailability(ids) : new Map<string, number>();
@@ -81,6 +109,7 @@ export class ListProductsUseCase {
         page,
         limit,
         itemCount: items.length,
+        cache: cacheStatus,
         durationMs: Math.round(this.now() - startedAt),
         erpDurationMs: Math.round(erpDurationMs),
       },
@@ -101,6 +130,31 @@ export class ListProductsUseCase {
       'preço "de" do ERP não é maior que o preço de venda; omitido na vitrine',
     );
     return null;
+  }
+
+  // The cache is an optimization: when it fails, the storefront still answers straight from the ERP.
+  private async readCache(key: string): Promise<CatalogPage | undefined> {
+    try {
+      return await this.cache.get<CatalogPage>(key);
+    } catch (err) {
+      this.logCacheFailure('get', err);
+      return undefined;
+    }
+  }
+
+  private async writeCache(key: string, catalog: CatalogPage): Promise<void> {
+    try {
+      await this.cache.set(key, catalog, this.cacheTtlMs);
+    } catch (err) {
+      this.logCacheFailure('set', err);
+    }
+  }
+
+  private logCacheFailure(operation: 'get' | 'set', err: unknown) {
+    this.logger.warn(
+      { event: 'products.cache_unavailable', operation, err },
+      'cache da vitrine indisponível; seguindo direto para o ERP',
+    );
   }
 
   private async fetchCatalog(page: ListProductsInput) {

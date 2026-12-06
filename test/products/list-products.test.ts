@@ -1,9 +1,24 @@
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type Cache, MemoryCache } from '../../src/infra/cache/index.js';
 import type { Database } from '../../src/infra/database/client.js';
 import { CATALOG_SEED, type ErpService, FakeErpService } from '../../src/infra/erp/index.js';
-import { seedStock } from '../../src/modules/inventory/index.js';
+import { productStock, seedStock } from '../../src/modules/inventory/index.js';
 import { createTestApp } from '../helpers/app.js';
 import { createTestDatabase } from '../helpers/database.js';
+
+const CACHE_TTL_MS = 1_000;
+
+/** Manual clock for the cache: TTL tests never wait for real time. */
+const makeClock = () => {
+  let current = 0;
+  return {
+    now: () => current,
+    tick: (ms: number) => {
+      current += ms;
+    },
+  };
+};
 
 /** ERP seed product by position; fails early if the seed shrinks. */
 const seedProduct = (index: number) => {
@@ -41,8 +56,13 @@ describe('GET /products', () => {
   });
   afterEach(() => database.close());
 
-  const makeSut = (overrides: { erp?: ErpService } = {}) =>
-    createTestApp({ database, erpCatalogTimeoutMs: ERP_TIMEOUT_MS, ...overrides });
+  const makeSut = (overrides: { erp?: ErpService; catalogCache?: Cache } = {}) =>
+    createTestApp({
+      database,
+      erpCatalogTimeoutMs: ERP_TIMEOUT_MS,
+      catalogCacheTtlMs: CACHE_TTL_MS,
+      ...overrides,
+    });
 
   describe('invalid input', () => {
     it.each([
@@ -102,6 +122,21 @@ describe('GET /products', () => {
       expect(lines).toContainEqual(expect.objectContaining({ event: 'products.catalog_unavailable' }));
     });
 
+    it('does not cache an ERP failure: the next request succeeds once the ERP is back', async () => {
+      // Arrange
+      const erp = new FakeErpService();
+      vi.spyOn(erp, 'listProducts').mockRejectedValueOnce(new Error('ERP fora do ar'));
+      const { client } = makeSut({ erp });
+
+      // Act
+      const failed = await client.get('/products');
+      const recovered = await client.get('/products');
+
+      // Assert
+      expect(failed.status).toBe(503);
+      expect(recovered.status).toBe(200);
+    });
+
     it('returns 503 at the configured deadline when the ERP never answers', async () => {
       // Arrange
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -134,7 +169,7 @@ describe('GET /products', () => {
       expect(body.meta.pagination).toMatchObject({ page: 1, limit: 20 });
     });
 
-    it('calls the ERP on every request (no cache yet; step 08 flips this)', async () => {
+    it('calls the ERP once for repeated requests within the TTL', async () => {
       // Arrange
       const erp = new FakeErpService();
       const listProducts = vi.spyOn(erp, 'listProducts');
@@ -145,7 +180,39 @@ describe('GET /products', () => {
       await client.get('/products');
 
       // Assert
-      expect(listProducts).toHaveBeenCalledTimes(2);
+      expect(listProducts).toHaveBeenCalledTimes(1);
+    });
+
+    it('caches each page and limit separately', async () => {
+      // Arrange
+      const erp = new FakeErpService();
+      const listProducts = vi.spyOn(erp, 'listProducts');
+      const { client } = makeSut({ erp });
+
+      // Act
+      await client.get('/products?page=1&limit=2');
+      await client.get('/products?page=2&limit=2');
+      await client.get('/products?page=1&limit=3');
+      await client.get('/products?page=1&limit=2');
+
+      // Assert
+      expect(listProducts).toHaveBeenCalledTimes(3);
+    });
+
+    it('shows a stock change right away, even with the catalog cached', async () => {
+      // Arrange
+      const { client } = makeSut();
+      await client.get('/products');
+      await database.db
+        .update(productStock)
+        .set({ available: 3 })
+        .where(eq(productStock.productId, FIRST.id));
+
+      // Act
+      const { body } = await client.get<ProductsBody>('/products');
+
+      // Assert
+      expect(body.data.items[0]).toMatchObject({ id: FIRST.id, availableQuantity: 3 });
     });
 
     it('shows a compare-at price changed in the ERP on the very next request', async () => {
@@ -164,18 +231,22 @@ describe('GET /products', () => {
       });
     });
 
-    it('shows a price changed in the ERP on the very next request (no cache yet)', async () => {
+    it('shows a price changed in the ERP only after the TTL', async () => {
       // Arrange
+      const clock = makeClock();
       const erp = new FakeErpService();
-      const { client } = makeSut({ erp });
+      const { client } = makeSut({ erp, catalogCache: new MemoryCache({ maxEntries: 100, now: clock.now }) });
       await client.get('/products');
       erp.updateProduct(FIRST.id, { priceCents: 1990 });
 
       // Act
-      const { body } = await client.get<ProductsBody>('/products');
+      const withinTtl = await client.get<ProductsBody>('/products');
+      clock.tick(CACHE_TTL_MS + 1);
+      const afterTtl = await client.get<ProductsBody>('/products');
 
       // Assert
-      expect(body.data.items[0]).toMatchObject({ id: FIRST.id, priceCents: 1990 });
+      expect(withinTtl.body.data.items[0]).toMatchObject({ id: FIRST.id, priceCents: FIRST.priceCents });
+      expect(afterTtl.body.data.items[0]).toMatchObject({ id: FIRST.id, priceCents: 1990 });
     });
   });
 

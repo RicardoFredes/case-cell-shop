@@ -1,4 +1,5 @@
 import { type AppDeps, createApp } from '../../src/app.js';
+import { MemoryCache } from '../../src/infra/cache/index.js';
 import type { AppDatabase } from '../../src/infra/database/client.js';
 import { FakeErpService } from '../../src/infra/erp/index.js';
 import { createTestClient } from './client.js';
@@ -9,6 +10,7 @@ type DefaultDeps = Omit<AppDeps, 'erp'> & { erp: FakeErpService };
 
 /** Short ERP timeout in tests: no test waits for the production default. */
 const TEST_ERP_TIMEOUT_MS = 1_000;
+const TEST_CATALOG_CACHE_TTL_MS = 30_000;
 
 /**
  * Default database for tests that touch no data: answers the ping and fails with a clear message if a
@@ -49,6 +51,9 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     erp: new FakeErpService(),
     erpCatalogTimeoutMs: TEST_ERP_TIMEOUT_MS,
     erpPricingTimeoutMs: TEST_ERP_TIMEOUT_MS,
+    // A fresh cache per app: no test sees entries cached by another.
+    catalogCache: new MemoryCache({ maxEntries: 1_000 }),
+    catalogCacheTtlMs: TEST_CATALOG_CACHE_TTL_MS,
   };
   const database: AppDeps['database'] = { ...databaseWithoutData, ...overrides?.database };
   const merged = { ...defaults, ...overrides, database };
