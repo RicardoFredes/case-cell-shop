@@ -14,6 +14,17 @@ Separar testes de unidade e de integração por convenção de nome e local, no 
 - Sem pastas `__tests__/`.
 - Arquivo que mistura os dois tipos é dividido: os testes puros vão para o `.spec.ts`.
 
+## Padrão de escrita (adicionado depois)
+Todo teste, de unidade ou de integração, segue a skill `.claude/skills/testing/SKILL.md` (formato aberto
+Agent Skills, lido por qualquer agente):
+- `makeSut(overrides?)` cria o objeto testado e os dublês tipados; na integração, `createTestApp(overrides?)`
+  faz esse papel. Builders `make<Algo>Input(overrides)` geram entradas válidas por padrão.
+- Blocos `// Arrange`, `// Act` e `// Assert`, um comportamento por teste.
+- Ordem: entrada inválida, regra de negócio, falha de dependência, bordas e, **por último**, o caminho
+  feliz. Casos de erro provam que o efeito seguinte não aconteceu.
+- Nomes em inglês sem o prefixo "should". Tabelas de casos com `it.each`.
+- Os testes existentes foram refatorados para o padrão sem mudar nenhuma asserção.
+
 ## Requisitos
 1. **Mover os testes atuais:**
    - Unidade → `src/config.spec.ts`, `src/shared/async/with-timeout.spec.ts`, `src/shared/http/helpers/response.helper.spec.ts` (`buildPaginationMeta`), `src/shared/http/schemas/envelope.schema.spec.ts` (`PaginationQuerySchema`), `src/infra/erp/fake-erp.service.spec.ts`, `src/infra/erp/catalog.seed.spec.ts`, `src/infra/telemetry/logger.spec.ts` (redact e logs fora de requisição).

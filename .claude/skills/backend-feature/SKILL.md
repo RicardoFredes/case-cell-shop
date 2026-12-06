@@ -56,7 +56,8 @@ com commit atômico.
 ## 6. Testes
 
 Unidade em `.spec.ts` ao lado do arquivo (`src/`); integração em `test/<área>/*.test.ts`; helpers em
-`test/helpers/`.
+`test/helpers/`. Como escrever cada teste (`makeSut`, Arrange-Act-Assert, erros antes do caminho feliz):
+skill `.claude/skills/testing/SKILL.md`.
 
 - [ ] Caso de uso com implementações falsas das portas e relógio controlado (`<caso>.use-case.spec.ts`).
 - [ ] Repositório com SQL real no PGlite (`createTestDatabase`), em `test/<área>/`.

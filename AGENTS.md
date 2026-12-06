@@ -78,6 +78,9 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
 - **Testes:** unidade em `.spec.ts` ao lado do arquivo testado (em `src/`, com dublês, sem app nem banco);
   integração em `test/<área>/*.test.ts` (`app.request()`, SQL real no PGlite ou PostgreSQL); helpers em
   `test/helpers/`. Sem `__tests__/` e sem e2e por enquanto (ver `prompts/05-convencao-testes.md`).
+  Para escrever ou revisar qualquer teste, siga `.claude/skills/testing/SKILL.md` (`makeSut`, Arrange-Act-Assert,
+  erros antes do caminho feliz). As skills em `.claude/skills/` usam o formato aberto Agent Skills e valem
+  para qualquer agente, não só para o Claude Code.
 - Código, identificadores, nomes de arquivo, nomes de testes (`describe`/`it`) e `title` dos Problem Details
   em inglês; comentários, docs, logs e mensagens de erro (`detail`) em português.
 
