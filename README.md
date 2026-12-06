@@ -378,6 +378,42 @@ make psql
 select type, aggregate_id, correlation_id, published_at from outbox_events order by created_at desc limit 5;
 ```
 
+## Fila e worker
+
+O evento gravado no outbox chega a um worker assíncrono:
+
+```
+POST /checkout ──(mesma transação)──▶ outbox_events ──relay──▶ fila ──▶ worker (order.placed)
+```
+
+- **Relay** (`OutboxRelay`): a cada `OUTBOX_POLL_INTERVAL_MS` (500 ms) lê até `OUTBOX_BATCH_SIZE` (50)
+  eventos pendentes, publica cada um na fila com timeout (`OUTBOX_PUBLISH_TIMEOUT_MS`) e marca
+  `published_at`, tudo numa transação. Lote cheio emenda no próximo sem esperar, para esvaziar um acúmulo.
+- **Várias réplicas:** a leitura usa `FOR UPDATE SKIP LOCKED`, então dois relays nunca pegam o mesmo
+  evento. O teste com dois relays simultâneos em PostgreSQL publica cada um de 20 eventos exatamente uma vez.
+- **At-least-once:** o relay publica antes de marcar. Se cair entre as duas coisas, ou se a fila falhar no
+  meio do lote, o lote inteiro volta a ser publicado no ciclo seguinte. Duplicata é esperada; perda não.
+- **Consumidor idempotente:** o worker valida o evento com o schema versionado e só processa pedido
+  `PENDING`. Evento repetido de pedido que já passou disso é ignorado (`order_event.duplicate`). Os logs do
+  worker carregam o `correlationId` da requisição de checkout.
+- **Fila:** contrato `Queue`, implementado em memória sobre a lib [`fastq`](https://github.com/mcollina/fastq),
+  que já entrega em ordem, uma mensagem por vez, e espera a fila esvaziar ao fechar.
+- **Fora do `/ready`:** o checkout não depende da fila, porque grava no outbox. Com a fila fora, os eventos
+  só se acumulam como pendentes até ela voltar.
+- **Encerramento:** para o relay, fecha o HTTP e esvazia a fila antes de fechar cache e banco.
+
+Para ver no `make dev`: um checkout gera `outbox.published` e `order_event.received` no log, com o mesmo
+`correlationId` da resposta.
+
+**Simplificações** (cada uma com o passo que a resolve):
+- **Worker no processo da API:** a fila em memória não atravessa processos. O worker vira um processo
+  próprio com o RabbitMQ.
+- **Mensagens só em memória:** se o processo cair, as mensagens já publicadas e não processadas se perdem
+  (o outbox já as marcou como publicadas). O RabbitMQ, com fila durável e confirmação, fecha essa lacuna.
+- **Falha no worker descarta a mensagem:** fica registrada no log (`queue.handler_failed`). O retry com
+  backoff e a DLQ vêm no passo seguinte desta série.
+- **O worker ainda não fatura:** só recebe e confere o pedido. O faturamento no ERP é o próximo passo.
+
 ## Uso de IA
 
 Os principais prompts usados com o Claude Code estão em [`PROMPTS.md`](PROMPTS.md).
