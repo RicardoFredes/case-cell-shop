@@ -1,30 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeErpProduct } from '../../../../test/helpers/erp-product.js';
 import { createTestLogger } from '../../../../test/helpers/logger.js';
-import type { ErpProduct, ErpService } from '../../../infra/erp/index.js';
+import type { ErpService } from '../../../infra/erp/index.js';
 import { TimeoutError } from '../../../shared/async/with-timeout.js';
 import type { StockReader } from '../../inventory/index.js';
 import { CatalogUnavailableError } from '../errors.js';
 import { type ListProductsInput, ListProductsUseCase } from './list-products.use-case.js';
 
 const ERP_TIMEOUT_MS = 100;
-
-const makeErpProduct = (overrides: Partial<ErpProduct> = {}): ErpProduct => ({
-  id: 'a',
-  name: 'Capinha de Silicone iPhone 15',
-  category: 'phone-case',
-  attributes: { deviceModel: 'iPhone 15', material: 'Silicone' },
-  priceCents: 4990,
-  updatedAt: '2026-12-01T00:00:00.000Z',
-  sku: 'CCS-IP15-SIL',
-  description: 'Capinha de silicone macio para iPhone 15.',
-  brand: 'CaseCell',
-  images: [
-    { url: 'https://images.casecellshop.example/products/a/1.webp', alt: 'Frente da capinha' },
-    { url: 'https://images.casecellshop.example/products/a/2.webp', alt: 'Verso da capinha' },
-  ],
-  compareAtPriceCents: null,
-  ...overrides,
-});
 
 const makeListProductsInput = (overrides: Partial<ListProductsInput> = {}): ListProductsInput => ({
   page: 1,

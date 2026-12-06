@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { makeErpProduct } from '../../../test/helpers/erp-product.js';
 import { CATALOG_SEED } from './catalog.seed.js';
 import type { ErpProduct, ErpProductImage } from './erp.service.js';
 import { FakeErpService } from './fake-erp.service.js';
@@ -11,21 +12,6 @@ type SutTypes = { sut: FakeErpService };
 
 const makeSut = (products: readonly ErpProduct[] = CATALOG_SEED): SutTypes => ({
   sut: new FakeErpService(products, { now: () => new Date(FIXED_NOW) }),
-});
-
-const makeErpProduct = (overrides: Partial<ErpProduct> = {}): ErpProduct => ({
-  id: 'p1',
-  name: 'Carregador Teste',
-  category: 'charger',
-  attributes: { powerWatts: '20' },
-  priceCents: 1990,
-  updatedAt: '2026-01-01T00:00:00.000Z',
-  sku: 'CHG-20W',
-  description: 'Carregador de teste',
-  brand: 'CaseCell',
-  images: [{ url: 'https://images.casecellshop.example/products/p1/1.webp', alt: 'Carregador' }],
-  compareAtPriceCents: null,
-  ...overrides,
 });
 
 describe('FakeErpService', () => {
@@ -97,7 +83,12 @@ describe('FakeErpService', () => {
 
   it('uses a custom catalog injected through the constructor', async () => {
     // Arrange
-    const custom = makeErpProduct();
+    const custom = makeErpProduct({
+      id: 'p1',
+      name: 'Carregador Teste',
+      category: 'charger',
+      attributes: { powerWatts: '20' },
+    });
     const { sut } = makeSut([custom]);
 
     // Act
