@@ -1,6 +1,6 @@
-<!-- Número definido quando o passo for agendado (depois do core). Itens vindos do prompt 01 e do 03. -->
+<!-- Itens vindos do prompt 01 e do 03. Antecipado para antes dos módulos (ver 00-plano). Métricas entram na revisão deste prompt. -->
 
-# NN - Observabilidade: Tracing com OpenTelemetry
+# 04 - Observabilidade: Tracing com OpenTelemetry
 
 ## Objetivo
 Ligar request, cache, repositório, fila e worker em traces distribuídos, e correlacionar logs e traces.
