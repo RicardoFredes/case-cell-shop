@@ -4,7 +4,8 @@ Serviço backend da **CaseCellShop**: vitrine de produtos com cache, checkout as
 acompanhamento do status do pedido. Feito para a Parte 1.B do desafio técnico.
 
 > Em construção: por enquanto o serviço expõe a vitrine com cache em memória (`GET /products`), o checkout com
-> reserva atômica de estoque (`POST /checkout`) e a base (health check, OpenAPI, erros em Problem
+> reserva atômica de estoque e idempotência (`POST /checkout`), o status do pedido
+> (`GET /orders/{orderId}/status`) e a base (health check, OpenAPI, erros em Problem
 > Details e propagação de `x-request-id`/`x-correlation-id`).
 
 ## Rodar com Docker
@@ -46,6 +47,7 @@ Com a API de pé em `http://localhost:3000`:
 |---|---|
 | `GET /products?page=1&limit=20` | Vitrine: catálogo e preço do ERP com a disponibilidade da loja |
 | `POST /checkout` | Inicia a compra: confirma preços, reserva o estoque e responde `202` com o pedido `PENDING` |
+| `GET /orders/{orderId}/status` | Acompanha o pedido (destino do `Location` do checkout) |
 | `GET /health` | Liveness: o processo está de pé |
 | `GET /ready` | Readiness: o banco responde (`503` em Problem Details se não) |
 | `GET /docs` | Documentação interativa (Scalar) |
@@ -177,8 +179,8 @@ Location: /orders/0f8fad5b-d9cb-469f-a165-70867728950e/status
  "meta":{"requestId":"..."}}
 ```
 
-O `Location` segue o padrão async request-reply: aponta para onde acompanhar o pedido (a rota de status
-chega num passo seguinte). O faturamento no ERP será assíncrono; o `202` diz que o pedido foi aceito com
+O `Location` segue o padrão async request-reply: aponta para onde acompanhar o pedido (ver
+[Status do pedido](#status-do-pedido-get-ordersorderidstatus)). O faturamento no ERP será assíncrono; o `202` diz que o pedido foi aceito com
 estoque reservado, não que foi faturado.
 
 | Status | `code` | Quando |
@@ -230,6 +232,40 @@ estoque reservado, não que foi faturado.
   pedido); o escopo é global, porque não há autenticação (com login, a chave seria por cliente); e um
   checkout que falha (`409`, `422`, `503`) não grava a chave, então repetir com ela executa de novo. Isso é
   seguro porque a falha não deixa efeito: a reserva é tudo ou nada.
+
+## Status do pedido (`GET /orders/{orderId}/status`)
+
+O cliente segue o `Location` devolvido pelo checkout:
+
+```bash
+curl -i http://localhost:3000/orders/0f8fad5b-d9cb-469f-a165-70867728950e/status
+```
+
+```http
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Retry-After: 2
+
+{"data":{"orderId":"0f8fad5b-d9cb-469f-a165-70867728950e","status":"PENDING","totalCents":11980,
+ "currency":"BRL","createdAt":"2026-12-06T12:00:00.000Z"},"meta":{"requestId":"..."}}
+```
+
+| Status | Significado | Final |
+|---|---|---|
+| `PENDING` | Estoque reservado, aguardando faturamento no ERP | Não |
+| `INVOICED` | Faturado no ERP | Sim |
+| `RECONCILING` | O ERP não respondeu no prazo; o resultado está sendo confirmado (timeout não é falha) | Não |
+| `FAILED` | O ERP recusou o faturamento; o estoque é liberado | Sim |
+
+- O contrato já declara os quatro status para o cliente saber o que esperar; até o worker de faturamento
+  existir, só `PENDING` aparece.
+- **Polling:** enquanto o status não é final, a resposta traz `Retry-After: 2`, o intervalo sugerido para
+  consultar de novo. Status final não traz o header.
+- **Sem cache:** `Cache-Control: no-store`, porque o status muda com o tempo.
+- **Erros:** `404 ORDER_NOT_FOUND` para pedido inexistente; `422 VALIDATION_ERROR` para `orderId` fora do
+  formato UUID (também evita mandar ao banco um valor que a coluna `uuid` recusaria).
+- **Simplificação:** não há autenticação, então quem tem o `orderId` consulta o pedido. O id é um UUID
+  aleatório, que não dá para adivinhar; com login, a rota checaria o dono do pedido.
 
 ## Uso de IA
 
