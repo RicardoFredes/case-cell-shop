@@ -1,23 +1,19 @@
 import { createRoute, z } from '@hono/zod-openapi';
 
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../../src/app.js';
-import { FakeErpService } from '../../src/infra/erp/index.js';
 import { AppError, ConflictError, NotFoundError } from '../../src/shared/errors/index.js';
 import {
   type ProblemDetails,
   ProblemDetailsSchema,
 } from '../../src/shared/http/schemas/problem-details.schema.js';
-import { healthyDatabase } from '../helpers/database.js';
-import { createTestLogger } from '../helpers/logger.js';
+import { createTestApp } from '../helpers/app.js';
 
 const TAG = 'tag:casecellshop.dev,2026:problem:';
 
 const problemOf = async (res: Response): Promise<ProblemDetails> => (await res.json()) as ProblemDetails;
 
 function appWithErrors() {
-  const { logger, lines } = createTestLogger();
-  const app = createApp({ logger, database: healthyDatabase, erp: new FakeErpService() });
+  const { app, lines } = createTestApp();
 
   app.get('/conflict', () => {
     throw new ConflictError('Estoque insuficiente para o produto p1', {

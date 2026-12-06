@@ -1,15 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../../src/app.js';
-import { FakeErpService } from '../../src/infra/erp/index.js';
-import { healthyDatabase } from '../helpers/database.js';
-import { createTestLogger } from '../helpers/logger.js';
+import { createTestApp } from '../helpers/app.js';
 
 describe('app', () => {
-  const app = createApp({
-    logger: createTestLogger().logger,
-    database: healthyDatabase,
-    erp: new FakeErpService(),
-  });
+  const { app } = createTestApp();
 
   it('GET /health returns 200 with x-request-id and x-correlation-id', async () => {
     const res = await app.request('/health');
