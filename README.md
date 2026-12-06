@@ -452,6 +452,11 @@ Para acompanhar cada caminho à mão:
 As rotas `/devtools` só existem fora de produção (`NODE_ENV !== 'production'`) e aparecem no `/docs` com a
 tag `devtools`.
 
+O roteiro completo está em [`http/orders-flow.http`](http/orders-flow.http), no formato da extensão REST
+Client do VS Code: fluxo normal até `INVOICED`, cada desfecho forçado pela rota de devtools (com a devolução
+do estoque no `FAILED`) e o ERP instável levando o worker sozinho a `RECONCILING` (timeout, resposta perdida
+e ERP fora do ar).
+
 ### ERP instável
 
 O `FakeErpService` responde em menos de 1 ms e nunca falha. Para ver os caminhos de falha rodando a API

@@ -1,0 +1,200 @@
+### Testes manuais do fluxo do pedido: checkout → outbox → worker → ERP → status
+#
+# Formato da extensão REST Client do VS Code (humao.rest-client): "Send Request" acima de cada bloco.
+# As requisições com `# @name` guardam a resposta, e as seguintes leem o `orderId` dela; rode em ordem.
+#
+# Produto usado: `produto_estoque_alto` (R$ 49,90, 1000 unidades no estoque de demonstração).
+# Cada checkout reserva 3 unidades; acompanhe `availableQuantity` na vitrine.
+
+@baseUrl = http://localhost:3000
+@productId = produto_estoque_alto
+@priceCents = 4990
+
+### Saúde: banco e cache em `checks`
+GET {{baseUrl}}/ready
+
+### Estoque atual do produto (procure produto_estoque_alto em data.items)
+GET {{baseUrl}}/products?page=1&limit=8
+
+
+##############################################################################################################
+# CENÁRIO 1: fluxo completo com o worker
+# Suba com `make dev`. O relay publica a cada 500 ms, e o pedido sai de PENDING em menos de 1 segundo.
+# No terminal do `make dev`: outbox.published, order_event.received e order.invoiced, com o mesmo
+# correlationId do header `x-correlation-id` da resposta do checkout.
+##############################################################################################################
+
+### 1.1 Checkout: 202 com o pedido PENDING e `Location` apontando para o status
+# @name fluxo
+POST {{baseUrl}}/checkout
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "items": [{ "productId": "{{productId}}", "quantity": 3, "expectedUnitPriceCents": {{priceCents}} }]
+}
+
+### 1.2 Status: INVOICED, sem `Retry-After` (rode 1 segundo depois do checkout)
+GET {{baseUrl}}/orders/{{fluxo.response.body.$.data.orderId}}/status
+
+
+##############################################################################################################
+# CENÁRIO 2: segurar o pedido em PENDING e forçar cada desfecho
+# Pare o `make dev` e suba com: OUTBOX_POLL_INTERVAL_MS=60000 make dev
+# O relay só publica a cada 60 s, então dá tempo de ver o PENDING e forçar o desfecho pela rota de devtools,
+# que aplica a mesma transição do worker. Quando o relay publicar, o worker encontra o pedido fora de
+# PENDING e não chama o ERP (log order_event.duplicate).
+##############################################################################################################
+
+### 2.1 Checkout que vai virar INVOICED
+# @name faturado
+POST {{baseUrl}}/checkout
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "items": [{ "productId": "{{productId}}", "quantity": 3, "expectedUnitPriceCents": {{priceCents}} }]
+}
+
+### 2.2 Status: PENDING, com `Retry-After: 2`
+GET {{baseUrl}}/orders/{{faturado.response.body.$.data.orderId}}/status
+
+### 2.3 Força INVOICED (grava uma nota simulada `devtools-<uuid>`)
+PUT {{baseUrl}}/devtools/orders/{{faturado.response.body.$.data.orderId}}/status
+Content-Type: application/json
+
+{ "status": "INVOICED" }
+
+### 2.4 Status: INVOICED, sem `Retry-After`; o estoque continua reservado
+GET {{baseUrl}}/orders/{{faturado.response.body.$.data.orderId}}/status
+
+### 2.5 Forçar de novo: 409 ORDER_NOT_PENDING (status final não muda)
+PUT {{baseUrl}}/devtools/orders/{{faturado.response.body.$.data.orderId}}/status
+Content-Type: application/json
+
+{ "status": "FAILED" }
+
+
+### 2.6 Checkout que vai virar RECONCILING
+# @name incerto
+POST {{baseUrl}}/checkout
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "items": [{ "productId": "{{productId}}", "quantity": 3, "expectedUnitPriceCents": {{priceCents}} }]
+}
+
+### 2.7 Força RECONCILING (o que o worker faz em timeout ou erro técnico do ERP)
+PUT {{baseUrl}}/devtools/orders/{{incerto.response.body.$.data.orderId}}/status
+Content-Type: application/json
+
+{ "status": "RECONCILING" }
+
+### 2.8 Status: RECONCILING, com `Retry-After: 2` (não é final); o estoque continua reservado
+GET {{baseUrl}}/orders/{{incerto.response.body.$.data.orderId}}/status
+
+
+### 2.9 Checkout que vai virar FAILED (anote availableQuantity antes, na vitrine)
+# @name rejeitado
+POST {{baseUrl}}/checkout
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "items": [{ "productId": "{{productId}}", "quantity": 3, "expectedUnitPriceCents": {{priceCents}} }]
+}
+
+### 2.10 Força FAILED (o que o worker faz quando o ERP rejeita o pedido): o estoque volta
+PUT {{baseUrl}}/devtools/orders/{{rejeitado.response.body.$.data.orderId}}/status
+Content-Type: application/json
+
+{ "status": "FAILED" }
+
+### 2.11 Status: FAILED, sem `Retry-After`
+GET {{baseUrl}}/orders/{{rejeitado.response.body.$.data.orderId}}/status
+
+### 2.12 Vitrine: availableQuantity voltou ao valor de antes do checkout 2.9
+GET {{baseUrl}}/products?page=1&limit=8
+
+
+##############################################################################################################
+# CENÁRIO 3: erros da rota de devtools
+##############################################################################################################
+
+### 3.1 Pedido inexistente: 404 ORDER_NOT_FOUND
+PUT {{baseUrl}}/devtools/orders/{{$guid}}/status
+Content-Type: application/json
+
+{ "status": "FAILED" }
+
+### 3.2 Status que o worker nunca aplica: 422 VALIDATION_ERROR
+PUT {{baseUrl}}/devtools/orders/{{faturado.response.body.$.data.orderId}}/status
+Content-Type: application/json
+
+{ "status": "PENDING" }
+
+
+##############################################################################################################
+# CENÁRIO 4: ERP instável, com o worker chegando sozinho em RECONCILING
+# Suba com `make dev` (relay normal). As falhas do ERP mudam em tempo de execução pela rota de devtools; os
+# cenários `invoice-*` e `slow-invoicing` só afetam o createInvoice, então vitrine e checkout seguem normais.
+# FAILED pelo worker não é simulável (o ERP fake só rejeita dados inválidos): use o cenário 2.
+# Termine com o 4.10, senão a falha fica ligada até reiniciar a API.
+##############################################################################################################
+
+### 4.1 Config de falhas em vigor (saudável por padrão)
+GET {{baseUrl}}/devtools/erp/faults
+
+### 4.2 Timeout: o createInvoice leva 5 s, mais que ERP_INVOICE_TIMEOUT_MS (3 s)
+PUT {{baseUrl}}/devtools/erp/faults/scenarios/slow-invoicing
+
+### 4.3 Checkout
+# @name lento
+POST {{baseUrl}}/checkout
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "items": [{ "productId": "{{productId}}", "quantity": 3, "expectedUnitPriceCents": {{priceCents}} }]
+}
+
+### 4.4 Status logo depois: PENDING (o worker está esperando o ERP)
+### Rode de novo após ~3 s: RECONCILING, com `Retry-After`. Log: order.invoice_uncertain, reason "timeout"
+GET {{baseUrl}}/orders/{{lento.response.body.$.data.orderId}}/status
+
+### 4.5 Resposta perdida: o ERP emite a nota, mas a resposta não chega
+PUT {{baseUrl}}/devtools/erp/faults/scenarios/invoice-lost-response
+
+### 4.6 Checkout
+# @name perdido
+POST {{baseUrl}}/checkout
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "items": [{ "productId": "{{productId}}", "quantity": 3, "expectedUnitPriceCents": {{priceCents}} }]
+}
+
+### 4.7 Status após alguns segundos: RECONCILING. A nota existe no ERP, mas a API não sabe: por isso não vira
+### FAILED nem é chamada de novo. O estoque continua reservado
+GET {{baseUrl}}/orders/{{perdido.response.body.$.data.orderId}}/status
+
+### 4.8 ERP fora do ar no faturamento: o worker também trata como incerto (reason "error")
+PUT {{baseUrl}}/devtools/erp/faults/scenarios/invoice-down
+
+### 4.9 Checkout; depois consulte o status: RECONCILING
+# @name fora
+POST {{baseUrl}}/checkout
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "items": [{ "productId": "{{productId}}", "quantity": 3, "expectedUnitPriceCents": {{priceCents}} }]
+}
+
+###
+GET {{baseUrl}}/orders/{{fora.response.body.$.data.orderId}}/status
+
+### 4.10 Volta o ERP ao normal
+DELETE {{baseUrl}}/devtools/erp/faults
