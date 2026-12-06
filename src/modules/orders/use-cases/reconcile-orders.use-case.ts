@@ -1,0 +1,200 @@
+import { ErpInvoiceRejectedError, type ErpService } from '@/infra/erp/index.js';
+import type { Logger } from '@/infra/telemetry/logger.js';
+import type {
+  OrderRepository,
+  ReconciliationCandidate,
+} from '@/modules/orders/repositories/order.repository.js';
+import { backoffDelayMs } from '@/shared/async/backoff.js';
+import { TimeoutError, withTimeout } from '@/shared/async/with-timeout.js';
+
+type ReconcileOrdersDeps = {
+  orders: Pick<
+    OrderRepository,
+    | 'claimForReconciliation'
+    | 'reclaimInvoicing'
+    | 'resolveInvoiced'
+    | 'resolveFailed'
+    | 'scheduleReconciliation'
+  >;
+  erp: Pick<ErpService, 'findInvoiceByOrderId' | 'createInvoice'>;
+  logger: Logger;
+  /** Deadline for the ERP to say whether the order has an invoice. */
+  lookupTimeoutMs: number;
+  /** Deadline for the ERP to issue the invoice again. */
+  invoiceTimeoutMs: number;
+  /** Minimum age of the last invoicing claim before an order is reconciled. */
+  settleMs: number;
+  batchSize: number;
+  maxAttempts: number;
+  retry: { baseMs: number; maxMs: number };
+  /** Uniform in [0, 1), for the backoff jitter. */
+  random?: () => number;
+};
+
+export type ReconciliationSummary = {
+  /** The ERP already had the invoice. */
+  invoiced: number;
+  /** The ERP had none and issued it now. */
+  reinvoiced: number;
+  failed: number;
+  /** Nothing decided; tried again in a later cycle. */
+  retried: number;
+  /** Out of attempts without a confirmation from the ERP: left to operations. */
+  exhausted: number;
+};
+
+type Outcome = keyof ReconciliationSummary | 'skipped';
+
+const REASON_EXHAUSTED = 'reconciliation_exhausted';
+
+/**
+ * Settles orders whose invoice outcome is unknown. The ERP does not deduplicate, so it always asks the ERP
+ * whether the invoice exists before invoicing again, and invoices again only under a fresh committed claim.
+ * Each order gets at most one decision per cycle; a retry always waits for a later cycle.
+ */
+export class ReconcileOrdersUseCase {
+  private readonly deps: ReconcileOrdersDeps;
+  private readonly random: () => number;
+
+  constructor(deps: ReconcileOrdersDeps) {
+    this.deps = deps;
+    this.random = deps.random ?? Math.random;
+  }
+
+  /** `ignoreSchedule` takes every uncertain order now, past the settle window and backoff (devtools only). */
+  async runOnce({
+    ignoreSchedule = false,
+  }: {
+    ignoreSchedule?: boolean;
+  } = {}): Promise<ReconciliationSummary> {
+    const { orders, settleMs, batchSize, maxAttempts, logger } = this.deps;
+    const candidates = await orders.claimForReconciliation({
+      settleMs: ignoreSchedule ? 0 : settleMs,
+      leaseMs: settleMs,
+      limit: batchSize,
+      maxAttempts,
+      ignoreSchedule,
+    });
+
+    const summary: ReconciliationSummary = {
+      invoiced: 0,
+      reinvoiced: 0,
+      failed: 0,
+      retried: 0,
+      exhausted: 0,
+    };
+    for (const candidate of candidates) {
+      const outcome = await this.reconcileSafely(candidate);
+      if (outcome !== 'skipped') summary[outcome] += 1;
+    }
+    if (candidates.length > 0) {
+      logger.debug({ event: 'reconciliation.cycle', ...summary }, 'ciclo de reconciliação concluído');
+    }
+    return summary;
+  }
+
+  /** One order's failure (e.g. the database) never stops the cycle; its lease keeps it out until it expires. */
+  private async reconcileSafely(candidate: ReconciliationCandidate): Promise<Outcome> {
+    try {
+      return await this.reconcile(candidate, candidate.attempts + 1);
+    } catch (err) {
+      this.deps.logger.error(
+        { event: 'reconciliation.order_failed', orderId: candidate.orderId, err },
+        'falha ao reconciliar o pedido; volta quando o lease vencer',
+      );
+      return 'skipped';
+    }
+  }
+
+  private async reconcile(candidate: ReconciliationCandidate, attempt: number): Promise<Outcome> {
+    const { orders, erp, lookupTimeoutMs, maxAttempts } = this.deps;
+    const { orderId } = candidate;
+
+    let found: { invoiceId: string } | null;
+    try {
+      found = await withTimeout((signal) => erp.findInvoiceByOrderId(orderId, { signal }), {
+        ms: lookupTimeoutMs,
+        operation: 'erp.findInvoiceByOrderId',
+      });
+    } catch (err) {
+      return this.retryLater(candidate, attempt, 'lookup', err);
+    }
+
+    if (found) {
+      await orders.resolveInvoiced(orderId, found.invoiceId);
+      this.logReconciled(orderId, attempt, 'found_invoice', { invoiceId: found.invoiceId });
+      return 'invoiced';
+    }
+
+    // The ERP confirmed there is no invoice: failing now returns the stock without risking a billed order.
+    if (attempt >= maxAttempts) {
+      await orders.resolveFailed(orderId, REASON_EXHAUSTED);
+      this.logReconciled(orderId, attempt, 'failed', { reason: REASON_EXHAUSTED });
+      return 'failed';
+    }
+
+    return this.invoiceAgain(candidate, attempt);
+  }
+
+  private async invoiceAgain(candidate: ReconciliationCandidate, attempt: number): Promise<Outcome> {
+    const { orders, erp, invoiceTimeoutMs } = this.deps;
+    const { orderId, items, totalCents, currency } = candidate;
+
+    // Committed before the call: if this process dies mid-call, the next cycle waits the settle window
+    // again and asks the ERP first.
+    if (!(await orders.reclaimInvoicing(orderId))) return 'skipped';
+
+    try {
+      const { invoiceId } = await withTimeout(
+        (signal) => erp.createInvoice({ orderId, items, totalCents, currency }, { signal }),
+        { ms: invoiceTimeoutMs, operation: 'erp.createInvoice' },
+      );
+      await orders.resolveInvoiced(orderId, invoiceId);
+      this.logReconciled(orderId, attempt, 'reinvoiced', { invoiceId });
+      return 'reinvoiced';
+    } catch (err) {
+      if (err instanceof ErpInvoiceRejectedError) {
+        await orders.resolveFailed(orderId, err.reason);
+        this.logReconciled(orderId, attempt, 'failed', { reason: err.reason, erpMessage: err.erpMessage });
+        return 'failed';
+      }
+      return this.retryLater(candidate, attempt, 'invoice', err);
+    }
+  }
+
+  /** Timeout is not failure: nothing is decided, and the order waits for a later cycle. */
+  private async retryLater(
+    { orderId }: ReconciliationCandidate,
+    attempt: number,
+    stage: 'lookup' | 'invoice',
+    err: unknown,
+  ): Promise<Outcome> {
+    const { orders, settleMs, maxAttempts, retry, logger } = this.deps;
+    const reason = `${stage}_${err instanceof TimeoutError ? 'timeout' : 'error'}`;
+    const delayMs = Math.max(settleMs, backoffDelayMs(attempt, { ...retry, random: this.random }));
+    await orders.scheduleReconciliation(orderId, { attempts: attempt, delayMs, reason });
+    logger.warn(
+      { event: 'reconciliation.attempt_failed', orderId, attempt, stage, reason, err },
+      'tentativa de reconciliação sem desfecho; pedido continua RECONCILING',
+    );
+
+    if (attempt < maxAttempts) return 'retried';
+    logger.error(
+      { event: 'order.reconciliation_exhausted', orderId, attempt },
+      'tentativas de reconciliação esgotadas sem confirmação do ERP; pedido precisa de operação',
+    );
+    return 'exhausted';
+  }
+
+  private logReconciled(
+    orderId: string,
+    attempt: number,
+    outcome: 'found_invoice' | 'reinvoiced' | 'failed',
+    details: Record<string, unknown>,
+  ): void {
+    this.deps.logger.info(
+      { event: 'order.reconciled', orderId, attempt, outcome, ...details },
+      'pedido reconciliado com o ERP',
+    );
+  }
+}

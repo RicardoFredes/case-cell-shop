@@ -32,6 +32,8 @@ export type {
   OrderRepository,
   PlacedOrder,
   PlaceOrderResult,
+  ReconciliationCandidate,
+  ReconciliationClaim,
   StoredOrder,
 } from './repositories/order.repository.js';
 export {
@@ -49,3 +51,7 @@ export {
   type PlaceOrderItemInput,
   PlaceOrderUseCase,
 } from './use-cases/place-order.use-case.js';
+export {
+  ReconcileOrdersUseCase,
+  type ReconciliationSummary,
+} from './use-cases/reconcile-orders.use-case.js';
