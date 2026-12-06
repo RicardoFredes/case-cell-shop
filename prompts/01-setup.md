@@ -26,9 +26,9 @@ Estruturar a base de uma aplicação backend em Node.js com TypeScript utilizand
 
     | Camada | Pode importar | Não pode importar |
     |---|---|---|
-    | `modules/*/use-cases` | `zod`, `shared/errors`, tipos de domínio e, só com `import type`, as interfaces de portas (do próprio módulo ou do `index.ts` do módulo dono) e os contratos de serviços externos (ex.: `ErpService` de `infra/erp`) | `hono`, `@hono/*`, `drizzle-orm`, `pg`, `@electric-sql/pglite` |
+    | `modules/*/use-cases` | `zod`, `shared/errors`, tipos de domínio e, só com `import type`, as interfaces de portas (do próprio módulo ou do `index.ts` do módulo dono) e os contratos de serviços externos (ex.: `ErpService` de `infra/erp`) | `hono`, `@hono/*`, `drizzle-orm`, `pg`, `@electric-sql/pglite`, implementações de repositório (`drizzle-*.repository`) |
     | `modules/*/repositories`, `modules/*/database` | `drizzle-orm`, `infra/database` | `hono`, `@hono/*` |
-    | `modules/*/http` | `hono`, `@hono/zod-openapi`, `shared/http`, os casos de uso do módulo | `drizzle-orm`, `pg`, `@electric-sql/pglite` |
+    | `modules/*/http` | `hono`, `@hono/zod-openapi`, `shared/http`, os casos de uso do módulo | `drizzle-orm`, `pg`, `@electric-sql/pglite`, implementações de repositório (`drizzle-*.repository`) |
     | `infra/database` | Drizzle e drivers | `hono`, `@hono/*` |
     | `app.ts`, `server.ts` (composition root) | tudo: é o único lugar que instancia e conecta as peças | — |
 
