@@ -4,6 +4,7 @@ import type { Database } from '../../src/infra/database/client.js';
 import { productStock, seedStock } from '../../src/modules/inventory/index.js';
 import {
   DrizzleOrderRepository,
+  IdempotencyKeyReusedError,
   type NewOrder,
   OutOfStockError,
   orderItems,
@@ -12,10 +13,13 @@ import {
 import { createTestDatabase } from '../helpers/database.js';
 
 const ORDER_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const OTHER_ORDER_ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
 // Default order: 2 × a (R$ 49.90) + 1 × b (R$ 89.90).
 const makeNewOrder = (overrides: Partial<NewOrder> = {}): NewOrder => ({
   orderId: ORDER_ID,
+  idempotencyKey: 'key-1',
+  requestHash: 'hash-1',
   totalCents: 18970,
   currency: 'BRL',
   items: [
@@ -88,6 +92,67 @@ describe('DrizzleOrderRepository', () => {
     });
   });
 
+  describe('idempotency', () => {
+    it('rejects a key already used with a different body and leaves the stock intact', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      await sut.placeOrder(makeNewOrder());
+
+      // Act
+      const promise = sut.placeOrder(makeNewOrder({ orderId: OTHER_ORDER_ID, requestHash: 'hash-2' }));
+
+      // Assert
+      await expect(promise).rejects.toBeInstanceOf(IdempotencyKeyReusedError);
+      expect(await availableOf('a')).toBe(8);
+      expect(await countOrders()).toBe(1);
+    });
+
+    it('returns null for an unknown key', async () => {
+      // Arrange
+      const { sut } = makeSut();
+
+      // Act
+      const found = await sut.findByIdempotencyKey('unknown');
+
+      // Assert
+      expect(found).toBeNull();
+    });
+
+    it('finds the order and its request hash by key', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      await sut.placeOrder(makeNewOrder());
+
+      // Act
+      const found = await sut.findByIdempotencyKey('key-1');
+
+      // Assert
+      expect(found).toEqual({
+        orderId: ORDER_ID,
+        status: 'PENDING',
+        totalCents: 18970,
+        currency: 'BRL',
+        createdAt: expect.any(String),
+        requestHash: 'hash-1',
+      });
+    });
+
+    it('replays the stored order for the same key and body without reserving again', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      const first = await sut.placeOrder(makeNewOrder());
+
+      // Act
+      const second = await sut.placeOrder(makeNewOrder({ orderId: OTHER_ORDER_ID }));
+
+      // Assert
+      expect(second).toEqual({ order: first.order, replayed: true });
+      expect(await availableOf('a')).toBe(8);
+      expect(await availableOf('b')).toBe(0);
+      expect(await countOrders()).toBe(1);
+    });
+  });
+
   describe('edge cases', () => {
     it('reserves the exact remaining stock down to zero', async () => {
       // Arrange
@@ -133,16 +198,26 @@ describe('DrizzleOrderRepository', () => {
 
       // Assert
       expect(placed).toEqual({
-        orderId: ORDER_ID,
-        status: 'PENDING',
-        totalCents: 18970,
-        currency: 'BRL',
-        createdAt: expect.any(String),
+        order: {
+          orderId: ORDER_ID,
+          status: 'PENDING',
+          totalCents: 18970,
+          currency: 'BRL',
+          createdAt: expect.any(String),
+        },
+        replayed: false,
       });
       expect(await availableOf('a')).toBe(8);
       expect(await availableOf('b')).toBe(0);
       expect(await database.db.select().from(orders)).toEqual([
-        expect.objectContaining({ id: ORDER_ID, status: 'PENDING', totalCents: 18970, currency: 'BRL' }),
+        expect.objectContaining({
+          id: ORDER_ID,
+          status: 'PENDING',
+          totalCents: 18970,
+          currency: 'BRL',
+          idempotencyKey: 'key-1',
+          requestHash: 'hash-1',
+        }),
       ]);
       expect(await database.db.select().from(orderItems)).toEqual(
         expect.arrayContaining([

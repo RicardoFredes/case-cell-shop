@@ -80,3 +80,40 @@ export class PricingUnavailableError extends AppError {
     });
   }
 }
+
+/**
+ * The same `Idempotency-Key` arrived with a different order. Replaying the first order would hide the
+ * mistake, and running the new one would break the key's promise; the client must use a new key.
+ */
+export class IdempotencyKeyReusedError extends AppError {
+  constructor() {
+    super('Esta Idempotency-Key já foi usada com outro pedido. Gere uma chave nova para um pedido novo.', {
+      code: 'IDEMPOTENCY_KEY_REUSED',
+      status: 422,
+      title: 'Idempotency Key Reused',
+    });
+  }
+}
+
+export class IdempotencyKeyMissingError extends AppError {
+  constructor() {
+    super(
+      'O header Idempotency-Key é obrigatório: gere um UUID por compra e repita-o nas novas tentativas.',
+      {
+        code: 'IDEMPOTENCY_KEY_MISSING',
+        status: 400,
+        title: 'Idempotency Key Missing',
+      },
+    );
+  }
+}
+
+export class IdempotencyKeyInvalidError extends AppError {
+  constructor() {
+    super('O header Idempotency-Key deve ter de 1 a 255 caracteres.', {
+      code: 'IDEMPOTENCY_KEY_INVALID',
+      status: 400,
+      title: 'Idempotency Key Invalid',
+    });
+  }
+}

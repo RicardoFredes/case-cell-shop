@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, type Database, migrateDatabase } from '../../src/infra/database/client.js';
@@ -43,14 +44,19 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
 
   const makeSut = () => createTestApp({ database, erp: new FakeErpService() });
 
-  const checkout = (client: TestClient, products: (typeof A)[]) =>
-    client.post('/checkout', {
-      items: products.map((product) => ({
-        productId: product.id,
-        quantity: 1,
-        expectedUnitPriceCents: product.priceCents,
-      })),
-    });
+  /** A fresh Idempotency-Key per call (separate purchases) unless the test fixes one (retries). */
+  const checkout = (client: TestClient, products: (typeof A)[], idempotencyKey: string = randomUUID()) =>
+    client.post<{ data: { orderId: string } }>(
+      '/checkout',
+      {
+        items: products.map((product) => ({
+          productId: product.id,
+          quantity: 1,
+          expectedUnitPriceCents: product.priceCents,
+        })),
+      },
+      { headers: { 'idempotency-key': idempotencyKey } },
+    );
 
   const availableOf = async (productId: string) => {
     const [row] = await database.db
@@ -91,6 +97,21 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
     expect(responses.map((res) => res.status).sort()).toEqual([202, 409]);
     expect(await availableOf(A.id)).toBe(0);
     expect(await availableOf(B.id)).toBe(0);
+    expect(await database.db.select().from(orders)).toHaveLength(1);
+  });
+
+  it('creates one order for 20 simultaneous retries with the same Idempotency-Key', async () => {
+    // Arrange
+    await seedStock(database, [{ productId: A.id, available: 5 }]);
+    const { client } = makeSut();
+
+    // Act
+    const responses = await Promise.all(Array.from({ length: 20 }, () => checkout(client, [A], 'retry-key')));
+
+    // Assert
+    expect(responses.map((res) => res.status)).toEqual(Array(20).fill(202));
+    expect(new Set(responses.map((res) => res.body.data.orderId)).size).toBe(1);
+    expect(await availableOf(A.id)).toBe(4);
     expect(await database.db.select().from(orders)).toHaveLength(1);
   });
 });

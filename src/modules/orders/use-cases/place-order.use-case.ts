@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { ErpProduct, ErpService } from '../../../infra/erp/index.js';
 import type { Logger } from '../../../infra/telemetry/logger.js';
 import { TimeoutError, withTimeout } from '../../../shared/async/with-timeout.js';
 import {
+  IdempotencyKeyReusedError,
   type OrderItemRef,
   OutOfStockError,
   type PriceChange,
@@ -10,7 +11,7 @@ import {
   PricingUnavailableError,
   ProductNotFoundError,
 } from '../errors.js';
-import type { NewOrderItem, OrderRepository, PlacedOrder } from '../repositories/order.repository.js';
+import type { NewOrderItem, OrderRepository, PlaceOrderResult } from '../repositories/order.repository.js';
 
 export type PlaceOrderItemInput = {
   productId: string;
@@ -19,7 +20,11 @@ export type PlaceOrderItemInput = {
   expectedUnitPriceCents: number;
 };
 
-export type PlaceOrderInput = { items: PlaceOrderItemInput[] };
+export type PlaceOrderInput = {
+  /** Client-generated per purchase intent and repeated on every retry of that purchase. */
+  idempotencyKey: string;
+  items: PlaceOrderItemInput[];
+};
 
 type PlaceOrderDeps = {
   erp: Pick<ErpService, 'getProductsByIds'>;
@@ -50,17 +55,42 @@ export class PlaceOrderUseCase {
     this.newId = newId;
   }
 
-  async execute({ items }: PlaceOrderInput): Promise<PlacedOrder> {
+  async execute({ idempotencyKey, items }: PlaceOrderInput): Promise<PlaceOrderResult> {
+    const requestHash = hashRequest(items);
+
+    // Fast path for sequential retries: no ERP call and no transaction. Concurrent retries can all miss
+    // here; the unique key inside `placeOrder` settles those.
+    const existing = await this.orders.findByIdempotencyKey(idempotencyKey);
+    if (existing) {
+      if (existing.requestHash !== requestHash) throw this.keyReused(existing.orderId);
+      const { requestHash: _, ...order } = existing;
+      this.logReplay(order.orderId);
+      return { order, replayed: true };
+    }
+
     const products = await this.fetchCurrentPrices(items.map((item) => item.productId));
     const priced = this.priceItems(items, new Map(products.map((product) => [product.id, product])));
 
     const totalCents = priced.reduce((sum, item) => sum + item.quantity * item.unitPriceCents, 0);
     const orderId = this.newId();
 
-    let placed: PlacedOrder;
+    let result: PlaceOrderResult;
     try {
-      placed = await this.orders.placeOrder({ orderId, totalCents, currency: 'BRL', items: priced });
+      result = await this.orders.placeOrder({
+        orderId,
+        idempotencyKey,
+        requestHash,
+        totalCents,
+        currency: 'BRL',
+        items: priced,
+      });
     } catch (err) {
+      if (err instanceof IdempotencyKeyReusedError) {
+        this.logger.warn(
+          { event: 'checkout.idempotency_key_reused' },
+          'Idempotency-Key reutilizada com outro pedido',
+        );
+      }
       if (err instanceof OutOfStockError) {
         this.logger.warn(
           { event: 'checkout.out_of_stock', productIds: err.unavailable.map((item) => item.productId) },
@@ -70,11 +100,27 @@ export class PlaceOrderUseCase {
       throw err;
     }
 
+    if (result.replayed) {
+      this.logReplay(result.order.orderId);
+      return result;
+    }
     this.logger.info(
       { event: 'checkout.placed', orderId, itemCount: priced.length, totalCents },
       'pedido criado com estoque reservado',
     );
-    return placed;
+    return result;
+  }
+
+  private keyReused(orderId: string): IdempotencyKeyReusedError {
+    this.logger.warn(
+      { event: 'checkout.idempotency_key_reused', orderId },
+      'Idempotency-Key reutilizada com outro pedido',
+    );
+    return new IdempotencyKeyReusedError();
+  }
+
+  private logReplay(orderId: string): void {
+    this.logger.info({ event: 'checkout.replayed', orderId }, 'checkout repetido devolve o pedido já criado');
   }
 
   /** One ERP call for all items, outside the transaction and with a deadline. */
@@ -133,4 +179,13 @@ export class PlaceOrderUseCase {
     }
     return priced;
   }
+}
+
+/**
+ * Hash of the validated items in a fixed field order, so JSON whitespace or key order in the request never
+ * turns a retry into a "different" order.
+ */
+function hashRequest(items: PlaceOrderItemInput[]): string {
+  const canonical = items.map((item) => [item.productId, item.quantity, item.expectedUnitPriceCents]);
+  return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }

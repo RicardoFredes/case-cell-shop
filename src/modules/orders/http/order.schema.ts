@@ -44,3 +44,16 @@ export const OrderAcceptedSchema = z
     currency: z.literal('BRL'),
   })
   .meta({ id: 'OrderAccepted' });
+
+export const IdempotencyHeadersSchema = z.object({
+  'idempotency-key': z
+    .string()
+    .min(1)
+    .max(255)
+    .meta({
+      description:
+        'Obrigatório. Gere um UUID por compra e repita o mesmo valor em toda nova tentativa dela: a repetição ' +
+        'devolve o mesmo pedido (`Idempotent-Replayed: true`) sem reservar estoque de novo.',
+      example: '5b2f6c1e-8d7a-4c3b-9e0f-1a2b3c4d5e6f',
+    }),
+});

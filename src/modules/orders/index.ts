@@ -1,5 +1,8 @@
 export { orderItems, orders } from './database/orders.schema.js';
 export {
+  IdempotencyKeyInvalidError,
+  IdempotencyKeyMissingError,
+  IdempotencyKeyReusedError,
   type OrderItemRef,
   OutOfStockError,
   type PriceChange,
@@ -16,6 +19,8 @@ export {
   type OrderRepository,
   type OrderStatus,
   type PlacedOrder,
+  type PlaceOrderResult,
+  type StoredOrder,
 } from './repositories/order.repository.js';
 export {
   type PlaceOrderInput,

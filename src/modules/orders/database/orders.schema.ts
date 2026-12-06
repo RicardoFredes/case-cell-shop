@@ -1,14 +1,20 @@
 import { sql } from 'drizzle-orm';
 import { check, integer, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import type { Currency, OrderStatus } from '../repositories/order.repository.js';
 
 /** Born `PENDING` in the same transaction that reserves stock; the ERP invoices it later. */
 export const orders = pgTable(
   'orders',
   {
     id: uuid('id').primaryKey(),
-    status: text('status').notNull(),
+    status: text('status').$type<OrderStatus>().notNull(),
     totalCents: integer('total_cents').notNull(),
-    currency: text('currency').notNull(),
+    currency: text('currency').$type<Currency>().notNull(),
+    // Unique: a retried checkout with the same key can never create a second order, even when the retries
+    // race; the losing transaction hits this constraint and rolls back its stock reservation.
+    idempotencyKey: text('idempotency_key').notNull().unique(),
+    /** SHA-256 of the validated body, to tell a retry from a reused key with a different order. */
+    requestHash: text('request_hash').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [check('orders_total_cents_non_negative', sql`${table.totalCents} >= 0`)],

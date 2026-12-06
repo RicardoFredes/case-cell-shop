@@ -4,12 +4,13 @@ import { createTestLogger } from '../../../../test/helpers/logger.js';
 import type { ErpService } from '../../../infra/erp/index.js';
 import { TimeoutError } from '../../../shared/async/with-timeout.js';
 import {
+  IdempotencyKeyReusedError,
   OutOfStockError,
   PriceChangedError,
   PricingUnavailableError,
   ProductNotFoundError,
 } from '../errors.js';
-import type { OrderRepository, PlacedOrder } from '../repositories/order.repository.js';
+import type { OrderRepository, PlacedOrder, StoredOrder } from '../repositories/order.repository.js';
 import { type PlaceOrderInput, PlaceOrderUseCase } from './place-order.use-case.js';
 
 const ERP_TIMEOUT_MS = 100;
@@ -17,6 +18,7 @@ const ORDER_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
 // Default order: 2 × a (R$ 49.90) + 1 × b (R$ 89.90) = R$ 189.70.
 const makePlaceOrderInput = (overrides: Partial<PlaceOrderInput> = {}): PlaceOrderInput => ({
+  idempotencyKey: 'key-1',
   items: [
     { productId: 'a', quantity: 2, expectedUnitPriceCents: 4990 },
     { productId: 'b', quantity: 1, expectedUnitPriceCents: 8990 },
@@ -33,9 +35,16 @@ const makePlacedOrder = (overrides: Partial<PlacedOrder> = {}): PlacedOrder => (
   ...overrides,
 });
 
+const makeStoredOrder = (overrides: Partial<StoredOrder> = {}): StoredOrder => ({
+  ...makePlacedOrder(),
+  requestHash: 'hash-of-another-request',
+  ...overrides,
+});
+
 type SutTypes = {
   sut: PlaceOrderUseCase;
   getProductsByIds: ReturnType<typeof vi.fn<ErpService['getProductsByIds']>>;
+  findByIdempotencyKey: ReturnType<typeof vi.fn<OrderRepository['findByIdempotencyKey']>>;
   placeOrder: ReturnType<typeof vi.fn<OrderRepository['placeOrder']>>;
   lines: ReturnType<typeof createTestLogger>['lines'];
 };
@@ -47,16 +56,19 @@ const makeSut = (): SutTypes => {
       makeErpProduct({ id: 'a', priceCents: 4990 }),
       makeErpProduct({ id: 'b', priceCents: 8990 }),
     ]);
-  const placeOrder = vi.fn<OrderRepository['placeOrder']>().mockResolvedValue(makePlacedOrder());
+  const findByIdempotencyKey = vi.fn<OrderRepository['findByIdempotencyKey']>().mockResolvedValue(null);
+  const placeOrder = vi
+    .fn<OrderRepository['placeOrder']>()
+    .mockResolvedValue({ order: makePlacedOrder(), replayed: false });
   const { logger, lines } = createTestLogger();
   const sut = new PlaceOrderUseCase({
     erp: { getProductsByIds },
-    orders: { placeOrder },
+    orders: { findByIdempotencyKey, placeOrder },
     logger,
     erpTimeoutMs: ERP_TIMEOUT_MS,
     newId: () => ORDER_ID,
   });
-  return { sut, getProductsByIds, placeOrder, lines };
+  return { sut, getProductsByIds, findByIdempotencyKey, placeOrder, lines };
 };
 
 describe('PlaceOrderUseCase', () => {
@@ -137,6 +149,118 @@ describe('PlaceOrderUseCase', () => {
     });
   });
 
+  describe('idempotency', () => {
+    /** Hash the use case sends for an input, read from the repository call. */
+    const requestHashOf = async (input: PlaceOrderInput) => {
+      const { sut, placeOrder } = makeSut();
+      await sut.execute(input);
+      return placeOrder.mock.calls[0]?.[0].requestHash;
+    };
+
+    it('rejects a known key with a different body, without calling the ERP or placing the order', async () => {
+      // Arrange
+      const { sut, findByIdempotencyKey, getProductsByIds, placeOrder, lines } = makeSut();
+      findByIdempotencyKey.mockResolvedValue(makeStoredOrder());
+
+      // Act
+      const promise = sut.execute(makePlaceOrderInput());
+
+      // Assert
+      await expect(promise).rejects.toBeInstanceOf(IdempotencyKeyReusedError);
+      expect(getProductsByIds).not.toHaveBeenCalled();
+      expect(placeOrder).not.toHaveBeenCalled();
+      expect(lines).toContainEqual(
+        expect.objectContaining({ level: 'warn', event: 'checkout.idempotency_key_reused' }),
+      );
+    });
+
+    it('propagates IdempotencyKeyReusedError from a concurrent request and logs it', async () => {
+      // Arrange
+      const { sut, placeOrder, lines } = makeSut();
+      const reused = new IdempotencyKeyReusedError();
+      placeOrder.mockRejectedValue(reused);
+
+      // Act
+      const promise = sut.execute(makePlaceOrderInput());
+
+      // Assert
+      await expect(promise).rejects.toBe(reused);
+      expect(lines).toContainEqual(
+        expect.objectContaining({ level: 'warn', event: 'checkout.idempotency_key_reused' }),
+      );
+    });
+
+    it('replays a known key with the same body, without calling the ERP or placing the order', async () => {
+      // Arrange
+      const requestHash = await requestHashOf(makePlaceOrderInput());
+      const { sut, findByIdempotencyKey, getProductsByIds, placeOrder, lines } = makeSut();
+      findByIdempotencyKey.mockResolvedValue(makeStoredOrder({ requestHash }));
+
+      // Act
+      const result = await sut.execute(makePlaceOrderInput());
+
+      // Assert
+      expect(result).toEqual({ order: makePlacedOrder(), replayed: true });
+      expect(getProductsByIds).not.toHaveBeenCalled();
+      expect(placeOrder).not.toHaveBeenCalled();
+      expect(lines).toContainEqual(
+        expect.objectContaining({ level: 'info', event: 'checkout.replayed', orderId: ORDER_ID }),
+      );
+    });
+
+    it('logs checkout.replayed instead of checkout.placed when a concurrent request won the key', async () => {
+      // Arrange
+      const { sut, placeOrder, lines } = makeSut();
+      placeOrder.mockResolvedValue({ order: makePlacedOrder(), replayed: true });
+
+      // Act
+      const result = await sut.execute(makePlaceOrderInput());
+
+      // Assert
+      expect(result.replayed).toBe(true);
+      expect(lines).toContainEqual(expect.objectContaining({ event: 'checkout.replayed' }));
+      expect(lines).not.toContainEqual(expect.objectContaining({ event: 'checkout.placed' }));
+    });
+
+    it('hashes the same items to the same value regardless of field order', async () => {
+      // Arrange
+      const reordered = makePlaceOrderInput({
+        items: [
+          { expectedUnitPriceCents: 4990, quantity: 2, productId: 'a' },
+          { expectedUnitPriceCents: 8990, quantity: 1, productId: 'b' },
+        ],
+      });
+
+      // Act
+      const [original, sameItems] = await Promise.all([
+        requestHashOf(makePlaceOrderInput()),
+        requestHashOf(reordered),
+      ]);
+
+      // Assert
+      expect(sameItems).toBe(original);
+    });
+
+    it('hashes a different quantity to a different value', async () => {
+      // Arrange
+      const changed = makePlaceOrderInput({
+        items: [
+          { productId: 'a', quantity: 3, expectedUnitPriceCents: 4990 },
+          { productId: 'b', quantity: 1, expectedUnitPriceCents: 8990 },
+        ],
+      });
+
+      // Act
+      const [original, other] = await Promise.all([
+        requestHashOf(makePlaceOrderInput()),
+        requestHashOf(changed),
+      ]);
+
+      // Assert
+      expect(other).not.toBe(original);
+    });
+  });
+
   describe('dependency failures', () => {
     it('fails with PricingUnavailableError (Retry-After 5) when the ERP fails, without placing the order', async () => {
       // Arrange
@@ -213,6 +337,8 @@ describe('PlaceOrderUseCase', () => {
       // Assert
       expect(placeOrder).toHaveBeenCalledWith({
         orderId: ORDER_ID,
+        idempotencyKey: 'key-1',
+        requestHash: expect.stringMatching(/^[0-9a-f]{64}$/),
         totalCents: 18970,
         currency: 'BRL',
         items: [
@@ -220,7 +346,7 @@ describe('PlaceOrderUseCase', () => {
           { productId: 'b', quantity: 1, unitPriceCents: 8990 },
         ],
       });
-      expect(result).toEqual(makePlacedOrder());
+      expect(result).toEqual({ order: makePlacedOrder(), replayed: false });
     });
 
     it('logs checkout.placed with orderId, itemCount and totalCents', async () => {

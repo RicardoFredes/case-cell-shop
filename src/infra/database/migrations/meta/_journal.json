@@ -22,6 +22,13 @@
       "when": 1796578945829,
       "tag": "0002_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796581369080,
+      "tag": "0003_orders_idempotency",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../src/infra/database/client.js';
@@ -53,7 +54,15 @@ describe('POST /checkout', () => {
   const makeSut = (overrides: { erp?: ErpService } = {}) =>
     createTestApp({ database, erpPricingTimeoutMs: ERP_TIMEOUT_MS, ...overrides });
 
-  const postCheckout = (client: TestClient, body: unknown) => client.post<CheckoutBody>('/checkout', body);
+  /** A fresh Idempotency-Key per call unless the test fixes one; `null` sends no header at all. */
+  const postCheckout = (
+    client: TestClient,
+    body: unknown,
+    { idempotencyKey = randomUUID() }: { idempotencyKey?: string | null } = {},
+  ) =>
+    client.post<CheckoutBody>('/checkout', body, {
+      headers: idempotencyKey === null ? {} : { 'idempotency-key': idempotencyKey },
+    });
 
   const availableOf = async (productId: string) => {
     const [row] = await database.db
@@ -169,6 +178,101 @@ describe('POST /checkout', () => {
     });
   });
 
+  describe('idempotency', () => {
+    it.each([
+      ['missing', undefined, 'IDEMPOTENCY_KEY_MISSING'],
+      ['empty', '', 'IDEMPOTENCY_KEY_INVALID'],
+      ['longer than 255 characters', 'k'.repeat(256), 'IDEMPOTENCY_KEY_INVALID'],
+    ])('returns 400 when the Idempotency-Key is %s, without calling the ERP', async (_case, key, code) => {
+      // Arrange
+      const erp = new FakeErpService();
+      const getProductsByIds = vi.spyOn(erp, 'getProductsByIds');
+      const { client } = makeSut({ erp });
+
+      // Act
+      const res = await postCheckout(
+        client,
+        { items: [makeCheckoutItem()] },
+        { idempotencyKey: key ?? null },
+      );
+
+      // Assert
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({ code });
+      expect(getProductsByIds).not.toHaveBeenCalled();
+    });
+
+    it('returns 422 IDEMPOTENCY_KEY_REUSED for the same key with a different body', async () => {
+      // Arrange
+      const { client } = makeSut();
+      await postCheckout(client, { items: [makeCheckoutItem()] }, { idempotencyKey: 'key-1' });
+
+      // Act
+      const res = await postCheckout(
+        client,
+        { items: [makeCheckoutItem({ quantity: 1 })] },
+        { idempotencyKey: 'key-1' },
+      );
+
+      // Assert
+      expect(res.status).toBe(422);
+      expect(res.body).toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED', title: 'Idempotency Key Reused' });
+      expect(await availableOf(IN_STOCK.id)).toBe(3);
+    });
+
+    it('runs a failed checkout again when retried with the same key', async () => {
+      // Arrange
+      const { client } = makeSut();
+      const body = { items: [makeCheckoutItem({ quantity: 6 })] };
+      const refused = await postCheckout(client, body, { idempotencyKey: 'key-1' });
+      await database.db
+        .update(productStock)
+        .set({ available: 10 })
+        .where(eq(productStock.productId, IN_STOCK.id));
+
+      // Act
+      const res = await postCheckout(client, body, { idempotencyKey: 'key-1' });
+
+      // Assert
+      expect(refused.status).toBe(409);
+      expect(res.status).toBe(202);
+      expect(res.headers.get('idempotent-replayed')).toBeNull();
+      expect(await availableOf(IN_STOCK.id)).toBe(4);
+    });
+
+    it('creates two orders for the same body sent with two different keys', async () => {
+      // Arrange
+      const { client } = makeSut();
+      const body = { items: [makeCheckoutItem()] };
+
+      // Act
+      const first = await postCheckout(client, body);
+      const second = await postCheckout(client, body);
+
+      // Assert
+      expect(second.body.data.orderId).not.toBe(first.body.data.orderId);
+      expect(await availableOf(IN_STOCK.id)).toBe(1);
+    });
+
+    it('replays the same order for the same key and body, reserving the stock once', async () => {
+      // Arrange
+      const { client } = makeSut();
+      const body = { items: [makeCheckoutItem()] };
+      const first = await postCheckout(client, body, { idempotencyKey: 'key-1' });
+
+      // Act
+      const retry = await postCheckout(client, body, { idempotencyKey: 'key-1' });
+
+      // Assert
+      expect(retry.status).toBe(202);
+      expect(retry.headers.get('idempotent-replayed')).toBe('true');
+      expect(retry.body.data).toEqual(first.body.data);
+      expect(retry.headers.get('location')).toBe(first.headers.get('location'));
+      expect(first.headers.get('idempotent-replayed')).toBeNull();
+      expect(await availableOf(IN_STOCK.id)).toBe(3);
+    });
+  });
+
   describe('dependency failures', () => {
     it('returns 503 PRICING_UNAVAILABLE with Retry-After when the ERP fails', async () => {
       // Arrange
@@ -250,6 +354,31 @@ describe('POST /checkout', () => {
       expect(Object.keys(spec.paths['/checkout']?.post?.responses ?? {})).toEqual(
         expect.arrayContaining(['202', '409', '422', '503']),
       );
+    });
+
+    it('documents the required Idempotency-Key header and the 400 response in OpenAPI', async () => {
+      // Arrange
+      const { client } = makeSut();
+
+      // Act
+      const { body: spec } = await client.get<{
+        paths: Record<
+          string,
+          {
+            post?: {
+              parameters?: Array<{ name: string; in: string; required?: boolean }>;
+              responses: Record<string, unknown>;
+            };
+          }
+        >;
+      }>('/openapi.json');
+
+      // Assert
+      const operation = spec.paths['/checkout']?.post;
+      expect(operation?.parameters).toContainEqual(
+        expect.objectContaining({ name: 'idempotency-key', in: 'header', required: true }),
+      );
+      expect(Object.keys(operation?.responses ?? {})).toContain('400');
     });
 
     it('logs checkout.placed with the orderId and the requestId', async () => {
