@@ -4,7 +4,7 @@ OTLP_JAEGER := http://jaeger:4318
 PNPM_VERSION := $(shell node -p "require('./package.json').packageManager.split('@')[1]" 2>/dev/null)
 
 .DEFAULT_GOAL := help
-.PHONY: help install up up-obs db down clean logs ps psql
+.PHONY: help install dev up up-obs db down clean logs ps psql
 
 help: ## Lista os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-8s\033[0m %s\n", $$1, $$2}'
@@ -16,6 +16,9 @@ install: ## Confere Node/pnpm, instala as dependências e cria o .env a partir d
 	@command -v pnpm >/dev/null || { echo "pnpm não encontrado. Instale com: npm i -g pnpm@$(PNPM_VERSION)"; exit 1; }
 	pnpm install --frozen-lockfile
 	@[ -f .env ] || { cp .env.example .env && echo ".env criado a partir do .env.example"; }
+
+dev: install ## Prepara o ambiente e roda a API localmente em modo watch (porta do .env)
+	pnpm dev
 
 up: ## Sobe API + Postgres (com build da imagem)
 	$(COMPOSE) up -d --build
