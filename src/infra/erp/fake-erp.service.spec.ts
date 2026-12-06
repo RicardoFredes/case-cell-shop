@@ -1,7 +1,8 @@
 import { makeErpProduct } from '@test/helpers/erp-product.js';
 import { describe, expect, it } from 'vitest';
 import { CATALOG_SEED } from './catalog.seed.js';
-import type { ErpProduct, ErpProductImage } from './erp.service.js';
+import type { ErpInvoiceRequest, ErpProduct, ErpProductImage } from './erp.service.js';
+import { ErpInvoiceRejectedError } from './errors.js';
 import { FakeErpService } from './fake-erp.service.js';
 
 const FIXED_NOW = '2026-12-06T12:00:00.000Z';
@@ -14,6 +15,17 @@ const makeSut = (products: readonly ErpProduct[] = CATALOG_SEED): SutTypes => ({
   sut: new FakeErpService(products, { now: () => new Date(FIXED_NOW) }),
 });
 
+const makeInvoiceRequest = (overrides: Partial<ErpInvoiceRequest> = {}): ErpInvoiceRequest => ({
+  orderId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+  items: [
+    { productId: first.id, quantity: 2, unitPriceCents: 1000 },
+    { productId: second.id, quantity: 1, unitPriceCents: 500 },
+  ],
+  totalCents: 2500,
+  currency: 'BRL',
+  ...overrides,
+});
+
 describe('FakeErpService', () => {
   it('rejects when the signal is already aborted', async () => {
     // Arrange
@@ -24,9 +36,13 @@ describe('FakeErpService', () => {
     const list = sut.listProducts({ page: 1, limit: 10 }, { signal });
     const byIds = sut.getProductsByIds(['x'], { signal });
 
+    const invoice = sut.createInvoice(makeInvoiceRequest(), { signal });
+
     // Assert
     await expect(list).rejects.toThrow('cancelado');
     await expect(byIds).rejects.toThrow('cancelado');
+    await expect(invoice).rejects.toThrow('cancelado');
+    expect(sut.issuedInvoices()).toEqual([]);
   });
 
   it('returns an empty page past the end', async () => {
@@ -167,6 +183,55 @@ describe('FakeErpService', () => {
       expect(byId?.priceCents).toBe(12345);
       expect(items.map((p) => p.id)).toEqual([first.id, second.id]);
       expect(items[1]?.priceCents).toBe(12345);
+    });
+  });
+  describe('createInvoice', () => {
+    it.each([
+      ['no items', { items: [], totalCents: 0 }, 'pedido sem itens'],
+      [
+        'an unknown product',
+        { items: [{ productId: 'nao-existe', quantity: 1, unitPriceCents: 100 }], totalCents: 100 },
+        'nao-existe',
+      ],
+      ['a total that does not match the items', { totalCents: 2499 }, 'difere da soma'],
+    ])('rejects an order with %s and issues nothing', async (_, overrides, message) => {
+      // Arrange
+      const { sut } = makeSut();
+
+      // Act
+      const invoice = sut.createInvoice(makeInvoiceRequest(overrides));
+
+      // Assert
+      await expect(invoice).rejects.toThrow(ErpInvoiceRejectedError);
+      await expect(invoice).rejects.toMatchObject({ erpMessage: expect.stringContaining(message) });
+      expect(sut.issuedInvoices()).toEqual([]);
+    });
+
+    it('issues a second invoice for the same orderId: the ERP does not deduplicate', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      const request = makeInvoiceRequest();
+
+      // Act
+      const firstInvoice = await sut.createInvoice(request);
+      const secondInvoice = await sut.createInvoice(request);
+
+      // Assert
+      expect(firstInvoice.invoiceId).not.toBe(secondInvoice.invoiceId);
+      expect(sut.issuedInvoices()).toHaveLength(2);
+    });
+
+    it('returns a new invoice id and records the invoice with its request', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      const request = makeInvoiceRequest();
+
+      // Act
+      const invoice = await sut.createInvoice(request);
+
+      // Assert
+      expect(invoice).toEqual({ invoiceId: expect.any(String) });
+      expect(sut.issuedInvoices()).toEqual([{ invoiceId: invoice.invoiceId, request }]);
     });
   });
 });

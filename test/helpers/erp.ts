@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { CATALOG_SEED, type ErpProduct, type ErpService } from '@/infra/erp/index.js';
 
 /** ERP seed product by position; fails early if the seed shrinks. */
@@ -9,10 +10,11 @@ export const seedProduct = (index: number): ErpProduct => {
 
 /**
  * Contract double for failures the FakeErpService does not simulate. Each test passes only the method it
- * exercises; the others answer empty.
+ * exercises; the others answer empty (or issue an invoice).
  */
 export const makeErpDouble = (overrides: Partial<ErpService> = {}): ErpService => ({
   listProducts: async () => ({ items: [], totalItems: 0 }),
   getProductsByIds: async () => [],
+  createInvoice: async () => ({ invoiceId: randomUUID() }),
   ...overrides,
 });

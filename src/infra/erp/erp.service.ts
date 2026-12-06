@@ -32,6 +32,17 @@ export type ErpProduct = {
   updatedAt: string;
 };
 
+export type ErpInvoiceRequest = {
+  /** Store order id, sent as the external reference. */
+  orderId: string;
+  items: { productId: string; quantity: number; unitPriceCents: number }[];
+  totalCents: number;
+  currency: 'BRL';
+};
+
+/** Already translated: the rest of the API never sees the ERP's raw response. */
+export type ErpInvoice = { invoiceId: string };
+
 export type ErpCallOptions = {
   /** Cancels the call (e.g. the caller's timeout). */
   signal?: AbortSignal;
@@ -49,4 +60,11 @@ export interface ErpService {
 
   /** Returns only the products found, in the requested order; the caller decides what to do with the missing ones. */
   getProductsByIds(ids: string[], options?: ErpCallOptions): Promise<ErpProduct[]>;
+
+  /**
+   * Issues an invoice. The ERP does not deduplicate: every call that succeeds issues a new invoice, even
+   * for the same `orderId`. Throws `ErpInvoiceRejectedError` when the ERP rejects the order (final answer);
+   * any other error, timeout included, leaves the outcome unknown.
+   */
+  createInvoice(request: ErpInvoiceRequest, options?: ErpCallOptions): Promise<ErpInvoice>;
 }
