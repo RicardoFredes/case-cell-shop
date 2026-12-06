@@ -1,0 +1,99 @@
+import { eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createDatabase, type Database, migrateDatabase } from '../../src/infra/database/client.js';
+import { CATALOG_SEED, FakeErpService } from '../../src/infra/erp/index.js';
+import { createLogger } from '../../src/infra/telemetry/logger.js';
+import { productStock, seedStock } from '../../src/modules/inventory/index.js';
+import { orderItems, orders } from '../../src/modules/orders/index.js';
+import { createTestApp } from '../helpers/app.js';
+
+/** Produto da seed do ERP pela posição; falha cedo se a seed encolher. */
+const seedProduct = (index: number) => {
+  const product = CATALOG_SEED[index];
+  if (!product) throw new Error(`CATALOG_SEED não tem o produto ${index}`);
+  return product;
+};
+
+const A = seedProduct(0);
+const B = seedProduct(1);
+
+/**
+ * O PGlite atende uma conexão por vez: ali o teste prova a regra. A prova de concorrência real é o
+ * PostgreSQL (`TEST_DATABASE_URL`), com pool maior que o número de requisições simultâneas.
+ */
+const backends = [
+  { name: 'PGlite', url: undefined },
+  ...(process.env.TEST_DATABASE_URL ? [{ name: 'PostgreSQL', url: process.env.TEST_DATABASE_URL }] : []),
+];
+
+describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) => {
+  let database: Database;
+
+  beforeEach(async () => {
+    const logger = createLogger({ level: 'silent', service: 'test' });
+    database = await createDatabase({ logger, url, poolMax: 60, connectionTimeoutMs: 10_000 });
+    await migrateDatabase(database, logger);
+    // O PostgreSQL de teste é compartilhado entre execuções: cada teste parte de tabelas vazias.
+    await database.db.delete(orderItems);
+    await database.db.delete(orders);
+    await database.db.delete(productStock);
+  });
+  afterEach(() => database.close());
+
+  const makeSut = () => createTestApp({ database, erp: new FakeErpService() });
+
+  const checkout = (app: ReturnType<typeof makeSut>['app'], products: (typeof A)[]) =>
+    app.request('/checkout', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        items: products.map((product) => ({
+          productId: product.id,
+          quantity: 1,
+          expectedUnitPriceCents: product.priceCents,
+        })),
+      }),
+    });
+
+  const availableOf = async (productId: string) => {
+    const [row] = await database.db
+      .select({ available: productStock.available })
+      .from(productStock)
+      .where(eq(productStock.productId, productId));
+    return row?.available;
+  };
+
+  it('never sells beyond the stock: 50 simultaneous checkouts for 5 units', async () => {
+    // Arrange
+    await seedStock(database, [{ productId: A.id, available: 5 }]);
+    const { app } = makeSut();
+
+    // Act
+    const responses = await Promise.all(Array.from({ length: 50 }, () => checkout(app, [A])));
+
+    // Assert
+    const statuses = responses.map((res) => res.status);
+    expect(statuses.filter((status) => status === 202)).toHaveLength(5);
+    expect(statuses.filter((status) => status === 409)).toHaveLength(45);
+    expect(await availableOf(A.id)).toBe(0);
+    expect(await database.db.select().from(orders)).toHaveLength(5);
+  });
+
+  it('handles (A, B) and (B, A) at the same time without deadlock or negative stock', async () => {
+    // Arrange
+    await seedStock(database, [
+      { productId: A.id, available: 1 },
+      { productId: B.id, available: 1 },
+    ]);
+    const { app } = makeSut();
+
+    // Act
+    const responses = await Promise.all([checkout(app, [A, B]), checkout(app, [B, A])]);
+
+    // Assert
+    expect(responses.map((res) => res.status).sort()).toEqual([202, 409]);
+    expect(await availableOf(A.id)).toBe(0);
+    expect(await availableOf(B.id)).toBe(0);
+    expect(await database.db.select().from(orders)).toHaveLength(1);
+  });
+});
