@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 // Unit: `.spec.ts` next to the code. Integration: `.test.ts` under `test/` (`createTestApp` client, PGlite/Postgres).
 export default defineConfig({
+  resolve: { tsconfigPaths: true },
   test: {
     passWithNoTests: true,
     projects: [
