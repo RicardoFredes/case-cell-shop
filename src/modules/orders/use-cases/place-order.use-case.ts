@@ -24,6 +24,8 @@ export type PlaceOrderInput = {
   /** Client-generated per purchase intent and repeated on every retry of that purchase. */
   idempotencyKey: string;
   items: PlaceOrderItemInput[];
+  /** Of the originating request; stored with the `order.placed` event to follow the order asynchronously. */
+  correlationId: string;
 };
 
 type PlaceOrderDeps = {
@@ -55,7 +57,7 @@ export class PlaceOrderUseCase {
     this.newId = newId;
   }
 
-  async execute({ idempotencyKey, items }: PlaceOrderInput): Promise<PlaceOrderResult> {
+  async execute({ idempotencyKey, items, correlationId }: PlaceOrderInput): Promise<PlaceOrderResult> {
     const requestHash = hashRequest(items);
 
     // Fast path for sequential retries: no ERP call and no transaction. Concurrent retries can all miss
@@ -83,6 +85,7 @@ export class PlaceOrderUseCase {
         totalCents,
         currency: 'BRL',
         items: priced,
+        correlationId,
       });
     } catch (err) {
       if (err instanceof IdempotencyKeyReusedError) {
@@ -105,7 +108,7 @@ export class PlaceOrderUseCase {
       return result;
     }
     this.logger.info(
-      { event: 'checkout.placed', orderId, itemCount: priced.length, totalCents },
+      { event: 'checkout.placed', orderId, eventId: result.eventId, itemCount: priced.length, totalCents },
       'pedido criado com estoque reservado',
     );
     return result;

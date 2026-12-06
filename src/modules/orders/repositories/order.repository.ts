@@ -1,10 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { and, eq, gte, sql } from 'drizzle-orm';
 import type { AppDatabase } from '../../../infra/database/client.js';
 import { isUniqueViolation } from '../../../infra/database/errors.js';
+import { outboxEvents } from '../../../infra/database/outbox.schema.js';
 import { compareStrings } from '../../../shared/collections/compare.js';
 import { productStock } from '../../inventory/index.js';
 import { orderItems, orders } from '../database/orders.schema.js';
 import { IdempotencyKeyReusedError, type OrderItemRef, OutOfStockError } from '../errors.js';
+import { ORDER_PLACED, type OrderPlacedEvent } from '../events/order-placed.event.js';
 import type { OrderStatus } from '../order-status.js';
 
 export type { OrderStatus };
@@ -21,6 +24,8 @@ export type NewOrder = {
   totalCents: number;
   currency: Currency;
   items: NewOrderItem[];
+  /** Of the request that placed the order; travels with the `order.placed` event. */
+  correlationId: string;
 };
 
 export type PlacedOrder = {
@@ -33,8 +38,13 @@ export type PlacedOrder = {
 
 export type StoredOrder = PlacedOrder & { requestHash: string };
 
-/** `replayed`: the key already had an order with the same body, which is returned instead of a new one. */
-export type PlaceOrderResult = { order: PlacedOrder; replayed: boolean };
+/**
+ * `replayed`: the key already had an order with the same body, which is returned instead of a new one.
+ * Only a new order has an `eventId`: a replay writes no event.
+ */
+export type PlaceOrderResult =
+  | { order: PlacedOrder; replayed: false; eventId: string }
+  | { order: PlacedOrder; replayed: true };
 
 export interface OrderRepository {
   findById(orderId: string): Promise<PlacedOrder | null>;
@@ -42,7 +52,8 @@ export interface OrderRepository {
   findByIdempotencyKey(idempotencyKey: string): Promise<StoredOrder | null>;
 
   /**
-   * Reserves stock for every item and writes the order in a single transaction: all or nothing. If any
+   * Reserves stock for every item and writes the order and its `order.placed` outbox event in a single
+   * transaction: all or nothing. If any
    * item lacks stock, throws `OutOfStockError` and nothing is reserved or written. If another request
    * already committed an order with the same key, returns it as a replay (same body) or throws
    * `IdempotencyKeyReusedError` (different body); this request's reservation is rolled back either way.
@@ -72,7 +83,7 @@ export class DrizzleOrderRepository implements OrderRepository {
 
   async placeOrder(order: NewOrder): Promise<PlaceOrderResult> {
     try {
-      return { order: await this.reserveAndInsert(order), replayed: false };
+      return { ...(await this.reserveAndInsert(order)), replayed: false };
     } catch (err) {
       // A request with the same key committed first: the unique index made this transaction wait for it and
       // then fail on the order insert, before reserving anything; the transaction is already rolled back.
@@ -85,7 +96,7 @@ export class DrizzleOrderRepository implements OrderRepository {
     }
   }
 
-  private async reserveAndInsert(order: NewOrder): Promise<PlacedOrder> {
+  private async reserveAndInsert(order: NewOrder): Promise<{ order: PlacedOrder; eventId: string }> {
     return this.db.transaction(async (tx) => {
       // The order row goes first: a duplicate key fails here, before any stock row is locked.
       const [created] = await tx
@@ -121,12 +132,36 @@ export class DrizzleOrderRepository implements OrderRepository {
 
       await tx.insert(orderItems).values(order.items.map((item) => ({ orderId: order.orderId, ...item })));
 
-      return {
+      const createdAt = (created?.createdAt ?? new Date()).toISOString();
+      const event: OrderPlacedEvent = {
+        eventId: randomUUID(),
+        type: ORDER_PLACED,
+        version: 1,
+        occurredAt: createdAt,
         orderId: order.orderId,
-        status: 'PENDING',
         totalCents: order.totalCents,
         currency: order.currency,
-        createdAt: (created?.createdAt ?? new Date()).toISOString(),
+        items: order.items,
+      };
+      // Same transaction as the order: committed together or not at all, so no order is left without its
+      // event and no event points to an order that does not exist.
+      await tx.insert(outboxEvents).values({
+        id: event.eventId,
+        type: event.type,
+        aggregateId: order.orderId,
+        payload: event,
+        correlationId: order.correlationId,
+      });
+
+      return {
+        order: {
+          orderId: order.orderId,
+          status: 'PENDING',
+          totalCents: order.totalCents,
+          currency: order.currency,
+          createdAt,
+        },
+        eventId: event.eventId,
       };
     });
   }

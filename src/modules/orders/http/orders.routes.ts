@@ -1,4 +1,5 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
+import { requireRequestContext } from '../../../shared/http/context/request-context.js';
 import { HttpResponse } from '../../../shared/http/helpers/response.helper.js';
 import { validationHook } from '../../../shared/http/validation-hook.js';
 import { IdempotencyKeyInvalidError, IdempotencyKeyMissingError } from '../errors.js';
@@ -23,7 +24,8 @@ export function registerOrderRoutes(app: OpenAPIHono, { placeOrder, getOrderStat
     async (c) => {
       const { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey } = c.req.valid('header');
       const { items } = c.req.valid('json');
-      const { order, replayed } = await placeOrder.execute({ idempotencyKey, items });
+      const { correlationId } = requireRequestContext();
+      const { order, replayed } = await placeOrder.execute({ idempotencyKey, items, correlationId });
       if (replayed) c.header('Idempotent-Replayed', 'true');
       const { orderId, status, totalCents, currency } = order;
       return HttpResponse.accepted(c, { orderId, status, totalCents, currency }, `/orders/${orderId}/status`);

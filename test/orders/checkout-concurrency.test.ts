@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, type Database, migrateDatabase } from '../../src/infra/database/client.js';
+import { outboxEvents } from '../../src/infra/database/schema.js';
 import { FakeErpService } from '../../src/infra/erp/index.js';
 import { createLogger } from '../../src/infra/telemetry/logger.js';
 import { productStock, seedStock } from '../../src/modules/inventory/index.js';
@@ -30,6 +31,7 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
     database = await createDatabase({ logger, url, poolMax: 60, connectionTimeoutMs: 10_000 });
     await migrateDatabase(database, logger);
     // The test PostgreSQL is shared across runs: each test starts from empty tables.
+    await database.db.delete(outboxEvents);
     await database.db.delete(orderItems);
     await database.db.delete(orders);
     await database.db.delete(productStock);
@@ -60,6 +62,11 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
     return row?.available;
   };
 
+  const eventOrderIds = async () =>
+    (await database.db.select({ aggregateId: outboxEvents.aggregateId }).from(outboxEvents))
+      .map((row) => row.aggregateId)
+      .sort();
+
   it('never sells beyond the stock: 50 simultaneous checkouts for 5 units', async () => {
     // Arrange
     await seedStock(database, [{ productId: A.id, available: 5 }]);
@@ -73,7 +80,10 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
     expect(statuses.filter((status) => status === 202)).toHaveLength(5);
     expect(statuses.filter((status) => status === 409)).toHaveLength(45);
     expect(await availableOf(A.id)).toBe(0);
-    expect(await database.db.select().from(orders)).toHaveLength(5);
+    const orderIds = (await database.db.select({ id: orders.id }).from(orders)).map((row) => row.id).sort();
+    expect(orderIds).toHaveLength(5);
+    // Exactly one event per order: none for the 45 rejected checkouts.
+    expect(await eventOrderIds()).toEqual(orderIds);
   });
 
   it('handles (A, B) and (B, A) at the same time without deadlock or negative stock', async () => {
@@ -107,5 +117,6 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
     expect(new Set(responses.map((res) => res.body.data.orderId)).size).toBe(1);
     expect(await availableOf(A.id)).toBe(4);
     expect(await database.db.select().from(orders)).toHaveLength(1);
+    expect(await eventOrderIds()).toEqual([responses[0]?.body.data.orderId]);
   });
 });

@@ -1,11 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/infra/database/client.js';
+import { outboxEvents } from '../../src/infra/database/schema.js';
 import { productStock, seedStock } from '../../src/modules/inventory/index.js';
 import {
   DrizzleOrderRepository,
   IdempotencyKeyReusedError,
   type NewOrder,
+  OrderPlacedEventSchema,
   OutOfStockError,
   orderItems,
   orders,
@@ -26,6 +28,7 @@ const makeNewOrder = (overrides: Partial<NewOrder> = {}): NewOrder => ({
     { productId: 'a', quantity: 2, unitPriceCents: 4990 },
     { productId: 'b', quantity: 1, unitPriceCents: 8990 },
   ],
+  correlationId: 'corr-1',
   ...overrides,
 });
 
@@ -52,6 +55,7 @@ describe('DrizzleOrderRepository', () => {
   };
 
   const countOrders = async () => (await database.db.select().from(orders)).length;
+  const countEvents = async () => (await database.db.select().from(outboxEvents)).length;
 
   describe('business rules', () => {
     it('rejects an item without enough stock and reserves nothing from the other items', async () => {
@@ -74,6 +78,7 @@ describe('DrizzleOrderRepository', () => {
       expect(await availableOf('b')).toBe(1);
       expect(await countOrders()).toBe(0);
       expect(await database.db.select().from(orderItems)).toHaveLength(0);
+      expect(await countEvents()).toBe(0);
     });
 
     it('treats a product without a stock row as out of stock', async () => {
@@ -105,6 +110,7 @@ describe('DrizzleOrderRepository', () => {
       await expect(promise).rejects.toBeInstanceOf(IdempotencyKeyReusedError);
       expect(await availableOf('a')).toBe(8);
       expect(await countOrders()).toBe(1);
+      expect(await countEvents()).toBe(1);
     });
 
     it('returns null for an unknown key', async () => {
@@ -150,6 +156,7 @@ describe('DrizzleOrderRepository', () => {
       expect(await availableOf('a')).toBe(8);
       expect(await availableOf('b')).toBe(0);
       expect(await countOrders()).toBe(1);
+      expect(await countEvents()).toBe(1);
     });
   });
 
@@ -231,6 +238,7 @@ describe('DrizzleOrderRepository', () => {
           createdAt: expect.any(String),
         },
         replayed: false,
+        eventId: expect.any(String),
       });
       expect(await availableOf('a')).toBe(8);
       expect(await availableOf('b')).toBe(0);
@@ -250,6 +258,39 @@ describe('DrizzleOrderRepository', () => {
           expect.objectContaining({ orderId: ORDER_ID, productId: 'b', quantity: 1, unitPriceCents: 8990 }),
         ]),
       );
+    });
+
+    it('writes a pending order.placed event with the order in the same transaction', async () => {
+      // Arrange
+      const { sut } = makeSut();
+
+      // Act
+      const placed = await sut.placeOrder(makeNewOrder());
+
+      // Assert
+      if (placed.replayed) throw new Error('esperava um pedido novo');
+      const [event, ...others] = await database.db.select().from(outboxEvents);
+      expect(others).toHaveLength(0);
+      expect(event).toMatchObject({
+        id: placed.eventId,
+        type: 'order.placed',
+        aggregateId: ORDER_ID,
+        correlationId: 'corr-1',
+        publishedAt: null,
+      });
+      expect(OrderPlacedEventSchema.parse(event?.payload)).toEqual({
+        eventId: placed.eventId,
+        type: 'order.placed',
+        version: 1,
+        occurredAt: placed.order.createdAt,
+        orderId: ORDER_ID,
+        totalCents: 18970,
+        currency: 'BRL',
+        items: [
+          { productId: 'a', quantity: 2, unitPriceCents: 4990 },
+          { productId: 'b', quantity: 1, unitPriceCents: 8990 },
+        ],
+      });
     });
   });
 });

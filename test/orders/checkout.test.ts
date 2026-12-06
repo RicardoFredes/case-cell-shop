@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../src/infra/database/client.js';
+import { outboxEvents } from '../../src/infra/database/schema.js';
 import { type ErpService, FakeErpService } from '../../src/infra/erp/index.js';
 import { productStock, seedStock } from '../../src/modules/inventory/index.js';
 import { createTestApp } from '../helpers/app.js';
@@ -386,6 +387,30 @@ describe('POST /checkout', () => {
           requestId: body.meta.requestId,
         }),
       );
+    });
+
+    it('stores the order.placed event with the correlation id of the request', async () => {
+      // Arrange
+      const { client } = makeSut();
+      const correlationId = randomUUID();
+
+      // Act
+      const res = await client.post<CheckoutBody>(
+        '/checkout',
+        { items: [makeCheckoutItem()] },
+        { headers: { 'idempotency-key': randomUUID(), 'x-correlation-id': correlationId } },
+      );
+
+      // Assert
+      expect(res.headers.get('x-correlation-id')).toBe(correlationId);
+      expect(await database.db.select().from(outboxEvents)).toEqual([
+        expect.objectContaining({
+          type: 'order.placed',
+          aggregateId: res.body.data.orderId,
+          correlationId,
+          publishedAt: null,
+        }),
+      ]);
     });
 
     it('returns 202 with the pending order, its Location, and reserves the stock', async () => {

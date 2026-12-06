@@ -11,6 +11,11 @@ export {
   PricingUnavailableError,
   ProductNotFoundError,
 } from './errors.js';
+export {
+  ORDER_PLACED,
+  type OrderPlacedEvent,
+  OrderPlacedEventSchema,
+} from './events/order-placed.event.js';
 export { type OrderRoutesDeps, registerOrderRoutes } from './http/orders.routes.js';
 export { isFinalStatus, ORDER_STATUSES } from './order-status.js';
 export {

@@ -1,5 +1,5 @@
 import type { Context } from 'hono';
-import { getRequestContext } from '../context/request-context.js';
+import { requireRequestContext } from '../context/request-context.js';
 import type { PaginationMeta } from '../schemas/envelope.schema.js';
 
 type PaginationInput = { page: number; limit: number; totalItems: number };
@@ -18,9 +18,7 @@ export function buildPaginationMeta({ page, limit, totalItems }: PaginationInput
 }
 
 function requestMeta() {
-  const context = getRequestContext();
-  if (!context) throw new Error('HttpResponse usado fora de uma requisição (sem contexto)');
-  return { requestId: context.requestId };
+  return { requestId: requireRequestContext().requestId };
 }
 
 /** Success responses in the contract's standard envelope. */

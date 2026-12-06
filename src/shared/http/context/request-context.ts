@@ -18,3 +18,10 @@ export function runWithRequestContext<T>(context: RequestContext, fn: () => T): 
 export function getRequestContext(): RequestContext | undefined {
   return storage.getStore();
 }
+
+/** For code that only runs inside a request (routes, HTTP helpers): a missing context is a wiring bug. */
+export function requireRequestContext(): RequestContext {
+  const context = storage.getStore();
+  if (!context) throw new Error('Contexto da requisição ausente: código de requisição chamado fora dela');
+  return context;
+}

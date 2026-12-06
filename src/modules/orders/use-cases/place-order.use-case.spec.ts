@@ -15,6 +15,8 @@ import { type PlaceOrderInput, PlaceOrderUseCase } from './place-order.use-case.
 
 const ERP_TIMEOUT_MS = 100;
 const ORDER_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const EVENT_ID = '3b241101-e2bb-4255-8caf-4136c566a962';
+const CORRELATION_ID = 'corr-1';
 
 // Default order: 2 × a (R$ 49.90) + 1 × b (R$ 89.90) = R$ 189.70.
 const makePlaceOrderInput = (overrides: Partial<PlaceOrderInput> = {}): PlaceOrderInput => ({
@@ -23,6 +25,7 @@ const makePlaceOrderInput = (overrides: Partial<PlaceOrderInput> = {}): PlaceOrd
     { productId: 'a', quantity: 2, expectedUnitPriceCents: 4990 },
     { productId: 'b', quantity: 1, expectedUnitPriceCents: 8990 },
   ],
+  correlationId: CORRELATION_ID,
   ...overrides,
 });
 
@@ -59,7 +62,7 @@ const makeSut = (): SutTypes => {
   const findByIdempotencyKey = vi.fn<OrderRepository['findByIdempotencyKey']>().mockResolvedValue(null);
   const placeOrder = vi
     .fn<OrderRepository['placeOrder']>()
-    .mockResolvedValue({ order: makePlacedOrder(), replayed: false });
+    .mockResolvedValue({ order: makePlacedOrder(), replayed: false, eventId: EVENT_ID });
   const { logger, lines } = createTestLogger();
   const sut = new PlaceOrderUseCase({
     erp: { getProductsByIds },
@@ -327,7 +330,7 @@ describe('PlaceOrderUseCase', () => {
   });
 
   describe('happy path', () => {
-    it('places the order with the ERP price, the generated id and the summed total', async () => {
+    it('places the order with the ERP price, the generated id, the summed total and the correlationId', async () => {
       // Arrange
       const { sut, placeOrder } = makeSut();
 
@@ -345,11 +348,12 @@ describe('PlaceOrderUseCase', () => {
           { productId: 'a', quantity: 2, unitPriceCents: 4990 },
           { productId: 'b', quantity: 1, unitPriceCents: 8990 },
         ],
+        correlationId: CORRELATION_ID,
       });
-      expect(result).toEqual({ order: makePlacedOrder(), replayed: false });
+      expect(result).toEqual({ order: makePlacedOrder(), replayed: false, eventId: EVENT_ID });
     });
 
-    it('logs checkout.placed with orderId, itemCount and totalCents', async () => {
+    it('logs checkout.placed with orderId, eventId, itemCount and totalCents', async () => {
       // Arrange
       const { sut, lines } = makeSut();
 
@@ -362,6 +366,7 @@ describe('PlaceOrderUseCase', () => {
           level: 'info',
           event: 'checkout.placed',
           orderId: ORDER_ID,
+          eventId: EVENT_ID,
           itemCount: 2,
           totalCents: 18970,
         }),

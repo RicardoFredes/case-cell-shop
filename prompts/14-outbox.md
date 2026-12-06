@@ -12,7 +12,7 @@ Gravar o evento `order.placed` **na mesma transação** que reserva o estoque e 
 ## Requisitos
 
 ### 1. Tabela `outbox_events` (infraestrutura compartilhada)
-O outbox é infraestrutura, não regra de um módulo: outros módulos podem gravar eventos nele depois. Schema em `src/infra/outbox/outbox.schema.ts`, reexportado em `src/infra/database/schema.ts`; migration `0004` com `pnpm db:generate`.
+O outbox é infraestrutura, não regra de um módulo: outros módulos podem gravar eventos nele depois. Schema em `src/infra/database/outbox.schema.ts` (a fronteira do lint só admite Drizzle em `infra/database`, `repositories/` e `database/`), reexportado em `src/infra/database/schema.ts`; migration `0004` com `pnpm db:generate`.
 
 | Coluna | Tipo | Para quê |
 |---|---|---|
@@ -71,7 +71,7 @@ Seguem a skill `.claude/skills/testing/SKILL.md`: escritos comentados primeiro e
 ## Restrições
 - **NÃO** publicar em fila nem chamar o ERP neste passo.
 - **NÃO** gravar o evento fora da transação do pedido.
-- **NÃO** passar `tx` entre módulos: o repositório de `orders` grava em `outbox_events` pelo schema público de `src/infra/outbox`.
+- **NÃO** passar `tx` entre módulos: o repositório de `orders` grava em `outbox_events` pelo schema público de `src/infra/database`.
 - **NÃO** usar `any`.
 
 ## Critérios de Conclusão
