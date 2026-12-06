@@ -12,6 +12,7 @@ import { createTestLogger } from './logger.js';
 type AppDeps = Omit<UseCasesDeps, 'db'> & {
   database: HealthDeps['database'] & { db: AppDatabase };
   cacheHealth: HealthDeps['cache'];
+  corsOrigins: string[];
 };
 
 type DefaultDeps = Omit<AppDeps, 'erp'> & { erp: FakeErpService };
@@ -69,6 +70,7 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     catalogCache: new MemoryCache({ maxEntries: 1_000 }),
     catalogCacheStrategy: TEST_CATALOG_CACHE_STRATEGY,
     cacheHealth: { driver: 'memory' },
+    corsOrigins: ['*'],
   };
   const database: AppDeps['database'] = { ...databaseWithoutData, ...overrides?.database };
   const merged = { ...defaults, ...overrides, database };
@@ -77,6 +79,7 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     logger: merged.logger,
     database,
     cacheHealth: merged.cacheHealth,
+    corsOrigins: merged.corsOrigins,
     useCases,
   });
   return {

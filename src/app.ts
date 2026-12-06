@@ -5,6 +5,7 @@ import type { Logger } from './infra/telemetry/logger.js';
 import { registerOrderRoutes } from './modules/orders/index.js';
 import { registerProductRoutes } from './modules/products/index.js';
 import { type HealthDeps, registerHealthRoutes } from './shared/http/health.routes.js';
+import { cors } from './shared/http/middlewares/cors.js';
 import { globalErrorHandler, notFoundHandler } from './shared/http/middlewares/error-handler.js';
 import { requestContext } from './shared/http/middlewares/request-context.js';
 import { requestLogger } from './shared/http/middlewares/request-logger.js';
@@ -16,15 +17,19 @@ export type AppDeps = {
   database: HealthDeps['database'];
   /** Reported by readiness, never fails it. */
   cacheHealth: HealthDeps['cache'];
+  /** Origins allowed to call the API from a browser; `*` allows any. */
+  corsOrigins: string[];
   useCases: UseCases;
 };
 
-export function createApp({ logger, database, cacheHealth, useCases }: AppDeps) {
+export function createApp({ logger, database, cacheHealth, corsOrigins, useCases }: AppDeps) {
   const app = new OpenAPIHono({
     // zod validation failures (body, query, params) become a 422 with per-field errors, via onError.
     defaultHook: validationHook,
   });
 
+  // First, so a preflight is answered before anything else and every response (errors too) carries CORS.
+  app.use(cors(corsOrigins));
   // Order matters: the context wraps the logger so every log line carries requestId/correlationId.
   app.use(requestContext());
   app.use(requestLogger(logger));

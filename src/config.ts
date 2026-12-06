@@ -7,6 +7,16 @@ const envSchema = z.object({
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   OTEL_SERVICE_NAME: z.string().default('case-cell-shop'),
+  // Origins allowed to call the API from a browser, comma-separated; `*` allows any.
+  CORS_ORIGINS: z
+    .string()
+    .default('*')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+    ),
   // Without DATABASE_URL the app uses in-memory PGlite (dev without Docker, and tests).
   DATABASE_URL: z
     .string()

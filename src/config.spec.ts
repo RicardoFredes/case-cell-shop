@@ -108,3 +108,20 @@ describe('database config', () => {
     expect(config).toMatchObject({ ERP_CATALOG_TIMEOUT_MS: 1_500, ERP_PRICING_TIMEOUT_MS: 1_500 });
   });
 });
+
+describe('CORS config', () => {
+  it.each([
+    [{}, ['*']],
+    [{ CORS_ORIGINS: 'https://loja.example' }, ['https://loja.example']],
+    [
+      { CORS_ORIGINS: ' https://loja.example , https://admin.example ' },
+      ['https://loja.example', 'https://admin.example'],
+    ],
+  ])('reads %o as the origin list %o', (env, expected) => {
+    // Act
+    const config = loadConfig(env);
+
+    // Assert
+    expect(config.CORS_ORIGINS).toEqual(expected);
+  });
+});
