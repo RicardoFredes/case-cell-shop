@@ -1,3 +1,5 @@
+name: case-cell-shop
+
 services:
   # ==========================================
   # CORE (Sobe por padrão com: docker compose up)
@@ -6,7 +8,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: hono-api
     restart: unless-stopped
     ports:
       - "${PORT:-3000}:3000"
@@ -28,7 +29,6 @@ services:
 
   postgres:
     image: postgres:17-alpine
-    container_name: hono-postgres
     restart: unless-stopped
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
@@ -51,7 +51,6 @@ services:
   # ==========================================
   jaeger:
     image: jaegertracing/all-in-one:latest
-    container_name: hono-jaeger
     profiles: ["observability"]
     ports:
       - "16686:16686" # UI Web para visualizar os traces
@@ -66,7 +65,6 @@ services:
   # ==========================================
   redis:
     image: redis:7-alpine
-    container_name: hono-redis
     profiles: ["full", "cache"]
     restart: unless-stopped
     ports:
@@ -84,7 +82,6 @@ services:
 
   rabbitmq:
     image: rabbitmq:4-management-alpine
-    container_name: hono-rabbitmq
     profiles: ["full", "queue"]
     restart: unless-stopped
     ports:
