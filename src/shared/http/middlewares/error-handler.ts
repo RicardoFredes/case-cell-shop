@@ -2,6 +2,7 @@ import { STATUS_CODES } from 'node:http';
 import type { Context, ErrorHandler, NotFoundHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import type { Logger } from '../../../infra/telemetry/logger.js';
 import { AppError } from '../../errors/index.js';
 import { getRequestContext } from '../context/request-context.js';
 import { PROBLEM_CONTENT_TYPE, type ProblemDetails } from '../problem-details.js';
@@ -24,18 +25,19 @@ function problem(c: Context, input: ProblemInput): Response {
   });
 }
 
-/** Converte qualquer erro em Problem Details; erro inesperado não vaza mensagem interna. */
-export const globalErrorHandler: ErrorHandler = (err, c) => {
-  if (err instanceof AppError) {
-    return problem(c, { status: err.status, code: err.code, detail: err.message, errors: err.details });
-  }
-  if (err instanceof HTTPException) {
-    return problem(c, { status: err.status, code: 'HTTP_ERROR', detail: err.message || undefined });
-  }
-  // Substituído pelo logger estruturado no commit de observabilidade.
-  console.error('erro inesperado', err);
-  return problem(c, { status: 500, code: 'INTERNAL_ERROR', detail: 'Erro interno inesperado' });
-};
+/** Converte qualquer erro em Problem Details; erro inesperado é logado e não vaza mensagem interna. */
+export function globalErrorHandler(logger: Logger): ErrorHandler {
+  return (err, c) => {
+    if (err instanceof AppError) {
+      return problem(c, { status: err.status, code: err.code, detail: err.message, errors: err.details });
+    }
+    if (err instanceof HTTPException) {
+      return problem(c, { status: err.status, code: 'HTTP_ERROR', detail: err.message || undefined });
+    }
+    logger.error({ event: 'http.unhandled_error', err, path: c.req.path }, 'erro inesperado');
+    return problem(c, { status: 500, code: 'INTERNAL_ERROR', detail: 'Erro interno inesperado' });
+  };
+}
 
 export const notFoundHandler: NotFoundHandler = (c) =>
   problem(c, {

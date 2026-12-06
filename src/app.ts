@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
+import type { Logger } from './infra/telemetry/logger.js';
 import { ValidationError } from './shared/errors/index.js';
 import { globalErrorHandler, notFoundHandler } from './shared/http/middlewares/error-handler.js';
 import {
@@ -7,6 +8,7 @@ import {
   REQUEST_ID_HEADER,
   requestContext,
 } from './shared/http/middlewares/request-context.js';
+import { requestLogger } from './shared/http/middlewares/request-logger.js';
 import { ProblemDetailsSchema } from './shared/http/problem-details.js';
 
 const HealthResponse = z
@@ -38,7 +40,11 @@ const healthRoute = createRoute({
   },
 });
 
-export function createApp() {
+export type AppDeps = {
+  logger: Logger;
+};
+
+export function createApp({ logger }: AppDeps) {
   const app = new OpenAPIHono({
     // Falha de validação do zod vira ValidationError e sai como Problem Details pelo onError.
     defaultHook: (result) => {
@@ -48,8 +54,10 @@ export function createApp() {
     },
   });
 
+  // Ordem importa: o contexto envolve o logger para que toda linha carregue requestId/correlationId.
   app.use(requestContext());
-  app.onError(globalErrorHandler);
+  app.use(requestLogger(logger));
+  app.onError(globalErrorHandler(logger));
   app.notFound(notFoundHandler);
 
   app.openAPIRegistry.register('ProblemDetails', ProblemDetailsSchema);

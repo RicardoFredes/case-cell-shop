@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { createTestLogger } from './helpers/logger.js';
 
 describe('app', () => {
-  const app = createApp();
+  const app = createApp({ logger: createTestLogger().logger });
 
   it('GET /health responde 200 com x-request-id e x-correlation-id', async () => {
     const res = await app.request('/health');

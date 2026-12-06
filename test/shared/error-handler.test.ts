@@ -1,10 +1,12 @@
 import { createRoute, z } from '@hono/zod-openapi';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { AppError, NotFoundError } from '../../src/shared/errors/index.js';
+import { createTestLogger } from '../helpers/logger.js';
 
 function appWithFailingRoutes() {
-  const app = createApp();
+  const { logger, lines } = createTestLogger();
+  const app = createApp({ logger });
   app.get('/not-found', () => {
     throw new NotFoundError('Pedido não encontrado', 'ORDER_NOT_FOUND');
   });
@@ -23,11 +25,11 @@ function appWithFailingRoutes() {
     }),
     (c) => c.body(null, 200),
   );
-  return app;
+  return { app, lines };
 }
 
 describe('error handler (Problem Details)', () => {
-  const app = appWithFailingRoutes();
+  const { app, lines } = appWithFailingRoutes();
 
   it('converte AppError em Problem Details com status e código', async () => {
     const res = await app.request('/conflict');
@@ -69,15 +71,16 @@ describe('error handler (Problem Details)', () => {
     expect(body.errors).toBeDefined();
   });
 
-  it('esconde a mensagem de erros inesperados', async () => {
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('esconde a mensagem de erros inesperados e loga o erro com o requestId', async () => {
     const res = await app.request('/boom');
 
     expect(res.status).toBe(500);
     const body = (await res.json()) as { code: string; detail: string };
     expect(body.code).toBe('INTERNAL_ERROR');
     expect(body.detail).not.toContain('segredo');
-    expect(spy).toHaveBeenCalled();
-    spy.mockRestore();
+
+    const log = lines.find((l) => l.event === 'http.unhandled_error');
+    expect(log).toMatchObject({ level: 'error', requestId: res.headers.get('x-request-id') });
+    expect(log?.err).toMatchObject({ message: 'segredo interno' });
   });
 });
