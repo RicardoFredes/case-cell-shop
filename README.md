@@ -433,8 +433,9 @@ chamada ao ERP por pedido**.
 
 ### Acompanhar e simular no desenvolvimento
 
-Com `make dev`, um checkout aparece `INVOICED` no status em menos de 1 segundo, e o log mostra
-`outbox.published`, `order_event.received` e `order.invoiced` com o mesmo `correlationId` da resposta.
+Com `make dev`, um checkout aparece `INVOICED` no status em menos de 1 segundo. O log mostra
+`outbox.published` (por lote, com `count`), depois `order_event.received` e `order.invoiced`, esses dois com
+o mesmo `correlationId` da resposta.
 
 Para acompanhar cada caminho à mão:
 1. Suba com `OUTBOX_POLL_INTERVAL_MS=60000 make dev`: o relay demora a publicar e o pedido fica `PENDING`.

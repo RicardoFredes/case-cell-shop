@@ -20,8 +20,8 @@ GET {{baseUrl}}/products?page=1&limit=8
 ##############################################################################################################
 # CENÁRIO 1: fluxo completo com o worker
 # Suba com `make dev`. O relay publica a cada 500 ms, e o pedido sai de PENDING em menos de 1 segundo.
-# No terminal do `make dev`: outbox.published, order_event.received e order.invoiced, com o mesmo
-# correlationId do header `x-correlation-id` da resposta do checkout.
+# No terminal do `make dev`: outbox.published (por lote, com `count`), depois order_event.received e
+# order.invoiced, esses dois com o mesmo correlationId do header `x-correlation-id` da resposta do checkout.
 ##############################################################################################################
 
 ### 1.1 Checkout: 202 com o pedido PENDING e `Location` apontando para o status
