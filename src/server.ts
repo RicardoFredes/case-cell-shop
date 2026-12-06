@@ -2,8 +2,9 @@ import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDatabase, type Database, migrateDatabase } from './infra/database/client.js';
-import { FakeErpService } from './infra/erp/index.js';
+import { CATALOG_SEED, FakeErpService } from './infra/erp/index.js';
 import { createLogger } from './infra/telemetry/logger.js';
+import { buildStockSeed, seedStock } from './modules/products/index.js';
 
 const config = loadConfig();
 const logger = createLogger({ level: config.LOG_LEVEL, service: config.OTEL_SERVICE_NAME });
@@ -20,6 +21,12 @@ try {
     pingTimeoutMs: config.DB_PING_TIMEOUT_MS,
   });
   await migrateDatabase(database, logger);
+  // PGlite em memória nasce vazio e nenhum comando externo o alcança: só aqui a API semeia ao subir.
+  // Com PostgreSQL (inclusive produção) a API nunca insere dados no boot; a demo usa `make seed`.
+  if (database.driver === 'pglite') {
+    const inserted = await seedStock(database, buildStockSeed(CATALOG_SEED));
+    logger.info({ event: 'db.seeded', table: 'product_stock', inserted }, 'estoque de demonstração aplicado');
+  }
 } catch (err) {
   logger.fatal({ event: 'server.boot_failed', err }, 'falha no boot');
   process.exit(1);

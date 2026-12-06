@@ -20,7 +20,8 @@
     "format": "biome check --write .",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "db:seed": "tsx --env-file-if-exists=.env src/seed.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

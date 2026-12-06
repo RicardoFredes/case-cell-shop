@@ -4,7 +4,7 @@ OTLP_JAEGER := http://jaeger:4318
 PNPM_VERSION := $(shell node -p "require('./package.json').packageManager.split('@')[1]" 2>/dev/null)
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev up up-obs db down clean logs ps psql
+.PHONY: help install dev up up-obs db seed down clean logs ps psql
 
 help: ## Lista os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-8s\033[0m %s\n", $$1, $$2}'
@@ -28,6 +28,13 @@ up-obs: ## Sobe API + Postgres + Jaeger (UI em http://localhost:16686)
 
 db: ## Sobe só o Postgres, para rodar `pnpm dev` na máquina
 	$(COMPOSE) up -d postgres
+
+seed: ## Popula o estoque de demonstração no PostgreSQL (no container da API se ela estiver no compose)
+	@if [ -n "$$($(COMPOSE) ps --status running -q api 2>/dev/null)" ]; then \
+		$(COMPOSE) exec api node dist/seed.js; \
+	else \
+		pnpm db:seed; \
+	fi
 
 down: ## Derruba os containers (mantém os volumes)
 	$(COMPOSE) --profile '*' down
