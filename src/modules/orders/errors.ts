@@ -1,4 +1,5 @@
 import { AppError, NotFoundError } from '../../shared/errors/index.js';
+import { formatBrl } from '../../shared/format/currency.js';
 
 /** Seconds suggested to the client before retrying (`Retry-After` header). */
 const PRICING_RETRY_AFTER_SECONDS = 5;
@@ -8,9 +9,6 @@ export type OrderItemRef = { index: number; productId: string };
 
 /** The price the customer saw (`expected`) differs from the current ERP price. */
 export type PriceChange = OrderItemRef & { expectedUnitPriceCents: number; currentUnitPriceCents: number };
-
-const formatBrl = (cents: number) =>
-  (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 /** Nothing in the order was reserved (all or nothing). */
 export class OutOfStockError extends AppError {
