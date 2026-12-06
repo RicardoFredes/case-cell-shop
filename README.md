@@ -3,7 +3,7 @@
 Serviço backend da **CaseCellShop**: vitrine de produtos com cache, checkout assíncrono e
 acompanhamento do status do pedido. Feito para a Parte 1.B do desafio técnico.
 
-> Em construção: por enquanto o serviço expõe a vitrine sem cache (`GET /products`), o checkout com
+> Em construção: por enquanto o serviço expõe a vitrine com cache em memória (`GET /products`), o checkout com
 > reserva atômica de estoque (`POST /checkout`) e a base (health check, OpenAPI, erros em Problem
 > Details e propagação de `x-request-id`/`x-correlation-id`).
 
@@ -78,8 +78,8 @@ Cada dado tem uma fonte só:
 
 | Dado | Fonte | Como a vitrine usa |
 |---|---|---|
-| Nome, SKU, descrição, marca, categoria, atributos, imagens, preço e preço "de" | ERP (fake em memória, contrato `ErpService`) | Lido a cada requisição, com timeout (`ERP_CATALOG_TIMEOUT_MS`, padrão 1500 ms) |
-| Disponibilidade | Banco da loja, tabela `product_stock` do módulo `inventory` | Uma consulta por página (`IN`), nunca uma por item |
+| Nome, SKU, descrição, marca, categoria, atributos, imagens, preço e preço "de" | ERP (fake em memória, contrato `ErpService`) | Lido do cache por página; na falta, do ERP com timeout (`ERP_CATALOG_TIMEOUT_MS`, padrão 1500 ms) |
+| Disponibilidade | Banco da loja, tabela `product_stock` do módulo `inventory` | Fora do cache: uma consulta por página (`IN`) a cada requisição, nunca uma por item |
 
 ```bash
 curl 'http://localhost:3000/products?page=1&limit=2'
@@ -110,10 +110,24 @@ Cada item (resumido):
 }
 ```
 
-- **Baseline sem cache:** toda requisição vai ao ERP. É de propósito: é a referência que o cache (passos
-  08 e 09) precisa superar. Com `LOG_LEVEL=debug`, o log `products.listed` mostra `durationMs` e
-  `erpDurationMs` de cada listagem. Enquanto o ERP fake não simula latência (passo 16), o baseline
-  mostra o caminho (uma ida ao ERP por acesso), não a lentidão.
+- **Cache do catálogo (cache-aside com TTL):** a página do catálogo do ERP fica no cache por
+  `CATALOG_CACHE_TTL_MS` (padrão 30 s), uma entrada por combinação de `page` e `limit`. Dentro do TTL a
+  vitrine não chama o ERP. Com `LOG_LEVEL=debug`, o log `products.listed` mostra `cache: "hit"` ou
+  `"miss"`, `durationMs` e `erpDurationMs` (zero no acerto). Enquanto o ERP fake não simula latência
+  (passo 17), a diferença aparece na contagem de idas ao ERP, não no tempo.
+- **O que não entra no cache:** a disponibilidade, que muda a cada venda e vem do banco em toda
+  requisição (cacheá-la mostraria como disponível um produto já esgotado), e o erro do ERP: uma falha
+  nunca fica guardada, e a próxima requisição tenta o ERP de novo.
+- **Preço defasado:** um preço alterado no ERP pode aparecer desatualizado na vitrine por até um TTL. O
+  checkout não lê preço do cache: confirma no ERP e responde `409 PRICE_CHANGED` se o cliente viu outro
+  valor, então ninguém é cobrado por um preço diferente sem saber.
+- **Falha do cache:** se o cache falhar ao ler ou gravar, a vitrine segue direto para o ERP e registra
+  `products.cache_unavailable`. O cache é otimização, não dependência.
+- **Cache em memória x Redis:** o `MemoryCache` (sobre a `lru-cache`) serve para testes, dev e uma
+  instância só, com limite de `CATALOG_CACHE_MAX_ENTRIES` entradas (padrão 1000; sai a menos usada),
+  porque a chave inclui a página escolhida pelo cliente. Com várias instâncias, cada uma teria o próprio
+  cache; produção usa Redis atrás do mesmo contrato `Cache` (passo 12). O comportamento sob falha do
+  ERP (servir dado vencido, juntar requisições simultâneas e fallback) é o passo 09.
 - **ERP fora ou lento:** a resposta é `503` em Problem Details (`CATALOG_UNAVAILABLE`) com
   `Retry-After: 5`, nunca `500` nem requisição pendurada. Não há retry dentro da requisição.
 - **Produto sem estoque cadastrado:** aparece esgotado (`inStock: false`) e gera o log
