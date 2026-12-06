@@ -4,10 +4,10 @@ OTLP_JAEGER := http://jaeger:4318
 PNPM_VERSION := $(shell node -p "require('./package.json').packageManager.split('@')[1]" 2>/dev/null)
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev up up-obs db seed down clean logs ps psql
+.PHONY: help install dev up up-obs db seed down clean logs ps psql redis redis-cli redis-keys redis-get
 
 help: ## Lista os comandos disponíveis
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-8s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-11s\033[0m %s\n", $$1, $$2}'
 
 install: ## Confere Node/pnpm, instala as dependências e cria o .env a partir do .env.example
 	@command -v node >/dev/null || { echo "Node não encontrado. Instale o Node $$(cat .nvmrc) (ex.: nvm install)."; exit 1; }
@@ -50,3 +50,16 @@ ps: ## Status dos containers
 
 psql: ## Abre o psql no Postgres do compose
 	$(COMPOSE) exec postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
+redis: ## Sobe só o Redis (cache da vitrine) e espera ficar healthy
+	$(COMPOSE) up -d --wait redis
+
+redis-cli: ## Abre o redis-cli no Redis do compose
+	$(COMPOSE) exec redis redis-cli
+
+redis-keys: ## Lista as keys com TTL e tamanho (filtre com p=<padrão>, ex.: make redis-keys p='products:*')
+	@$(COMPOSE) exec -T -e PATTERN='$(or $(p),*)' redis sh -s < scripts/redis-keys.sh
+
+redis-get: ## Mostra o valor de uma key com o JSON formatado (ex.: make redis-get k='products:catalog:page=1:limit=20')
+	@test -n '$(k)' || { echo "Informe a key: make redis-get k='<key>'"; exit 1; }
+	@$(COMPOSE) exec -T redis redis-cli GET '$(k)' | python3 -m json.tool --no-ensure-ascii

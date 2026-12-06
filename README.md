@@ -64,13 +64,18 @@ Com a API de pé em `http://localhost:3000`:
 | `make install` | Prepara o ambiente local |
 | `make dev` | Prepara o ambiente e roda a API em modo watch |
 | `make up` / `make up-obs` | Sobe os containers (com ou sem Jaeger) |
-| `make db` | Sobe só o PostgreSQL |
+| `make db` | Sobe PostgreSQL e Redis, para a API rodando na máquina |
+| `make redis` | Sobe só o Redis e espera ficar healthy |
+| `make redis-cli` | Console do Redis |
+| `make redis-keys` | Lista as keys do cache com TTL e tamanho, mais o total e a memória usada (filtre com `p='products:*'`) |
+| `make redis-get k='<key>'` | Mostra o valor de uma key com o JSON formatado |
 | `make seed` | Popula o estoque de demonstração no PostgreSQL (no container da API, se ela estiver no compose; senão, `pnpm db:seed` na máquina) |
 | `make logs s=api` | Acompanha os logs de um serviço |
 | `make ps` / `make psql` | Status dos containers / console do PostgreSQL |
 | `make down` / `make clean` | Derruba os containers (o `clean` também apaga os volumes) |
 | `pnpm test` | Testes (vitest): unidade e integração |
 | `pnpm test:unit` / `pnpm test:integration` | Só unidade (`src/**/*.spec.ts`) / só integração (`test/**/*.test.ts`) |
+| `TEST_REDIS_URL=redis://localhost:6379 pnpm test` | Roda também o contrato `Cache` e a vitrine contra um Redis real (as keys dos testes usam um prefixo próprio) |
 | `TEST_DATABASE_URL=... pnpm test` | Roda também as suítes em PostgreSQL real (concorrência do checkout). Use um banco só de testes: a suíte apaga as tabelas |
 | `pnpm typecheck` / `pnpm lint` | Checagem de tipos / lint e formatação (biome) |
 | `pnpm build` / `pnpm start` | Compila para `dist/` e roda a versão compilada |
