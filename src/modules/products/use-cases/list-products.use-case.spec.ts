@@ -75,6 +75,51 @@ describe('ListProductsUseCase', () => {
     });
   });
 
+  describe('compare-at price', () => {
+    it.each([
+      ['lower than', 3990],
+      ['equal to', 4990],
+    ])(
+      'drops a compare-at price %s the sale price and logs products.invalid_compare_at_price',
+      async (_case, compareAtPriceCents) => {
+        // Arrange
+        const { sut, listProducts, lines } = makeSut();
+        listProducts.mockResolvedValue({ items: [makeErpProduct({ compareAtPriceCents })], totalItems: 1 });
+
+        // Act
+        const result = await sut.execute(makeListProductsInput());
+
+        // Assert
+        expect(result.items[0]).toMatchObject({ priceCents: 4990, compareAtPriceCents: null });
+        expect(lines).toContainEqual(
+          expect.objectContaining({
+            level: 'warn',
+            event: 'products.invalid_compare_at_price',
+            productId: 'a',
+          }),
+        );
+      },
+    );
+
+    it('keeps a compare-at price above the sale price', async () => {
+      // Arrange
+      const { sut, listProducts, lines } = makeSut();
+      listProducts.mockResolvedValue({
+        items: [makeErpProduct({ compareAtPriceCents: 6990 })],
+        totalItems: 1,
+      });
+
+      // Act
+      const result = await sut.execute(makeListProductsInput());
+
+      // Assert
+      expect(result.items[0]).toMatchObject({ priceCents: 4990, compareAtPriceCents: 6990 });
+      expect(lines).not.toContainEqual(
+        expect.objectContaining({ event: 'products.invalid_compare_at_price' }),
+      );
+    });
+  });
+
   describe('dependency failures', () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
@@ -163,6 +208,18 @@ describe('ListProductsUseCase', () => {
       expect(findAvailability).toHaveBeenCalledTimes(1);
       expect(findAvailability).toHaveBeenCalledWith(['a', 'b']);
     });
+
+    it('returns an empty image list for a product without images', async () => {
+      // Arrange
+      const { sut, listProducts } = makeSut();
+      listProducts.mockResolvedValue({ items: [makeErpProduct({ images: [] })], totalItems: 1 });
+
+      // Act
+      const result = await sut.execute(makeListProductsInput());
+
+      // Assert
+      expect(result.items[0]?.images).toEqual([]);
+    });
   });
 
   describe('happy path', () => {
@@ -210,6 +267,25 @@ describe('ListProductsUseCase', () => {
       );
     });
 
+    it('passes sku, description, brand, images (in order) and compare-at price through', async () => {
+      // Arrange
+      const { sut, listProducts } = makeSut();
+      const product = makeErpProduct({ compareAtPriceCents: 6990 });
+      listProducts.mockResolvedValue({ items: [product], totalItems: 1 });
+
+      // Act
+      const result = await sut.execute(makeListProductsInput());
+
+      // Assert
+      expect(result.items[0]).toMatchObject({
+        sku: product.sku,
+        description: product.description,
+        brand: product.brand,
+        images: product.images,
+        compareAtPriceCents: 6990,
+      });
+    });
+
     it('merges ERP data with store availability, in cents and BRL', async () => {
       // Arrange
       const { sut } = makeSut();
@@ -223,10 +299,18 @@ describe('ListProductsUseCase', () => {
         items: [
           {
             id: 'a',
+            sku: 'CCS-IP15-SIL',
             name: 'Capinha de Silicone iPhone 15',
+            description: 'Capinha de silicone macio para iPhone 15.',
+            brand: 'CaseCell',
             category: 'phone-case',
             attributes: { deviceModel: 'iPhone 15', material: 'Silicone' },
+            images: [
+              { url: 'https://images.casecellshop.example/products/a/1.webp', alt: 'Frente da capinha' },
+              { url: 'https://images.casecellshop.example/products/a/2.webp', alt: 'Verso da capinha' },
+            ],
             priceCents: 4990,
+            compareAtPriceCents: null,
             currency: 'BRL',
             availableQuantity: 12,
             inStock: true,

@@ -22,7 +22,7 @@ type ProductsBody = {
   meta: { requestId: string; pagination: Record<string, unknown> };
 };
 
-/** Dublê do contrato para falhas que o FakeErpService ainda não simula (passo 15). */
+/** Dublê do contrato para falhas que o FakeErpService ainda não simula (passo 16). */
 const makeErpDouble = (listProducts: ErpService['listProducts']): ErpService => ({
   listProducts,
   getProductsByIds: async () => [],
@@ -134,7 +134,7 @@ describe('GET /products', () => {
       expect(body.meta.pagination).toMatchObject({ page: 1, limit: 20 });
     });
 
-    it('calls the ERP on every request (no cache yet; step 07 flips this)', async () => {
+    it('calls the ERP on every request (no cache yet; step 08 flips this)', async () => {
       // Arrange
       const erp = new FakeErpService();
       const listProducts = vi.spyOn(erp, 'listProducts');
@@ -146,6 +146,22 @@ describe('GET /products', () => {
 
       // Assert
       expect(listProducts).toHaveBeenCalledTimes(2);
+    });
+
+    it('shows a compare-at price changed in the ERP on the very next request', async () => {
+      // Arrange
+      const erp = new FakeErpService();
+      const { app } = makeSut({ erp });
+      erp.updateProduct(FIRST.id, { compareAtPriceCents: FIRST.priceCents + 2000 });
+
+      // Act
+      const body = (await (await app.request('/products')).json()) as ProductsBody;
+
+      // Assert
+      expect(body.data.items[0]).toMatchObject({
+        id: FIRST.id,
+        compareAtPriceCents: FIRST.priceCents + 2000,
+      });
     });
 
     it('shows a price changed in the ERP on the very next request (no cache yet)', async () => {
@@ -181,6 +197,19 @@ describe('GET /products', () => {
       expect(spec.components.schemas).toHaveProperty('Product');
     });
 
+    it('registers ProductImage in OpenAPI', async () => {
+      // Arrange
+      const { app } = makeSut();
+
+      // Act
+      const spec = (await (await app.request('/openapi.json')).json()) as {
+        components: { schemas: Record<string, unknown> };
+      };
+
+      // Assert
+      expect(spec.components.schemas).toHaveProperty('ProductImage');
+    });
+
     it('returns 200 with the paginated envelope, ERP data and store availability', async () => {
       // Arrange
       const { app } = makeSut();
@@ -194,10 +223,15 @@ describe('GET /products', () => {
       expect(body.data.items).toHaveLength(20);
       expect(body.data.items[0]).toEqual({
         id: FIRST.id,
+        sku: FIRST.sku,
         name: FIRST.name,
+        description: FIRST.description,
+        brand: FIRST.brand,
         category: FIRST.category,
         attributes: FIRST.attributes,
+        images: FIRST.images,
         priceCents: FIRST.priceCents,
+        compareAtPriceCents: FIRST.compareAtPriceCents,
         currency: 'BRL',
         availableQuantity: 12,
         inStock: true,

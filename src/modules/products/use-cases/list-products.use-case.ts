@@ -1,4 +1,4 @@
-import type { ErpProduct, ErpService } from '../../../infra/erp/index.js';
+import type { ErpProduct, ErpProductImage, ErpService } from '../../../infra/erp/index.js';
 import type { Logger } from '../../../infra/telemetry/logger.js';
 import { TimeoutError, withTimeout } from '../../../shared/async/with-timeout.js';
 import type { StockReader } from '../../inventory/index.js';
@@ -9,10 +9,17 @@ export type ListProductsInput = { page: number; limit: number };
 /** Produto da vitrine: catálogo e preço do ERP, disponibilidade do banco da loja. */
 export type Product = {
   id: string;
+  sku: string;
   name: string;
+  description: string;
+  brand: string;
   category: string;
   attributes: Record<string, string>;
+  /** Na ordem do ERP: a primeira é a principal. Vazia quando o produto não tem foto. */
+  images: ErpProductImage[];
   priceCents: number;
+  /** Preço "de": só quando maior que `priceCents` (promoção de verdade); senão `null`. */
+  compareAtPriceCents: number | null;
   currency: 'BRL';
   availableQuantity: number;
   inStock: boolean;
@@ -65,7 +72,9 @@ export class ListProductsUseCase {
       );
     }
 
-    const items = catalog.items.map((product) => toProduct(product, availability.get(product.id) ?? 0));
+    const items = catalog.items.map((product) =>
+      toProduct(product, availability.get(product.id) ?? 0, this.validCompareAtPrice(product)),
+    );
     this.logger.debug(
       {
         event: 'products.listed',
@@ -78,6 +87,20 @@ export class ListProductsUseCase {
       'vitrine listada',
     );
     return { items, totalItems: catalog.totalItems };
+  }
+
+  /**
+   * Preço "de" que não é maior que o de venda é dado inconsistente do ERP: mostrar "de R$ 59,90 por
+   * R$ 69,90" informaria errado o cliente. A vitrine omite o preço "de" e avisa no log.
+   */
+  private validCompareAtPrice(product: ErpProduct): number | null {
+    const { compareAtPriceCents, priceCents } = product;
+    if (compareAtPriceCents === null || compareAtPriceCents > priceCents) return compareAtPriceCents;
+    this.logger.warn(
+      { event: 'products.invalid_compare_at_price', productId: product.id, priceCents, compareAtPriceCents },
+      'preço "de" do ERP não é maior que o preço de venda; omitido na vitrine',
+    );
+    return null;
   }
 
   private async fetchCatalog(page: ListProductsInput) {
@@ -97,13 +120,22 @@ export class ListProductsUseCase {
   }
 }
 
-function toProduct(product: ErpProduct, availableQuantity: number): Product {
+function toProduct(
+  product: ErpProduct,
+  availableQuantity: number,
+  compareAtPriceCents: number | null,
+): Product {
   return {
     id: product.id,
+    sku: product.sku,
     name: product.name,
+    description: product.description,
+    brand: product.brand,
     category: product.category,
     attributes: { ...product.attributes },
+    images: product.images.map((image) => ({ ...image })),
     priceCents: product.priceCents,
+    compareAtPriceCents,
     currency: 'BRL',
     availableQuantity,
     inStock: availableQuantity > 0,
