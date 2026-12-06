@@ -3,7 +3,7 @@ import { buildPaginationMeta } from '../../src/shared/http/helpers/response.help
 import { PaginationQuerySchema } from '../../src/shared/http/schemas/envelope.schema.js';
 
 describe('buildPaginationMeta', () => {
-  it('primeira página de várias', () => {
+  it('first page of many', () => {
     expect(buildPaginationMeta({ page: 1, limit: 20, totalItems: 142 })).toEqual({
       page: 1,
       limit: 20,
@@ -14,14 +14,14 @@ describe('buildPaginationMeta', () => {
     });
   });
 
-  it('página do meio', () => {
+  it('middle page', () => {
     expect(buildPaginationMeta({ page: 4, limit: 20, totalItems: 142 })).toMatchObject({
       hasNextPage: true,
       hasPreviousPage: true,
     });
   });
 
-  it('última página (incompleta)', () => {
+  it('last page (partial)', () => {
     expect(buildPaginationMeta({ page: 8, limit: 20, totalItems: 142 })).toMatchObject({
       totalPages: 8,
       hasNextPage: false,
@@ -29,14 +29,14 @@ describe('buildPaginationMeta', () => {
     });
   });
 
-  it('total múltiplo exato do limite', () => {
+  it('total is an exact multiple of the limit', () => {
     expect(buildPaginationMeta({ page: 2, limit: 10, totalItems: 20 })).toMatchObject({
       totalPages: 2,
       hasNextPage: false,
     });
   });
 
-  it('lista vazia: zero páginas, sem próxima nem anterior', () => {
+  it('empty list: zero pages, no next or previous', () => {
     expect(buildPaginationMeta({ page: 1, limit: 20, totalItems: 0 })).toEqual({
       page: 1,
       limit: 20,
@@ -47,7 +47,7 @@ describe('buildPaginationMeta', () => {
     });
   });
 
-  it('página além do fim: sem próxima, com anterior', () => {
+  it('page past the end: no next, has previous', () => {
     expect(buildPaginationMeta({ page: 10, limit: 20, totalItems: 142 })).toMatchObject({
       totalPages: 8,
       hasNextPage: false,
@@ -57,11 +57,11 @@ describe('buildPaginationMeta', () => {
 });
 
 describe('PaginationQuerySchema', () => {
-  it('aplica os defaults page=1 e limit=20', () => {
+  it('applies the defaults page=1 and limit=20', () => {
     expect(PaginationQuerySchema.parse({})).toEqual({ page: 1, limit: 20 });
   });
 
-  it('converte strings da query em números', () => {
+  it('coerces query strings into numbers', () => {
     expect(PaginationQuerySchema.parse({ page: '3', limit: '50' })).toEqual({ page: 3, limit: 50 });
   });
 
@@ -72,7 +72,7 @@ describe('PaginationQuerySchema', () => {
     { limit: '0' },
     { limit: '101' },
     { limit: 'abc' },
-  ])('rejeita %o', (query) => {
+  ])('rejects %o', (query) => {
     expect(PaginationQuerySchema.safeParse(query).success).toBe(false);
   });
 });

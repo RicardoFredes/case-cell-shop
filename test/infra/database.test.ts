@@ -4,14 +4,14 @@ import { createDatabase, type Database, migrateDatabase } from '../../src/infra/
 import { createTestDatabase } from '../helpers/database.js';
 import { createTestLogger } from '../helpers/logger.js';
 
-describe('banco de dados (PGlite)', () => {
+describe('database (PGlite)', () => {
   let database: Database | undefined;
   afterEach(async () => {
     await database?.close();
     database = undefined;
   });
 
-  it('sem DATABASE_URL usa PGlite em memória', async () => {
+  it('uses in-memory PGlite without DATABASE_URL', async () => {
     const { logger, lines } = createTestLogger();
     database = await createDatabase({ logger });
 
@@ -19,7 +19,7 @@ describe('banco de dados (PGlite)', () => {
     expect(lines).toContainEqual(expect.objectContaining({ event: 'db.connected', driver: 'pglite' }));
   });
 
-  it('aplica as migrations e registra quantas foram aplicadas', async () => {
+  it('applies migrations and logs how many were applied', async () => {
     const { logger, lines } = createTestLogger();
     database = await createDatabase({ logger });
 
@@ -32,7 +32,7 @@ describe('banco de dados (PGlite)', () => {
     expect(lines).toContainEqual(expect.objectContaining({ event: 'db.migrations_applied' }));
   });
 
-  it('createTestDatabase entrega um banco migrado e isolado por chamada', async () => {
+  it('createTestDatabase returns a migrated database isolated per call', async () => {
     const a = await createTestDatabase();
     const b = await createTestDatabase();
     try {
@@ -45,7 +45,7 @@ describe('banco de dados (PGlite)', () => {
     }
   });
 
-  it('transação sem erro faz commit', async () => {
+  it('commits a transaction without errors', async () => {
     database = await createTestDatabase();
     await database.db.execute(sql`create table itens (id int)`);
 
@@ -57,7 +57,7 @@ describe('banco de dados (PGlite)', () => {
     expect(result.rows[0]).toEqual({ total: 2 });
   });
 
-  it('transação com erro faz rollback de tudo', async () => {
+  it('rolls back everything when the transaction fails', async () => {
     database = await createTestDatabase();
     await database.db.execute(sql`create table itens (id int)`);
 
@@ -72,7 +72,7 @@ describe('banco de dados (PGlite)', () => {
     expect(result.rows[0]).toEqual({ total: 0 });
   });
 
-  it('ping responde com o banco de pé e falha depois de fechado', async () => {
+  it('ping succeeds while open and fails after close', async () => {
     database = await createTestDatabase();
 
     await expect(database.ping()).resolves.toBeUndefined();
@@ -84,8 +84,8 @@ describe('banco de dados (PGlite)', () => {
 });
 
 // Roda só quando há um PostgreSQL real disponível (ex.: `make db` + TEST_DATABASE_URL).
-describe.runIf(process.env.TEST_DATABASE_URL)('banco de dados (PostgreSQL)', () => {
-  it('com DATABASE_URL usa o driver pg, aplica migrations e responde ao ping', async () => {
+describe.runIf(process.env.TEST_DATABASE_URL)('database (PostgreSQL)', () => {
+  it('uses the pg driver with DATABASE_URL, applies migrations and answers ping', async () => {
     const { logger } = createTestLogger();
     const database = await createDatabase({ logger, url: process.env.TEST_DATABASE_URL });
     try {

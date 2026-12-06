@@ -6,7 +6,7 @@ import { createTestLogger } from './helpers/logger.js';
 describe('app', () => {
   const app = createApp({ logger: createTestLogger().logger, database: healthyDatabase });
 
-  it('GET /health responde 200 com x-request-id e x-correlation-id', async () => {
+  it('GET /health returns 200 with x-request-id and x-correlation-id', async () => {
     const res = await app.request('/health');
 
     expect(res.status).toBe(200);
@@ -15,7 +15,7 @@ describe('app', () => {
     expect(res.headers.get('x-correlation-id')).toBeTruthy();
   });
 
-  it('GET /openapi.json expõe a especificação com /health e o schema ProblemDetails', async () => {
+  it('GET /openapi.json exposes the spec with /health and the ProblemDetails schema', async () => {
     const res = await app.request('/openapi.json');
 
     expect(res.status).toBe(200);
@@ -29,7 +29,7 @@ describe('app', () => {
     expect(spec.components.schemas).toHaveProperty('ProblemDetails');
   });
 
-  it('GET /docs serve a UI do Scalar', async () => {
+  it('GET /docs serves the Scalar UI', async () => {
     const res = await app.request('/docs');
 
     expect(res.status).toBe(200);

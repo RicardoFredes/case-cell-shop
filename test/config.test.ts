@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 
 describe('config', () => {
-  it('aplica os defaults quando nada é informado', () => {
+  it('applies defaults when nothing is set', () => {
     expect(loadConfig({})).toMatchObject({
       PORT: 3000,
       LOG_LEVEL: 'info',
@@ -10,11 +10,11 @@ describe('config', () => {
     });
   });
 
-  it('trata variável vazia como ausente (ex.: compose com VAR vazia)', () => {
+  it('treats an empty variable as unset (e.g. compose with an empty VAR)', () => {
     expect(loadConfig({ PORT: '', LOG_LEVEL: '' })).toMatchObject({ PORT: 3000, LOG_LEVEL: 'info' });
   });
 
-  it('converte e valida os valores informados', () => {
+  it('coerces and validates the given values', () => {
     expect(loadConfig({ PORT: '8080', LOG_LEVEL: 'debug' })).toMatchObject({
       PORT: 8080,
       LOG_LEVEL: 'debug',
@@ -24,13 +24,13 @@ describe('config', () => {
   });
 });
 
-describe('config do banco', () => {
-  it('DATABASE_URL é opcional (sem ela, o app usa PGlite)', () => {
+describe('database config', () => {
+  it('DATABASE_URL is optional (without it the app uses PGlite)', () => {
     expect(loadConfig({}).DATABASE_URL).toBeUndefined();
     expect(loadConfig({ DATABASE_URL: '' }).DATABASE_URL).toBeUndefined();
   });
 
-  it('aplica defaults de pool e timeouts do banco', () => {
+  it('applies database pool and timeout defaults', () => {
     expect(loadConfig({})).toMatchObject({
       DB_POOL_MAX: 10,
       DB_CONNECTION_TIMEOUT_MS: 2_000,
@@ -39,7 +39,7 @@ describe('config do banco', () => {
     });
   });
 
-  it('rejeita DATABASE_URL que não seja postgres', () => {
+  it('rejects a non-postgres DATABASE_URL', () => {
     expect(() => loadConfig({ DATABASE_URL: 'mysql://localhost/db' })).toThrow();
   });
 });

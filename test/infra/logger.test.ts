@@ -3,8 +3,8 @@ import { createApp } from '../../src/app.js';
 import { healthyDatabase } from '../helpers/database.js';
 import { createTestLogger } from '../helpers/logger.js';
 
-describe('logger estruturado', () => {
-  it('loga a requisição com event, rota, status, duração e ids de correlação', async () => {
+describe('structured logger', () => {
+  it('logs the request with event, route, status, duration and correlation ids', async () => {
     const { logger, lines } = createTestLogger();
     const app = createApp({ logger, database: healthyDatabase });
     app.get('/items/:id', (c) => c.json({ id: c.req.param('id') }));
@@ -26,7 +26,7 @@ describe('logger estruturado', () => {
     expect(log?.time).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
-  it('usa warn para 4xx, error para 5xx e debug para o health check', async () => {
+  it('uses warn for 4xx, error for 5xx and debug for the health check', async () => {
     const { logger, lines } = createTestLogger();
     const app = createApp({ logger, database: healthyDatabase });
     app.get('/boom', () => {
@@ -43,7 +43,7 @@ describe('logger estruturado', () => {
     expect(levelOf('/health')).toBe('debug');
   });
 
-  it('não inclui ids de requisição em logs fora de uma requisição', () => {
+  it('does not add request ids to logs outside a request', () => {
     const { logger, lines } = createTestLogger();
 
     logger.info({ event: 'server.started' }, 'servidor ouvindo');
@@ -52,7 +52,7 @@ describe('logger estruturado', () => {
     expect(lines[0]).not.toHaveProperty('correlationId');
   });
 
-  it('não vaza headers sensíveis', () => {
+  it('redacts sensitive headers', () => {
     const { logger, lines } = createTestLogger();
 
     logger.info({ headers: { authorization: 'Bearer segredo', accept: 'json' } }, 'teste');

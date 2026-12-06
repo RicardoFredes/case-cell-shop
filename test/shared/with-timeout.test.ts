@@ -5,13 +5,13 @@ describe('withTimeout', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('resolve com o valor da operação quando ela termina antes do prazo', async () => {
+  it('resolves with the operation value when it finishes in time', async () => {
     const result = withTimeout(() => Promise.resolve('ok'), { ms: 100, operation: 'db.ping' });
 
     await expect(result).resolves.toBe('ok');
   });
 
-  it('rejeita com TimeoutError quando a operação passa do prazo', async () => {
+  it('rejects with TimeoutError when the operation exceeds the deadline', async () => {
     const result = withTimeout(() => new Promise<never>(() => {}), { ms: 100, operation: 'db.ping' });
     const assertion = expect(result).rejects.toMatchObject({
       name: 'TimeoutError',
@@ -23,7 +23,7 @@ describe('withTimeout', () => {
     await assertion;
   });
 
-  it('repassa um AbortSignal que é abortado no timeout, para a operação poder cancelar o I/O', async () => {
+  it('passes an AbortSignal that aborts on timeout so the operation can cancel I/O', async () => {
     let received: AbortSignal | undefined;
     const result = withTimeout(
       (signal) => {
@@ -40,13 +40,13 @@ describe('withTimeout', () => {
     expect(received?.aborted).toBe(true);
   });
 
-  it('propaga o erro original quando a operação falha antes do prazo', async () => {
+  it('propagates the original error when the operation fails in time', async () => {
     const result = withTimeout(() => Promise.reject(new Error('falhou')), { ms: 100, operation: 'db.ping' });
 
     await expect(result).rejects.toThrow('falhou');
   });
 
-  it('não deixa timer pendurado depois que a operação termina', async () => {
+  it('leaves no pending timer after the operation finishes', async () => {
     await withTimeout(() => Promise.resolve(1), { ms: 1_000, operation: 'db.ping' });
 
     expect(vi.getTimerCount()).toBe(0);

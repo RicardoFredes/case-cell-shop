@@ -67,7 +67,7 @@ const postJson = (body: string) => ({
 describe('Problem Details (RFC 9457)', () => {
   const { app, lines } = appWithErrors();
 
-  it('422 com errors por campo (caminho com pontos) quando o body não passa no schema', async () => {
+  it('422 with per-field errors (dotted path) when the body fails the schema', async () => {
     const res = await app.request(
       '/validated',
       postJson(JSON.stringify({ items: [{ productId: 'p1', quantity: 0 }] })),
@@ -87,7 +87,7 @@ describe('Problem Details (RFC 9457)', () => {
     expect(ProblemDetailsSchema.safeParse(body).success).toBe(true);
   });
 
-  it('422 também para query inválida, com o nome do parâmetro em field', async () => {
+  it('422 for an invalid query too, with the parameter name as field', async () => {
     const res = await app.request(
       '/validated?page=0',
       postJson(JSON.stringify({ items: [{ productId: 'p1', quantity: 1 }] })),
@@ -97,7 +97,7 @@ describe('Problem Details (RFC 9457)', () => {
     expect((await problemOf(res)).errors).toEqual([{ field: 'page', message: expect.any(String) }]);
   });
 
-  it('400 about:blank quando o JSON é malformado (corpo ilegível)', async () => {
+  it('400 about:blank when the JSON is malformed (unreadable body)', async () => {
     const res = await app.request('/validated', postJson('{"items": ['));
 
     expect(res.status).toBe(400);
@@ -112,7 +112,7 @@ describe('Problem Details (RFC 9457)', () => {
     expect(body).not.toHaveProperty('errors');
   });
 
-  it('404 about:blank para rota inexistente, com title da frase padrão do status', async () => {
+  it('404 about:blank for an unknown route, titled with the standard status phrase', async () => {
     const res = await app.request('/nao-existe');
 
     expect(res.status).toBe(404);
@@ -124,7 +124,7 @@ describe('Problem Details (RFC 9457)', () => {
     });
   });
 
-  it('404 de domínio usa type e title próprios', async () => {
+  it('domain 404 uses its own type and title', async () => {
     const res = await app.request('/order-not-found');
 
     expect(res.status).toBe(404);
@@ -136,7 +136,7 @@ describe('Problem Details (RFC 9457)', () => {
     });
   });
 
-  it('409 de domínio (ConflictError) com type derivado do code', async () => {
+  it('domain 409 (ConflictError) with a type derived from the code', async () => {
     const res = await app.request('/conflict');
 
     expect(res.status).toBe(409);
@@ -154,7 +154,7 @@ describe('Problem Details (RFC 9457)', () => {
     expect(ProblemDetailsSchema.safeParse(body).success).toBe(true);
   });
 
-  it('AppError sem title explícito usa a frase padrão do status, mas mantém type de domínio', async () => {
+  it('AppError without an explicit title uses the status phrase but keeps a domain type', async () => {
     const local = appWithErrors().app;
     local.get('/teapot', () => {
       throw new AppError('Sem chá', { code: 'NO_TEA', status: 418 });
@@ -165,7 +165,7 @@ describe('Problem Details (RFC 9457)', () => {
     expect(await problemOf(res)).toMatchObject({ type: `${TAG}no-tea`, title: "I'm a Teapot", status: 418 });
   });
 
-  it('500 about:blank sem vazar detalhes e com o stack logado', async () => {
+  it('500 about:blank without leaking details, with the stack logged', async () => {
     const res = await app.request('/boom');
 
     expect(res.status).toBe(500);
@@ -182,20 +182,20 @@ describe('Problem Details (RFC 9457)', () => {
     expect((log?.err as { stack?: string } | undefined)?.stack).toContain('segredo interno');
   });
 
-  it('correlationId do corpo é o recebido do cliente', async () => {
+  it('body correlationId is the one received from the client', async () => {
     const res = await app.request('/conflict', { headers: { 'x-correlation-id': 'jornada-7' } });
 
     expect((await problemOf(res)).correlationId).toBe('jornada-7');
   });
 
-  it('sem x-correlation-id, o correlationId do corpo cai no requestId', async () => {
+  it('body correlationId falls back to requestId without x-correlation-id', async () => {
     const res = await app.request('/conflict');
 
     const body = await problemOf(res);
     expect(body.correlationId).toBe(body.requestId);
   });
 
-  it('o OpenAPI documenta ProblemDetails com errors como array de { field, message }', async () => {
+  it('OpenAPI documents ProblemDetails with errors as an array of { field, message }', async () => {
     const spec = (await (await app.request('/openapi.json')).json()) as {
       components: {
         schemas: { ProblemDetails: { properties: Record<string, { type?: string; items?: unknown }> } };

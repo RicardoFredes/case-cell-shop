@@ -15,7 +15,7 @@ function appWithContextProbe() {
 }
 
 describe('request context', () => {
-  it('gera requestId e usa como correlationId quando o cliente não envia nada', async () => {
+  it('generates a requestId and reuses it as correlationId when the client sends none', async () => {
     const res = await appWithContextProbe().request('/probe');
     const requestId = res.headers.get('x-request-id');
 
@@ -24,7 +24,7 @@ describe('request context', () => {
     expect(await res.json()).toEqual({ requestId, correlationId: requestId });
   });
 
-  it('propaga x-request-id e x-correlation-id válidos vindos do cliente', async () => {
+  it('propagates valid x-request-id and x-correlation-id from the client', async () => {
     const res = await appWithContextProbe().request('/probe', {
       headers: { 'x-request-id': 'req-1', 'x-correlation-id': 'jornada-42' },
     });
@@ -34,7 +34,7 @@ describe('request context', () => {
     expect(await res.json()).toEqual({ requestId: 'req-1', correlationId: 'jornada-42' });
   });
 
-  it('descarta IDs inválidos para evitar injeção em logs', async () => {
+  it('discards invalid ids to prevent log injection', async () => {
     const res = await appWithContextProbe().request('/probe', {
       headers: { 'x-correlation-id': 'a b\tc'.repeat(50) },
     });
@@ -42,7 +42,7 @@ describe('request context', () => {
     expect(res.headers.get('x-correlation-id')).toBe(res.headers.get('x-request-id'));
   });
 
-  it('isola o contexto entre requisições concorrentes', async () => {
+  it('isolates the context across concurrent requests', async () => {
     const app = appWithContextProbe();
     const ids = Array.from({ length: 50 }, (_, i) => `corr-${i}`);
 
@@ -56,7 +56,7 @@ describe('request context', () => {
     expect(bodies.map((b) => b.correlationId)).toEqual(ids);
   });
 
-  it('não há contexto fora de uma requisição', () => {
+  it('has no context outside a request', () => {
     expect(getRequestContext()).toBeUndefined();
   });
 });

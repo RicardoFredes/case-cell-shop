@@ -27,7 +27,7 @@ function appWithResponses() {
 describe('HttpResponse (envelopes)', () => {
   const app = appWithResponses();
 
-  it('200: { data, meta.requestId } com data objeto', async () => {
+  it('200: { data, meta.requestId } with data as an object', async () => {
     const res = await app.request('/ok');
 
     expect(res.status).toBe(200);
@@ -39,14 +39,14 @@ describe('HttpResponse (envelopes)', () => {
     expect(createSingleResponseSchema(Item).safeParse(body).success).toBe(true);
   });
 
-  it('201: mesmo envelope do recurso único', async () => {
+  it('201: same envelope as a single resource', async () => {
     const res = await app.request('/created', { method: 'POST' });
 
     expect(res.status).toBe(201);
     expect(await res.json()).toMatchObject({ data: { id: 'p1' }, meta: { requestId: expect.any(String) } });
   });
 
-  it('202: envelope + header Location apontando para onde acompanhar', async () => {
+  it('202: envelope plus a Location header pointing to where to follow up', async () => {
     const res = await app.request('/accepted', { method: 'POST' });
 
     expect(res.status).toBe(202);
@@ -57,7 +57,7 @@ describe('HttpResponse (envelopes)', () => {
     });
   });
 
-  it('204: corpo vazio e sem content-type JSON', async () => {
+  it('204: empty body without a JSON content-type', async () => {
     const res = await app.request('/no-content', { method: 'DELETE' });
 
     expect(res.status).toBe(204);
@@ -65,7 +65,7 @@ describe('HttpResponse (envelopes)', () => {
     expect(res.headers.get('content-type')).toBeNull();
   });
 
-  it('listagem: itens em data.items (data é objeto) e paginação em meta', async () => {
+  it('list: items in data.items (data is an object) and pagination in meta', async () => {
     const res = await app.request('/paginated');
 
     expect(res.status).toBe(200);
@@ -87,7 +87,7 @@ describe('HttpResponse (envelopes)', () => {
     expect(createPaginatedResponseSchema(Item).safeParse(body).success).toBe(true);
   });
 
-  it('GET /health continua sem envelope', async () => {
+  it('GET /health stays without an envelope', async () => {
     const res = await app.request('/health');
 
     const body = (await res.json()) as Record<string, unknown>;
