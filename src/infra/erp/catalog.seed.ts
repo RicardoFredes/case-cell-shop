@@ -67,15 +67,9 @@ const IMAGE_VIEWS = ['vista frontal', 'vista traseira', 'detalhe da lateral'] as
 /** Domain reserved for examples (RFC 2606): no URL points to a real server. */
 const IMAGE_BASE_URL = 'https://images.casecellshop.example/products';
 
-/** Product with no photo: a storefront edge case (the frontend picks the placeholder). */
-const WITHOUT_IMAGES_ID = 'case-galaxy-a54-couro';
-
 const SEED_UPDATED_AT = '2026-12-01T00:00:00.000Z';
 
-/** Most get 3 images, some get 1 and one gets none. */
-function buildImages(id: string, name: string, index: number): ErpProductImage[] {
-  if (id === WITHOUT_IMAGES_ID) return [];
-  const count = index % 7 === 5 ? 1 : IMAGE_VIEWS.length;
+function buildImages(id: string, name: string, count: number = IMAGE_VIEWS.length): ErpProductImage[] {
   return IMAGE_VIEWS.slice(0, count).map((view, position) => ({
     url: `${IMAGE_BASE_URL}/${id}/${position + 1}.webp`,
     alt: `${name}, ${view}`,
@@ -83,10 +77,41 @@ function buildImages(id: string, name: string, index: number): ErpProductImage[]
 }
 
 /**
- * 30 cases (`category: 'phone-case'`, 6 devices x 5 styles). Ids must stay stable: the store stock mirrors
- * them. Some products are on sale (`compareAtPriceCents`).
+ * One product per manual-testing scenario, with ids readable in a curl. Stock scenarios only differ in the
+ * store stock, which `buildStockSeed` (inventory) assigns by these same ids.
  */
-export const CATALOG_SEED: readonly ErpProduct[] = DEVICES.flatMap((device) =>
+const SCENARIOS = [
+  { id: 'produto_sem_estoque', label: 'sem estoque' },
+  { id: 'produto_uma_unidade', label: 'uma unidade' },
+  { id: 'produto_estoque_baixo', label: 'estoque baixo' },
+  { id: 'produto_estoque_alto', label: 'estoque alto' },
+  { id: 'produto_sem_linha_estoque', label: 'sem linha de estoque' },
+  { id: 'produto_em_promocao', label: 'em promoção', compareAtPriceCents: 6990 },
+  { id: 'produto_sem_imagem', label: 'sem imagem', imageCount: 0 },
+  { id: 'produto_uma_imagem', label: 'uma imagem', imageCount: 1 },
+] as const;
+
+const SCENARIO_PRICE_CENTS = 4990;
+
+const SCENARIO_SEED: readonly ErpProduct[] = SCENARIOS.map((scenario) => {
+  const name = `Capinha de teste: ${scenario.label}`;
+  return {
+    id: scenario.id,
+    sku: `CCS-TESTE-${scenario.id.replace('produto_', '').replaceAll('_', '-').toUpperCase()}`,
+    name,
+    description: `Produto de cenário para testes manuais: ${scenario.label}.`,
+    brand: 'CaseCell',
+    category: 'phone-case',
+    attributes: { deviceModel: 'iPhone 15', material: 'Silicone', color: 'Cinza' },
+    images: buildImages(scenario.id, name, 'imageCount' in scenario ? scenario.imageCount : undefined),
+    priceCents: SCENARIO_PRICE_CENTS,
+    compareAtPriceCents: 'compareAtPriceCents' in scenario ? scenario.compareAtPriceCents : null,
+    updatedAt: SEED_UPDATED_AT,
+  };
+});
+
+/** 30 realistic cases (6 devices x 5 styles); some are on sale (`compareAtPriceCents`). */
+const STORE_SEED: readonly ErpProduct[] = DEVICES.flatMap((device) =>
   STYLES.map((style) => ({ device, style })),
 ).map(({ device, style }, index) => {
   const id = `case-${device.slug}-${style.slug}`;
@@ -100,9 +125,15 @@ export const CATALOG_SEED: readonly ErpProduct[] = DEVICES.flatMap((device) =>
     brand: style.brand,
     category: 'phone-case',
     attributes: { deviceModel: device.model, material: style.material, color: style.color },
-    images: buildImages(id, name, index),
+    images: buildImages(id, name),
     priceCents,
     compareAtPriceCents: index % 4 === 1 ? priceCents + 2000 : null,
     updatedAt: SEED_UPDATED_AT,
   };
 });
+
+/**
+ * Scenario products first, so they fill the first storefront page, then the realistic ones. Ids must stay
+ * stable: the store stock mirrors them.
+ */
+export const CATALOG_SEED: readonly ErpProduct[] = [...SCENARIO_SEED, ...STORE_SEED];

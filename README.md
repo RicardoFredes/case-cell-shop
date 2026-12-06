@@ -143,9 +143,23 @@ Cada item (resumido):
 - **Evoluções fora do escopo:** status ativo/inativo para esconder produtos descontinuados (o filtro tem
   de ser no ERP, senão a paginação quebra), rota de detalhe `GET /products/{id}` e imagens numa CDN real
   com tamanhos por dispositivo.
-- **Estoque de demonstração:** maioria com 50 unidades, alguns esgotados, alguns com 1 a 3 (para a demo
-  de concorrência do checkout) e um produto sem linha de estoque. A API nunca insere dados ao subir com
-  PostgreSQL: a seed é um comando (`make seed`), não migration, e rodar de novo não repõe estoque vendido.
+- **Produtos de cenário:** a primeira página da vitrine traz um produto por caso de teste manual, todos a
+  R$ 49,90, com ids legíveis para usar direto no `curl`:
+
+  | Id | Cenário |
+  |---|---|
+  | `produto_sem_estoque` | 0 unidades: checkout responde `409 OUT_OF_STOCK` |
+  | `produto_uma_unidade` | 1 unidade: o primeiro checkout passa, o segundo recebe `409` |
+  | `produto_estoque_baixo` | 3 unidades |
+  | `produto_estoque_alto` | 1000 unidades, para testes de carga |
+  | `produto_sem_linha_estoque` | sem linha de estoque: aparece esgotado na vitrine |
+  | `produto_em_promocao` | preço "de" R$ 69,90 (`compareAtPriceCents`) |
+  | `produto_sem_imagem` | sem imagens |
+  | `produto_uma_imagem` | uma imagem só |
+
+- **Estoque de demonstração:** os produtos de cenário têm o estoque da tabela acima e os 30 demais, 50
+  unidades. A API nunca insere dados ao subir com PostgreSQL: a seed é um comando (`make seed`), não
+  migration, e rodar de novo não repõe estoque vendido.
 
 ## Checkout (`POST /checkout`)
 

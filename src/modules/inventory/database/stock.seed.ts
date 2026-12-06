@@ -17,14 +17,22 @@ export async function seedStock(database: Pick<Database, 'db'>, entries: StockSe
   return inserted.length;
 }
 
-/**
- * Deterministic so the demo covers every case: most at 50, some sold out (0), some low (1 to 3) and the
- * last product with no stock row at all.
- */
+const DEFAULT_AVAILABLE = 50;
+
+/** Stock of the ERP seed's scenario products, by id; `null` means no stock row at all. */
+const SCENARIO_STOCK: Readonly<Record<string, number | null>> = {
+  produto_sem_estoque: 0,
+  produto_uma_unidade: 1,
+  produto_estoque_baixo: 3,
+  produto_estoque_alto: 1000,
+  produto_sem_linha_estoque: null,
+};
+
+/** Demo stock: the scenario products get their own quantity and every other product gets 50. */
 export function buildStockSeed(products: readonly { id: string }[]): StockSeedEntry[] {
-  return products.slice(0, -1).map((product, index) => {
-    if (index % 10 === 3) return { productId: product.id, available: 0 };
-    if (index % 10 === 7) return { productId: product.id, available: 1 + (index % 3) };
-    return { productId: product.id, available: 50 };
+  return products.flatMap((product) => {
+    const available = SCENARIO_STOCK[product.id];
+    if (available === null) return [];
+    return [{ productId: product.id, available: available ?? DEFAULT_AVAILABLE }];
   });
 }
