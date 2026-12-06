@@ -1,10 +1,9 @@
 import { describe, expect, it, onTestFinished } from 'vitest';
-import type { AppDeps } from '../../src/app.js';
 import { TimeoutError } from '../../src/shared/async/with-timeout.js';
-import { createTestApp } from '../helpers/app.js';
+import { createTestApp, type TestAppOverrides } from '../helpers/app.js';
 import { createTestDatabase } from '../helpers/database.js';
 
-const makeSut = (database?: AppDeps['database']) => createTestApp(database ? { database } : {});
+const makeSut = (database?: TestAppOverrides['database']) => createTestApp(database ? { database } : {});
 
 /** PGlite migrado, fechado automaticamente ao fim do teste. */
 async function makeTestDatabase() {

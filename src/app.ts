@@ -1,7 +1,10 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
+import type { AppDatabase } from './infra/database/client.js';
 import type { ErpService } from './infra/erp/index.js';
 import type { Logger } from './infra/telemetry/logger.js';
+import { DrizzleStockRepository } from './modules/inventory/index.js';
+import { ListProductsUseCase, registerProductRoutes } from './modules/products/index.js';
 import { ValidationError } from './shared/errors/index.js';
 import { type HealthDeps, registerHealthRoutes } from './shared/http/health.routes.js';
 import { globalErrorHandler, notFoundHandler } from './shared/http/middlewares/error-handler.js';
@@ -11,12 +14,15 @@ import { ProblemDetailsSchema } from './shared/http/schemas/problem-details.sche
 
 export type AppDeps = {
   logger: Logger;
-  database: HealthDeps['database'];
+  /** `ping` para a readiness; `db` para os repositórios dos módulos. */
+  database: HealthDeps['database'] & { db: AppDatabase };
   /** Fonte de catálogo e preço; os módulos que usam o ERP recebem esta instância. */
   erp: ErpService;
+  /** Prazo da leitura do catálogo no ERP pela vitrine. O padrão vive só no `config.ts`. */
+  erpCatalogTimeoutMs: number;
 };
 
-export function createApp({ logger, database }: AppDeps) {
+export function createApp({ logger, database, erp, erpCatalogTimeoutMs }: AppDeps) {
   const app = new OpenAPIHono({
     // Falha de validação do zod (body, query, params) vira 422 com erros por campo, via onError.
     defaultHook: (result) => {
@@ -38,6 +44,15 @@ export function createApp({ logger, database }: AppDeps) {
   app.openAPIRegistry.register('ProblemDetails', ProblemDetailsSchema);
 
   registerHealthRoutes(app, { logger, database });
+
+  // Vitrine: products lê a disponibilidade pela porta StockReader; quem a implementa é o inventory.
+  const listProducts = new ListProductsUseCase({
+    erp,
+    stock: new DrizzleStockRepository(database.db),
+    logger,
+    erpTimeoutMs: erpCatalogTimeoutMs,
+  });
+  registerProductRoutes(app, { listProducts });
 
   app.doc31('/openapi.json', {
     openapi: '3.1.0',
