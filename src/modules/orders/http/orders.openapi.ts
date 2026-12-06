@@ -1,6 +1,6 @@
 import { createRoute } from '@hono/zod-openapi';
 import { acceptedResponse, problemResponse } from '../../../shared/http/openapi/responses.js';
-import { CheckoutRequestSchema, OrderAcceptedSchema } from './checkout.schema.js';
+import { CheckoutRequestSchema, OrderAcceptedSchema } from './order.schema.js';
 
 export const checkoutRoute = createRoute({
   method: 'post',

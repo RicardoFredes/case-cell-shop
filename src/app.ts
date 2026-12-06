@@ -4,7 +4,7 @@ import type { AppDatabase } from './infra/database/client.js';
 import type { ErpService } from './infra/erp/index.js';
 import type { Logger } from './infra/telemetry/logger.js';
 import { DrizzleStockRepository } from './modules/inventory/index.js';
-import { DrizzleOrderRepository, PlaceOrderUseCase, registerCheckoutRoutes } from './modules/orders/index.js';
+import { DrizzleOrderRepository, PlaceOrderUseCase, registerOrderRoutes } from './modules/orders/index.js';
 import { ListProductsUseCase, registerProductRoutes } from './modules/products/index.js';
 import { ValidationError } from './shared/errors/index.js';
 import { type HealthDeps, registerHealthRoutes } from './shared/http/health.routes.js';
@@ -64,7 +64,7 @@ export function createApp({ logger, database, erp, erpCatalogTimeoutMs, erpPrici
     logger,
     erpTimeoutMs: erpPricingTimeoutMs,
   });
-  registerCheckoutRoutes(app, { placeOrder });
+  registerOrderRoutes(app, { placeOrder });
 
   app.doc31('/openapi.json', {
     openapi: '3.1.0',
