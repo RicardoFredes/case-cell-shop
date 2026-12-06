@@ -6,12 +6,12 @@ import type { Logger } from './infra/telemetry/logger.js';
 import { DrizzleStockRepository } from './modules/inventory/index.js';
 import { DrizzleOrderRepository, PlaceOrderUseCase, registerOrderRoutes } from './modules/orders/index.js';
 import { ListProductsUseCase, registerProductRoutes } from './modules/products/index.js';
-import { ValidationError } from './shared/errors/index.js';
 import { type HealthDeps, registerHealthRoutes } from './shared/http/health.routes.js';
 import { globalErrorHandler, notFoundHandler } from './shared/http/middlewares/error-handler.js';
 import { requestContext } from './shared/http/middlewares/request-context.js';
 import { requestLogger } from './shared/http/middlewares/request-logger.js';
 import { ProblemDetailsSchema } from './shared/http/schemas/problem-details.schema.js';
+import { validationHook } from './shared/http/validation-hook.js';
 
 export type AppDeps = {
   logger: Logger;
@@ -28,14 +28,7 @@ export type AppDeps = {
 export function createApp({ logger, database, erp, erpCatalogTimeoutMs, erpPricingTimeoutMs }: AppDeps) {
   const app = new OpenAPIHono({
     // zod validation failures (body, query, params) become a 422 with per-field errors, via onError.
-    defaultHook: (result) => {
-      if (!result.success) {
-        throw new ValidationError(
-          'Um ou mais campos são inválidos.',
-          result.error.issues.map((issue) => ({ field: issue.path.join('.'), message: issue.message })),
-        );
-      }
-    },
+    defaultHook: validationHook,
   });
 
   // Order matters: the context wraps the logger so every log line carries requestId/correlationId.
