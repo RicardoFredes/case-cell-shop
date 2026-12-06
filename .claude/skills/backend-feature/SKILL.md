@@ -91,6 +91,26 @@ skill `.claude/skills/testing/SKILL.md`.
 - [ ] Linha do prompt atualizada no índice `PROMPTS.md` (status, commits e observações).
 - [ ] Commit atômico seguindo a skill `commit` (`.claude/skills/commit/SKILL.md`). Pare e peça revisão.
 
+## Helpers e arquivo limpo
+
+Cada arquivo guarda só a sua responsabilidade (o repositório, o caso de uso, a rota). Função auxiliar vai
+para o destino que diz quem pode reusá-la:
+
+| Helper | Destino | Exemplo |
+|---|---|---|
+| Não depende do domínio nem de lib de infra | `src/shared/<assunto>/<nome>.ts`, com `.spec.ts` ao lado | `formatBrl` em `shared/format/currency.ts` |
+| Não depende do domínio, mas depende de driver ou lib de infra | `src/infra/<assunto>/<nome>.ts`, com `.spec.ts` | `isUniqueViolation` em `infra/database/errors.ts` |
+| Regra do domínio usada por 2+ arquivos do módulo | `src/modules/<módulo>/<assunto>.ts` | `isFinalStatus` em `orders/order-status.ts` |
+| Regra do domínio usada por um arquivo só | fim do próprio arquivo, sem `export` | `hashRequest` no `PlaceOrderUseCase` |
+| Repetido em 2+ arquivos de teste | `test/helpers/<assunto>.ts` | `seedProduct`, `makeErpDouble` |
+
+- [ ] Antes de escrever, procure API nativa: `structuredClone` (cópia profunda), `Intl` (moeda, data),
+      `node:crypto` (hash, UUID), `AbortSignal.timeout`. Lib nova só quando substituir vários helpers ou
+      lógica difícil de acertar sozinho, e entra no passo que a usa.
+- [ ] Nome pelo que faz (`formatBrl`, `compareStrings`), um assunto por arquivo; nada de `utils.ts`.
+- [ ] Dentro do arquivo, sem repetição: projeção de `select` e mapeamento de linha repetidos viram uma
+      constante e uma função `to<Tipo>` no próprio arquivo.
+
 ## Antipadrões (recuse)
 
 - Camada, interface ou classe que só repassa chamada, criada "para o futuro".

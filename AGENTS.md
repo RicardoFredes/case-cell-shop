@@ -90,6 +90,10 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
   o que o nome já diz nem conte história do processo (passo, prompt, "entra depois"): isso fica no commit
   e em `prompts/`. Formato de valor (URL, ISO 8601) vai no schema zod, onde é validado. Comentário
   desatualizado engana o próximo agente: ao mudar o código, mude ou apague o comentário junto.
+- **Arquivo limpo, helper no lugar certo:** um arquivo guarda a sua responsabilidade; função auxiliar que
+  não depende do domínio sai dele. Antes de escrever helper, procure API nativa (`structuredClone`,
+  `Intl`, `node:crypto`); lib só quando substituir vários helpers ou lógica difícil de acertar. Destinos
+  e critérios na seção "Helpers" da skill `backend-feature`.
 
 ## Commits
 
