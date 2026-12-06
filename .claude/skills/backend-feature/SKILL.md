@@ -53,11 +53,14 @@ com commit atômico.
 
 - [ ] Instancie e injete no composition root. Config nova só em `config.ts` + `.env.example`.
 
-## 6. Testes (`test/`)
+## 6. Testes
 
-- [ ] Caso de uso com implementações falsas das portas e relógio controlado.
-- [ ] Repositório com SQL real no PGlite (`createTestDatabase`).
-- [ ] Integração HTTP via `app.request()` cobrindo sucesso e cada erro do contrato.
+Unidade em `.spec.ts` ao lado do arquivo (`src/`); integração em `test/<área>/*.test.ts`; helpers em
+`test/helpers/`.
+
+- [ ] Caso de uso com implementações falsas das portas e relógio controlado (`<caso>.use-case.spec.ts`).
+- [ ] Repositório com SQL real no PGlite (`createTestDatabase`), em `test/<área>/`.
+- [ ] Integração HTTP via `app.request()` cobrindo sucesso e cada erro do contrato, em `test/<área>/`.
 - [ ] Concorrência real (`Promise.all`) quando houver recurso disputado, com asserção da invariante;
       rode também contra PostgreSQL real (`TEST_DATABASE_URL`), porque o PGlite serializa conexões.
 - [ ] Caminho de falha: timeout, retry, DLQ ou fallback, conforme o caso.

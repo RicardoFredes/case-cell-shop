@@ -58,7 +58,8 @@ Com a API de pé em `http://localhost:3000`:
 | `make logs s=api` | Acompanha os logs de um serviço |
 | `make ps` / `make psql` | Status dos containers / console do PostgreSQL |
 | `make down` / `make clean` | Derruba os containers (o `clean` também apaga os volumes) |
-| `pnpm test` | Testes (vitest) |
+| `pnpm test` | Testes (vitest): unidade e integração |
+| `pnpm test:unit` / `pnpm test:integration` | Só unidade (`src/**/*.spec.ts`) / só integração (`test/**/*.test.ts`) |
 | `pnpm typecheck` / `pnpm lint` | Checagem de tipos / lint e formatação (biome) |
 | `pnpm build` / `pnpm start` | Compila para `dist/` e roda a versão compilada |
 | `pnpm db:generate` | Gera migration a partir dos schemas Drizzle |

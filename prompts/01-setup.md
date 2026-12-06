@@ -11,7 +11,7 @@ Estruturar a base de uma aplicação backend em Node.js com TypeScript utilizand
   - **Produção/Dev:** PostgreSQL com driver `pg` (`node-postgres`) + `drizzle-orm` + `drizzle-kit` (migrations).
   - **Testes:** PGlite (`@electric-sql/pglite`) em memória, para rodar os testes de integração rapidamente sem container e com o mesmo schema `pg` do Drizzle e o mesmo SQL de produção. Como o PGlite atende uma conexão por vez, testes de concorrência também rodam contra PostgreSQL real quando `TEST_DATABASE_URL` estiver definida.
   - **Sem `DATABASE_URL`:** a aplicação usa PGlite em memória como fallback, para que `pnpm dev` rode sem Docker.
-- **Testes:** `vitest` (com suporte a testes unitários e de integração via `app.request()`).
+- **Testes:** `vitest` com dois projetos: unidade em `src/**/*.spec.ts`, ao lado do código, e integração em `test/**/*.test.ts` via `app.request()` (convenção definida em `prompts/05-convencao-testes.md`).
 - **Logs:** logger estruturado (`pino`) integrado ao `AsyncLocalStorage` para propagar `requestId` (`x-request-id`) e `correlationId` (`x-correlation-id`). Tracing com OpenTelemetry fica para o prompt de observabilidade.
 - **Infraestrutura Local:** `Dockerfile` multi-stage baseado na imagem oficial do Node LTS em Alpine (usuário non-root) + `docker-compose.yml` com PostgreSQL e Jaeger opcional (profile `observability`), sem que a API falhe ou polua os logs quando ele estiver desligado. `.env.example` lista apenas as variáveis usadas. `Makefile` com atalhos para instalar as dependências, rodar localmente (`make dev`) e subir, derrubar e inspecionar os containers. O `.env` é carregado automaticamente por `pnpm dev` e `pnpm start`.
 
