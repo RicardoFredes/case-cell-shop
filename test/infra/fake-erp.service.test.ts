@@ -36,17 +36,21 @@ describe('FakeErpService', () => {
     const id = (CATALOG_SEED[0] as ErpProduct).id;
 
     const [product] = await erp.getProductsByIds([id]);
-    if (product) product.priceCents = 1;
+    if (product) {
+      product.priceCents = 1;
+      product.attributes.material = 'alterado';
+    }
 
     const [again] = await erp.getProductsByIds([id]);
-    expect(again?.priceCents).toBe(CATALOG_SEED[0]?.priceCents);
+    expect(again).toEqual(CATALOG_SEED[0]);
   });
 
   it('uses a custom catalog injected through the constructor', async () => {
     const custom: ErpProduct = {
       id: 'p1',
-      name: 'Capinha Teste',
-      deviceModel: 'Aparelho X',
+      name: 'Carregador Teste',
+      category: 'charger',
+      attributes: { powerWatts: '20' },
       priceCents: 1990,
       updatedAt: '2026-01-01T00:00:00.000Z',
     };
@@ -73,6 +77,23 @@ describe('CATALOG_SEED', () => {
     for (const product of CATALOG_SEED) {
       expect(Number.isInteger(product.priceCents)).toBe(true);
       expect(product.priceCents).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps every case-specific field inside category and attributes', () => {
+    for (const product of CATALOG_SEED) {
+      expect(Object.keys(product).sort()).toEqual([
+        'attributes',
+        'category',
+        'id',
+        'name',
+        'priceCents',
+        'updatedAt',
+      ]);
+      expect(product.category).toBe('phone-case');
+      expect(Object.values(product.attributes).every((value) => typeof value === 'string')).toBe(true);
+      expect(product.attributes).toHaveProperty('deviceModel');
+      expect(product.attributes).toHaveProperty('material');
     }
   });
 });

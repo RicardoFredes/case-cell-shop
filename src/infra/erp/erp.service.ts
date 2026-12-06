@@ -2,7 +2,13 @@
 export type ErpProduct = {
   id: string;
   name: string;
-  deviceModel: string;
+  /** Tipo do produto, ex.: 'phone-case', 'screen-protector', 'charger'. */
+  category: string;
+  /**
+   * Específicos da categoria, ex.: { deviceModel: 'iPhone 15', material: 'Silicone' }. Vender outro tipo
+   * de produto muda só os dados, não o contrato.
+   */
+  attributes: Record<string, string>;
   /** Centavos inteiros: sem ponto flutuante em dinheiro. */
   priceCents: number;
   /** ISO 8601. */
