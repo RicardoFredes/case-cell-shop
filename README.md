@@ -6,7 +6,7 @@ acompanhamento do status do pedido. Feito para a Parte 1.B do desafio técnico.
 > Em construção: por enquanto o serviço expõe a vitrine (`GET /products`) com cache em memória,
 > stale-while-revalidate, stale-if-error e single-flight, o checkout com
 > reserva atômica de estoque e idempotência (`POST /checkout`), o status do pedido
-> (`GET /orders/{orderId}/status`) e a base (health check, OpenAPI, erros em Problem
+> (`GET /orders/{orderId}/status`), o evento do pedido gravado no outbox na mesma transação e a base (health check, OpenAPI, erros em Problem
 > Details e propagação de `x-request-id`/`x-correlation-id`).
 
 ## Rodar com Docker
@@ -300,6 +300,52 @@ Retry-After: 2
   formato UUID (também evita mandar ao banco um valor que a coluna `uuid` recusaria).
 - **Simplificação:** não há autenticação, então quem tem o `orderId` consulta o pedido. O id é um UUID
   aleatório, que não dá para adivinhar; com login, a rota checaria o dono do pedido.
+
+## Outbox: o evento do pedido
+
+O faturamento no ERP é assíncrono: o checkout responde `202` e um worker fatura depois. O problema é
+avisar esse worker sem perder nem inventar pedido:
+
+- **Publicar na fila antes de gravar o pedido:** se a transação falhar depois (sem estoque, queda do
+  banco), o worker fatura um pedido que não existe.
+- **Publicar depois de gravar:** se o processo cair entre o commit e a publicação, ou a fila estiver fora,
+  o pedido fica `PENDING` para sempre, com o estoque reservado e sem faturamento.
+
+Nenhum dos dois. O checkout grava o evento `order.placed` na tabela `outbox_events` **na mesma transação**
+que reserva o estoque e cria o pedido: os dois são gravados juntos ou nenhum é. Um relay separado lê os
+eventos pendentes e publica na fila, marcando `published_at`. Se cair no meio, publica de novo, por isso o
+consumidor deduplica pelo `eventId` e o faturamento é idempotente pelo `orderId`.
+
+```json
+{
+  "eventId": "19742e2c-66b4-49ac-97eb-28d92c857fed",
+  "type": "order.placed",
+  "version": 1,
+  "occurredAt": "2026-12-06T19:49:08.308Z",
+  "orderId": "c6d45322-a4f1-4138-acee-e26fc1d4c231",
+  "totalCents": 9980,
+  "currency": "BRL",
+  "items": [{ "productId": "produto_estoque_alto", "quantity": 2, "unitPriceCents": 4990 }]
+}
+```
+
+- **Tudo o que o faturamento precisa:** itens, preços e total viajam no evento; o worker não consulta o
+  banco da loja para montar a nota.
+- **`version`:** eventos ficam parados no outbox, na fila ou na DLQ enquanto o código muda. Se o formato
+  mudar, o consumidor sabe qual schema aplicar a cada evento; versão desconhecida falha na validação (zod)
+  em vez de ser faturada errado.
+- **`correlation_id`:** a linha do outbox guarda o `x-correlation-id` da requisição, para ligar o log (e,
+  depois, o trace) do worker à compra que o originou.
+- Checkout sem estoque, replay da `Idempotency-Key` e chave reutilizada não gravam evento. O teste de
+  concorrência confere exatamente um evento por pedido (5 eventos para 50 compras disputando 5 unidades; 1
+  evento para 20 repetições simultâneas da mesma chave).
+- **Estado atual:** o relay e a fila ainda não existem, então os eventos ficam pendentes
+  (`published_at` nulo). Para ver depois de um checkout no Docker:
+
+```bash
+make psql
+select type, aggregate_id, correlation_id, published_at from outbox_events order by created_at desc limit 5;
+```
 
 ## Uso de IA
 
