@@ -40,17 +40,25 @@ a disponibilidade dos itens da página (uma consulta com `IN`, nunca uma por ite
 
 ### 3. Seed do estoque (só dev/demo)
 - `src/modules/products/database/stock.seed.ts` (no módulo dono da tabela; a infra não conhece módulos):
-  - `seedStock(database, entries)` insere com `on conflict do nothing`. Reiniciar a API com PostgreSQL
-    real **não** repõe o estoque vendido.
-  - `buildStockSeed(products)` (função pura) gera as entradas a partir do catálogo recebido; o módulo
-    não importa o `CATALOG_SEED`, quem o entrega é o `server.ts`.
-- As quantidades saem de uma regra determinística sobre o catálogo, para a demo ter todos os casos:
-  - a maioria com `50`;
-  - alguns com `0` (esgotados);
-  - alguns com `1` a `3` (estoque baixo, bom para a demo de concorrência do passo 09);
-  - **um id do ERP sem linha de estoque**, para exercitar o caso "produto sem estoque cadastrado".
-- Chamado em `server.ts` depois das migrations. Os testes não usam essa seed: cada teste insere o estoque
-  de que precisa.
+  - `seedStock(database, entries)` insere com `on conflict do nothing` e devolve quantas linhas entraram.
+    Rodar de novo **não** duplica linhas nem repõe o estoque vendido (a demo de overselling do passo 09
+    depende disso).
+  - `buildStockSeed(products)` gera as entradas a partir do catálogo recebido; o módulo não importa o
+    `CATALOG_SEED`, quem o entrega é o composition root. Distribuição determinística, para a demo ter
+    todos os casos: a maioria com `50`, alguns com `0` (esgotados), alguns com `1` a `3` (estoque baixo)
+    e **um id do ERP sem linha de estoque** ("produto sem estoque cadastrado"). Sem teste de unidade: são
+    dados de exemplo.
+- **A API não insere dados ao subir**, e a seed não é migration (migration vai para todos os ambientes):
+  - **PostgreSQL** (`make up`, ou `pnpm dev` com `make db` + `DATABASE_URL`): `make seed`. O alvo roda
+    `node dist/seed.js` dentro do container da API quando ela está no ar pelo compose; senão, roda
+    `pnpm db:seed` na máquina (`tsx --env-file-if-exists=.env src/seed.ts`).
+  - `src/seed.ts` é um composition root como o `server.ts`: lê a config, conecta, aplica as migrations,
+    roda a seed, loga `db.seeded` com `inserted` e fecha o banco. Sem `DATABASE_URL`, encerra com erro
+    explicando que o PGlite em memória vive dentro da API.
+  - **PGlite em memória** (`make dev` sem `DATABASE_URL`): o banco nasce vazio e morre com o processo, e
+    nenhum comando externo o alcança. Só nesse driver o `server.ts` roda a seed depois das migrations.
+    Produção usa sempre PostgreSQL, então nunca insere dados no boot.
+- Os testes não usam a distribuição da demo: cada teste insere o estoque de que precisa com `seedStock`.
 
 ### 4. Módulo `products`
 ```text
@@ -118,8 +126,12 @@ Para isso, o `AppError` ganha a opção `retryAfterSeconds` e o error handler gl
 ### 7. Config
 - `ERP_CATALOG_TIMEOUT_MS` (padrão `1500`, inteiro positivo) em `config.ts` e `.env.example`.
 
-### 8. README
-Seção curta "Vitrine: baseline sem cache": de onde vem cada dado, o comando `curl` e como ler o
+### 8. Comandos
+- `package.json`: `db:seed`. `Makefile`: alvo `seed` (descrito na seção 3), listado no `make help`.
+
+### 9. README
+Como popular o estoque (`make seed`; automático com PGlite em memória). Seção curta "Vitrine: baseline
+sem cache": de onde vem cada dado, o comando `curl` e como ler o
 `durationMs` nos logs. Com o ERP fake ainda sem latência, o baseline mostra **o caminho** (uma ida ao ERP
 por acesso); a diferença de tempo fica visível quando entrar o passo 15 (ERP instável).
 
@@ -141,16 +153,14 @@ que só termina quando o `signal` aborta), já que o `FakeErpService` não simul
 - ERP que lança erro → `CatalogUnavailableError` e log `products.catalog_unavailable`.
 - Sucesso gera `products.listed` em `debug` com `durationMs` e `erpDurationMs`.
 
-**Regra da seed, unidade** (`src/modules/products/database/stock.seed.spec.ts`):
-- `buildStockSeed` é determinística, cobre `50`, `0`, `1` a `3` e deixa exatamente um id sem entrada.
-
 **Erro com `Retry-After`, integração** (em `test/http/problem-details.test.ts`):
 - `AppError` com `retryAfterSeconds` sai com o header `Retry-After`; sem a opção, o header não aparece.
 
 **Repositório e seed, integração** (`test/products/stock.repository.test.ts`, PGlite):
 - `findAvailability` devolve só os ids existentes; lista vazia devolve mapa vazio.
 - O banco recusa `available` negativo (`check`).
-- `seedStock` é idempotente: rodar duas vezes não duplica nem sobrescreve quantidade alterada.
+- `seedStock` é idempotente: rodar duas vezes não duplica linhas nem repõe estoque já vendido, e devolve
+  quantas linhas inseriu.
 
 **Fluxo HTTP, integração** (`test/products/list-products.test.ts`, `createTestApp` com PGlite):
 - Com o `FakeErpService`: `200` com envelope paginado, itens no formato do contrato e `meta.pagination`
