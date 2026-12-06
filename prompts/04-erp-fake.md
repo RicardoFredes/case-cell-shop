@@ -12,7 +12,8 @@ A simulação de falhas (latência, timeout, indisponibilidade, caos por config)
 export type ErpProduct = {
   id: string;
   name: string;
-  deviceModel: string;
+  category: string; // ex.: 'phone-case', 'screen-protector', 'charger'
+  attributes: Record<string, string>; // específicos da categoria, ex.: { deviceModel: 'iPhone 15', material: 'Silicone' }
   priceCents: number; // centavos inteiros: sem ponto flutuante em dinheiro
   updatedAt: string; // ISO 8601
 };
@@ -27,6 +28,7 @@ export type ErpService = {
   getProductsByIds(ids: string[], options?: ErpCallOptions): Promise<ErpProduct[]>;
 };
 ```
+- **Contrato genérico de produto:** nenhum campo é exclusivo de capinha. O que muda por tipo de produto (modelo do aparelho, material, cor, potência...) vai em `attributes`, e `category` diz o tipo. Vender película ou carregador não muda o contrato, só os dados.
 - O `signal` já faz parte do contrato para que o ERP real (e o timeout dos chamadores) não mude a assinatura depois.
 - `getProductsByIds` devolve só os encontrados, na ordem pedida. Quem chama decide o que fazer com o que faltou.
 - Novas operações (faturamento) entram no contrato no passo que as usa.
@@ -38,7 +40,7 @@ export type ErpService = {
 - Com `signal` já abortado, rejeita sem fazer nada.
 
 ### 3. Seed (`src/infra/erp/catalog.seed.ts`)
-- `CATALOG_SEED`: cerca de 30 capinhas com **ids estáveis**, que o estoque da loja vai espelhar no passo 05.
+- `CATALOG_SEED`: cerca de 30 capinhas (`category: 'phone-case'`, com `deviceModel` e `material` em `attributes`) com **ids estáveis**, que o estoque da loja vai espelhar no passo 05.
 
 ### 4. Injeção de dependência
 - `src/infra/erp/index.ts` expõe o contrato, o fake e a seed.
@@ -53,6 +55,7 @@ Em `test/infra/fake-erp.service.test.ts`:
 - Catálogo customizado pelo construtor substitui a seed.
 - `signal` já abortado rejeita.
 - A seed tem ids únicos e preços em centavos inteiros positivos.
+- Todo produto da seed tem `category` e `attributes` (só strings); nenhum campo de capinha fica fora de `attributes`.
 
 ## Restrições
 - **NÃO** simular latência, timeout ou erros neste passo.
