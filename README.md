@@ -151,6 +151,7 @@ Cada item (resumido):
 
 ```bash
 curl -i -X POST http://localhost:3000/checkout -H 'content-type: application/json' \
+  -H "idempotency-key: $(uuidgen)" \
   -d '{"items":[{"productId":"case-iphone-15-silicone","quantity":2,"expectedUnitPriceCents":5990}]}'
 ```
 
@@ -168,6 +169,8 @@ estoque reservado, não que foi faturado.
 
 | Status | `code` | Quando |
 |---|---|---|
+| `400` | `IDEMPOTENCY_KEY_MISSING` / `IDEMPOTENCY_KEY_INVALID` | Sem o header `Idempotency-Key`, ou vazio ou com mais de 255 caracteres |
+| `422` | `IDEMPOTENCY_KEY_REUSED` | A chave já foi usada com outro corpo; nada é reservado |
 | `422` | `VALIDATION_ERROR` | Corpo inválido, mais de 100 itens ou `productId` repetido |
 | `422` | `PRODUCT_NOT_FOUND` | Produto inexistente no ERP |
 | `409` | `PRICE_CHANGED` | O preço atual difere do `expectedUnitPriceCents`; `errors` traz o preço novo |
@@ -189,14 +192,30 @@ estoque reservado, não que foi faturado.
   a resposta é `503`. Como a vitrine terá cache, ela pode mostrar um preço defasado; por isso o cliente
   envia o preço que viu (`expectedUnitPriceCents`) e, se mudou, recebe `409 PRICE_CHANGED` com o novo
   valor. Ninguém paga um preço diferente do mostrado sem saber.
+- **Idempotência (`Idempotency-Key`):** o header é obrigatório (draft da IETF *The Idempotency-Key HTTP
+  Header Field*, padrão usado por Stripe e PayPal). O cliente gera um UUID por compra e repete o mesmo
+  valor em todo retry ou duplo clique: a repetição devolve o mesmo pedido, com o mesmo `Location` e o header
+  `Idempotent-Replayed: true`, sem chamar o ERP nem reservar estoque de novo. A mesma chave com outro corpo
+  responde `422 IDEMPOTENCY_KEY_REUSED`, em vez de esconder o erro devolvendo o pedido anterior. O corpo é
+  comparado pelo SHA-256 dos itens validados, então espaços e ordem dos campos no JSON não contam.
+- **Como funciona:** a chave e o hash ficam no próprio pedido, numa coluna `unique`, gravados na mesma
+  transação da reserva. Uma repetição depois do primeiro checkout encontra a chave antes de chamar o ERP.
+  Repetições simultâneas podem passar todas por essa consulta: aí o banco decide. A transação que chega
+  depois espera a primeira, falha no insert do pedido (antes de reservar qualquer estoque) e devolve o
+  pedido da primeira. Sem lock distribuído e sem estado "em processamento". O teste de concorrência manda 20
+  repetições simultâneas da mesma chave e exige um pedido só e o estoque descontado uma vez.
 - **Evoluções do preço:** um worker que atualiza o cache pelo `updated_at` do ERP reduziria a defasagem
   da vitrine (último passo do plano, opcional). A médio prazo, catálogo e preço sincronizados para o
   PostgreSQL da loja deixariam o checkout ler preço e reservar estoque na mesma transação, sem depender
   do ERP.
 - **Simplificações:** teto técnico de 100 itens por pedido (contra payload abusivo e transação longa, não
   é regra de negócio); sem limite de quantidade por item além do estoque; `productId` repetido é recusado
-  em vez de somado; moeda única (BRL). Liberação do estoque quando o faturamento falha e idempotência
-  (`Idempotency-Key`) chegam nos passos seguintes.
+  em vez de somado; moeda única (BRL). Liberação do estoque quando o faturamento falha chega nos passos
+  seguintes.
+- **Simplificações da idempotência:** a chave não expira (o draft sugere expiração; aqui ela vive com o
+  pedido); o escopo é global, porque não há autenticação (com login, a chave seria por cliente); e um
+  checkout que falha (`409`, `422`, `503`) não grava a chave, então repetir com ela executa de novo. Isso é
+  seguro porque a falha não deixa efeito: a reserva é tudo ou nada.
 
 ## Uso de IA
 
