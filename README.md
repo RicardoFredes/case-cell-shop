@@ -51,6 +51,7 @@ Com a API de pé em `http://localhost:3000`:
 | `GET /products?page=1&limit=20` | Vitrine: catálogo e preço do ERP com a disponibilidade da loja |
 | `POST /checkout` | Inicia a compra: confirma preços, reserva o estoque e responde `202` com o pedido `PENDING` |
 | `GET /orders/{orderId}/status` | Acompanha o pedido (destino do `Location` do checkout) |
+| `PUT /devtools/orders/{orderId}/status` | Só fora de produção: força um desfecho do worker num pedido `PENDING` |
 | `GET /health` | Liveness: o processo está de pé |
 | `GET /ready` | Readiness: estado do banco e do cache em `checks`; só o banco fora dá `503` (Problem Details com os mesmos `checks`) |
 | `GET /docs` | Documentação interativa (Scalar) |
@@ -402,8 +403,53 @@ POST /checkout ──(mesma transação)──▶ outbox_events ──relay─�
   só se acumulam como pendentes até ela voltar.
 - **Encerramento:** para o relay, fecha o HTTP e esvazia a fila antes de fechar cache e banco.
 
-Para ver no `make dev`: um checkout gera `outbox.published` e `order_event.received` no log, com o mesmo
-`correlationId` da resposta.
+### Faturamento no ERP
+
+O worker fatura cada pedido `PENDING` com `createInvoice`. O ERP é legado e não deduplica: toda chamada
+com sucesso emite uma nota nova, mesmo para o mesmo pedido. A garantia fica nesta API: **no máximo uma
+chamada ao ERP por pedido**.
+
+- **Reivindicação antes da chamada:** o worker marca `invoicing_started_at` com um `UPDATE` condicional
+  (`status = 'PENDING' AND invoicing_started_at IS NULL`), commitado antes de chamar o ERP. Só quem
+  reivindica chama; entrega repetida, simultânea ou depois de uma queda encontra a marca e não chama de
+  novo. O teste com cinco entregas simultâneas em PostgreSQL faz uma chamada só.
+- **Três desfechos**, cada um com uma transição condicional (só muda pedido `PENDING`):
+
+  | Resposta do ERP | Status | Estoque |
+  |---|---|---|
+  | Nota emitida | `INVOICED` (grava `invoice_id`) | Fica com o pedido |
+  | Rejeição na validação (definitiva) | `FAILED` | Volta, na mesma transação, uma vez só |
+  | Timeout (`ERP_INVOICE_TIMEOUT_MS`, 3000 ms) ou erro técnico | `RECONCILING` | Continua reservado: a nota pode ter sido emitida |
+
+  Timeout não é falha: nunca leva a `FAILED`. O worker não relança, porque chamar de novo poderia faturar
+  duas vezes.
+- **Tradutor da resposta do ERP:** não conhecemos a implementação do ERP, então a resposta bruta passa por
+  `erp-invoice.translator.ts` (validada com zod) antes de sair do adaptador. O banco só grava valores
+  nossos: o `invoice_id` validado e um `status_reason` curto (`erp_rejected`, `timeout`, `error`), nunca a
+  mensagem do ERP, que vai só para o log. Resposta fora do formato conta como erro técnico.
+- **Logs:** `order.invoiced`, `order.invoice_rejected` e `order.invoice_uncertain`, todos com o
+  `correlationId` do checkout.
+
+### Acompanhar e simular no desenvolvimento
+
+Com `make dev`, um checkout aparece `INVOICED` no status em menos de 1 segundo, e o log mostra
+`outbox.published`, `order_event.received` e `order.invoiced` com o mesmo `correlationId` da resposta.
+
+Para acompanhar cada caminho à mão:
+1. Suba com `OUTBOX_POLL_INTERVAL_MS=60000 make dev`: o relay demora a publicar e o pedido fica `PENDING`.
+2. Force um desfecho com a rota de devtools, que aplica a mesma transição do worker (`FAILED` devolve o
+   estoque):
+
+   ```bash
+   curl -X PUT localhost:3000/devtools/orders/<orderId>/status \
+     -H 'content-type: application/json' -d '{"status":"FAILED"}'
+   ```
+
+   Responde `409 ORDER_NOT_PENDING` se o pedido já saiu de `PENDING`. Quando o relay publicar, o worker
+   encontra o pedido fora de `PENDING` e não chama o ERP.
+
+As rotas `/devtools` só existem fora de produção (`NODE_ENV !== 'production'`) e aparecem no `/docs` com a
+tag `devtools`.
 
 **Simplificações** (cada uma com o passo que a resolve):
 - **Worker no processo da API:** a fila em memória não atravessa processos, então API e worker sobem
@@ -414,8 +460,10 @@ Para ver no `make dev`: um checkout gera `outbox.published` e `order_event.recei
 - **Mensagens só em memória:** se o processo cair, as mensagens já publicadas e não processadas se perdem
   (o outbox já as marcou como publicadas). O RabbitMQ, com fila durável e confirmação, fecha essa lacuna.
 - **Falha no worker descarta a mensagem:** fica registrada no log (`queue.handler_failed`). O retry com
-  backoff e a DLQ vêm no passo seguinte desta série.
-- **O worker ainda não fatura:** só recebe e confere o pedido. O faturamento no ERP é o próximo passo.
+  backoff e a DLQ vêm num passo seguinte desta série.
+- **Pedido parado até a reconciliação:** um pedido em `RECONCILING`, ou `PENDING` com a reivindicação
+  feita e sem resposta (o processo caiu durante a chamada ao ERP), fica parado até o job de reconciliação,
+  que vem num passo seguinte. Nenhuma entrega chama o ERP de novo para ele.
 
 ## Uso de IA
 
