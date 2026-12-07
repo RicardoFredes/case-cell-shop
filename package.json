@@ -9,8 +9,10 @@
   },
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env src/server.ts | pino-pretty",
+    "worker": "tsx watch --env-file-if-exists=.env src/worker.ts | pino-pretty",
     "build": "tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json",
     "start": "node --env-file-if-exists=.env dist/server.js",
+    "start:worker": "node --env-file-if-exists=.env dist/worker.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",

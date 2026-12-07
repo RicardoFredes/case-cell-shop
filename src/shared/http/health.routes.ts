@@ -15,6 +15,11 @@ export type HealthDeps = {
    * for an external cache; the in-memory one cannot be down.
    */
   cache: { driver: 'redis' | 'memory'; ping?(): Promise<void> };
+  /**
+   * Reported but never fails readiness: checkout writes to the outbox, so with the broker down the events
+   * only pile up until it is back. Only a broker is checked; the in-memory queue falls with the process.
+   */
+  queue?: { driver: 'rabbitmq'; connected(): boolean };
 };
 
 const traceHeaders = {
@@ -44,6 +49,15 @@ const ReadinessChecksSchema = z
         description: '`degraded`: a vitrine segue direto do ERP, sem cache; a readiness continua 200',
       }),
     }),
+    queue: z
+      .object({
+        driver: z.enum(['rabbitmq']),
+        status: z.enum(['ok', 'degraded']).meta({
+          description: '`degraded`: os pedidos ficam no outbox até o broker voltar; a readiness continua 200',
+        }),
+      })
+      .optional()
+      .meta({ description: 'Só com RabbitMQ; a fila em memória cai junto com o processo' }),
   })
   .meta({ id: 'ReadinessChecks' });
 
@@ -90,7 +104,7 @@ const readyRoute = createRoute({
 });
 
 /** No envelope: the consumer is the infrastructure, not API clients. */
-export function registerHealthRoutes(app: OpenAPIHono, { logger, database, cache }: HealthDeps): void {
+export function registerHealthRoutes(app: OpenAPIHono, { logger, database, cache, queue }: HealthDeps): void {
   app.openapi(healthRoute, (c) => c.json({ status: 'ok' as const, uptimeSeconds: process.uptime() }, 200));
 
   app.openapi(readyRoute, async (c) => {
@@ -99,7 +113,11 @@ export function registerHealthRoutes(app: OpenAPIHono, { logger, database, cache
       checkDatabase(database, logger),
       checkCache(cache, logger),
     ]);
-    const checks: ReadinessChecks = { database: databaseCheck.check, cache: cacheCheck };
+    const checks: ReadinessChecks = {
+      database: databaseCheck.check,
+      cache: cacheCheck,
+      ...(queue && { queue: checkQueue(queue, logger) }),
+    };
     if (databaseCheck.check.status === 'down') {
       throw new AppError('Banco de dados indisponível', {
         code: 'NOT_READY',
@@ -138,4 +156,14 @@ async function checkCache(cache: HealthDeps['cache'], logger: Logger): Promise<R
     );
     return { driver, status: 'degraded' };
   }
+}
+
+function checkQueue(queue: NonNullable<HealthDeps['queue']>, logger: Logger): ReadinessChecks['queue'] {
+  const { driver } = queue;
+  if (queue.connected()) return { driver, status: 'ok' };
+  logger.warn(
+    { event: 'readiness.degraded', check: 'queue', driver },
+    'broker indisponível; pedidos ficam no outbox até ele voltar',
+  );
+  return { driver, status: 'degraded' };
 }

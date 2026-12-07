@@ -66,6 +66,22 @@ const envSchema = z.object({
   RECONCILIATION_RETRY_MAX_MS: z.coerce.number().int().positive().default(600_000),
   // Operations: deadline to publish a DLQ message again; past it the message stays pending in the DLQ.
   OPS_PUBLISH_TIMEOUT_MS: z.coerce.number().int().positive().default(2_000),
+  // With RABBITMQ_URL the queue is RabbitMQ and the worker runs in its own process (src/worker.ts); without
+  // it the queue is in memory and the worker runs inside the API.
+  RABBITMQ_URL: z
+    .string()
+    .regex(/^amqps?:\/\//, 'RABBITMQ_URL deve ser uma URL amqp:// ou amqps://')
+    .optional(),
+  // Unacknowledged messages per worker, which is also how many handlers run at once.
+  RABBITMQ_PREFETCH: z.coerce.number().int().positive().default(5),
+  RABBITMQ_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(2_000),
+  // Deadline to move a failed message to its wait queue; past it the broker delivers the message again.
+  RABBITMQ_PUBLISH_TIMEOUT_MS: z.coerce.number().int().positive().default(2_000),
+  // Redeliveries without an ack (a worker that crashes on the message) before the broker parks it.
+  // Part of the queue declaration: changing it requires deleting the queue on the broker.
+  RABBITMQ_DELIVERY_LIMIT: z.coerce.number().int().positive().default(10),
+  // Port of the worker's own HTTP (health, readiness, metrics, ERP devtools).
+  WORKER_PORT: z.coerce.number().int().positive().default(3002),
 });
 
 export type Config = z.infer<typeof envSchema>;

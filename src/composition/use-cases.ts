@@ -105,13 +105,21 @@ export function useCasesDepsFrom({ config, infra, logger }: UseCasesSources): Us
   };
 }
 
+export type CreateUseCasesOptions = {
+  /**
+   * Reports the backlog read from the database (outbox, DLQ, reconciling orders). One process kind reports
+   * it, the API: a separate worker reporting it too would double every series.
+   */
+  databaseGauges?: boolean;
+};
+
 /**
  * Builds the object graph once per process, so every entry point (HTTP, worker) shares the same
  * repositories and use cases.
  */
-export function createUseCases(deps: UseCasesDeps) {
+export function createUseCases(deps: UseCasesDeps, { databaseGauges = true }: CreateUseCasesOptions = {}) {
   const { logger, db, erp, meter, tracer } = deps;
-  registerDatabaseGauges({ db, meter, logger });
+  if (databaseGauges) registerDatabaseGauges({ db, meter, logger });
 
   // Storefront: products reads availability through the StockReader port, implemented by inventory.
   const listProducts = new ListProductsUseCase({

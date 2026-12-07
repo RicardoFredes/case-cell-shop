@@ -10,6 +10,7 @@ import {
   HEALTHY_ERP_FAULTS,
   ObservedErpService,
 } from '@/infra/erp/index.js';
+import { MemoryQueue, RabbitQueue } from '@/infra/queue/index.js';
 
 const opened: Infra[] = [];
 
@@ -102,5 +103,22 @@ describe('createInfra', () => {
     expect(sut.catalogCache).toBeInstanceOf(MemoryCache);
     expect(lines).toContainEqual(expect.objectContaining({ event: 'db.seeded' }));
     expect(lines).toContainEqual(expect.objectContaining({ event: 'cache.selected', driver: 'memory' }));
+    expect(sut.queue).toBeInstanceOf(MemoryQueue);
+    expect(sut.queueHealth).toBeUndefined();
+    expect(lines).toContainEqual(expect.objectContaining({ event: 'queue.selected', driver: 'memory' }));
+  });
+
+  it.runIf(process.env.TEST_RABBITMQ_URL)('uses RabbitMQ when RABBITMQ_URL is configured', async () => {
+    // Arrange
+    const { sut, lines } = await makeSut({ RABBITMQ_URL: process.env.TEST_RABBITMQ_URL ?? '' });
+
+    // Act
+    const closed = await sut.close();
+
+    // Assert
+    expect(sut.queue).toBeInstanceOf(RabbitQueue);
+    expect(sut.queueHealth?.driver).toBe('rabbitmq');
+    expect(lines).toContainEqual(expect.objectContaining({ event: 'queue.selected', driver: 'rabbitmq' }));
+    expect(closed).toBe(true);
   });
 });

@@ -130,6 +130,19 @@ describe('GET /ready', () => {
     expect(Object.keys(spec.paths['/ready']?.get.responses ?? {})).toEqual(['200', '503']);
   });
 
+  it('stays 200 with queue "degraded" when the broker is unreachable', async () => {
+    // Arrange
+    const { client, lines } = createTestApp({ queueHealth: { driver: 'rabbitmq', connected: () => false } });
+
+    // Act
+    const res = await client.get('/ready');
+
+    // Assert
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ checks: { queue: { driver: 'rabbitmq', status: 'degraded' } } });
+    expect(lines).toContainEqual(expect.objectContaining({ event: 'readiness.degraded', check: 'queue' }));
+  });
+
   it('returns 200 when the database answers ping', async () => {
     // Arrange
     const { client } = makeSut(await makeTestDatabase());

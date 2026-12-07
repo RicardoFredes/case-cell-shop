@@ -254,8 +254,10 @@ de nomes próprio, para não dividir filas com outro teste.
   `readiness.degraded`.
 - Com a queue em memória, o `/ready` não traz o check `queue`.
 
-**Worker, integration test** (`test/composition/worker-entrypoint.test.ts`, `runIf` com as duas URLs de
-teste): checkout pela API, o worker fatura pelo RabbitMQ e o pedido fica `INVOICED`.
+**Fluxo API → RabbitMQ → worker, integration test** (`test/queue/rabbit-worker-flow.test.ts`, `runIf` com
+`TEST_RABBITMQ_URL`): checkout pela API, o relay publica e o worker fatura pelo RabbitMQ, e o pedido fica
+`INVOICED`. API e worker são duas `RabbitQueue` no mesmo processo, sobre o mesmo PGlite: o que se prova é o
+caminho pelo broker, e o entrypoint em si fica para o critério manual.
 
 ## Restrições
 - **NÃO** mudar o contrato `Queue` além do comentário do `close`: relay, consumer e reprocesso não podem

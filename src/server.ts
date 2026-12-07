@@ -24,6 +24,7 @@ const app = createApp({
   logger,
   database: infra.database,
   cacheHealth: infra.cacheHealth,
+  queueHealth: infra.queueHealth,
   corsOrigins: config.CORS_ORIGINS,
   devtools: config.NODE_ENV !== 'production',
   erpFaults: infra.erpFaults,
@@ -36,7 +37,8 @@ const server = serve({ fetch: app.fetch, port: config.PORT }, (info) => {
   logger.info({ event: 'server.started', port: info.port }, 'servidor ouvindo');
 });
 
-const worker = startWorker({ infra, useCases, config, logger });
+// The in-memory queue only reaches consumers in this process; with RabbitMQ the worker is src/worker.ts.
+const worker = infra.queueDriver === 'memory' ? startWorker({ infra, useCases, config, logger }) : undefined;
 
 // Failing to bind the port (e.g. EADDRINUSE) becomes a structured log instead of a raw stack trace.
 server.on('error', (err) => {
@@ -60,7 +62,7 @@ function shutdown(signal: NodeJS.Signals): void {
 
   // The relay stops first so no new message enters the queue; infra.close then drains the queue before
   // closing cache and database.
-  const workerStopped = worker.stop();
+  const workerStopped = worker?.stop();
   server.close(async (err) => {
     if (err) logger.error({ event: 'server.shutdown_failed', err }, 'erro ao encerrar o servidor');
     await workerStopped;

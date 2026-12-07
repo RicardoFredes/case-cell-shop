@@ -11,7 +11,7 @@ import {
   ObservedErpService,
   UnstableErpService,
 } from '@/infra/erp/index.js';
-import { MemoryQueue, type Queue } from '@/infra/queue/index.js';
+import { MemoryQueue, type Queue, RabbitQueue } from '@/infra/queue/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import { createTelemetry, type Telemetry } from '@/infra/telemetry/telemetry.js';
 import type { HealthDeps } from '@/shared/http/health.routes.js';
@@ -30,8 +30,14 @@ export type Infra = {
   erpFaults?: ErpFaultSettings;
   /** ERP calls held until someone picks their outcome by hand; only outside production, like `erpFaults`. */
   erpHeldCalls?: ErpHeldCalls;
-  /** Carries outbox events to the worker. In memory: the worker runs in the API process. */
+  /**
+   * Carries outbox events to the worker. In memory the worker must run in the API process; with RabbitMQ it
+   * runs in its own (src/worker.ts), and the API only publishes.
+   */
   queue: Queue;
+  queueDriver: 'memory' | 'rabbitmq';
+  /** What readiness reports about the queue; only a broker can be down while the process is up. */
+  queueHealth?: HealthDeps['queue'];
   /**
    * Closes every resource in reverse creation order, even if one fails. Resolves `false` when any
    * failed (each failure is logged), so the process can exit with an error code.
@@ -39,8 +45,20 @@ export type Infra = {
   close(): Promise<boolean>;
 };
 
+export type CreateInfraOptions = {
+  /**
+   * Applies the pending migrations on boot. Only the API migrates: the worker counts on a migrated database,
+   * so replicas never race to migrate.
+   */
+  migrate?: boolean;
+};
+
 /** Rejects if the database cannot be connected or migrated: the caller decides to exit (fail fast). */
-export async function createInfra(config: Config, logger: Logger): Promise<Infra> {
+export async function createInfra(
+  config: Config,
+  logger: Logger,
+  { migrate = true }: CreateInfraOptions = {},
+): Promise<Infra> {
   const resources: Resource[] = [];
 
   const telemetry = createTelemetry({
@@ -59,7 +77,7 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
     pingTimeoutMs: config.DB_PING_TIMEOUT_MS,
   });
   resources.push({ name: 'db', close: () => database.close() });
-  await migrateDatabase(database, logger);
+  if (migrate) await migrateDatabase(database, logger);
   // In-memory PGlite starts empty and no external command can reach it, so this is the only case where the
   // API seeds on boot. With PostgreSQL (including production) the API never inserts data on boot; the demo uses `make seed`.
   if (database.driver === 'pglite') await seedDemoStock(database, logger);
@@ -69,18 +87,7 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
   const { erp, erpFaults, erpHeldCalls } = createErp(config, logger, telemetry);
 
   // Created last so it closes first: the worker finishes its messages while database and cache are open.
-  // Failed messages get a retry with backoff; the ones that give up are kept in the database (DLQ).
-  const queue = new MemoryQueue({
-    logger,
-    retry: {
-      maxAttempts: config.QUEUE_MAX_ATTEMPTS,
-      baseDelayMs: config.QUEUE_RETRY_BASE_MS,
-      maxDelayMs: config.QUEUE_RETRY_MAX_MS,
-    },
-    deadLetters: new DrizzleDeadLetterStore(database.db),
-    meter: telemetry.meter,
-    tracer: telemetry.tracer,
-  });
+  const { queue, queueDriver, queueHealth } = createQueue(config, logger, telemetry, database);
   resources.push({ name: 'queue', close: () => queue.close() });
 
   return {
@@ -92,6 +99,8 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
     erpFaults,
     erpHeldCalls,
     queue,
+    queueDriver,
+    queueHealth,
     close: async () => {
       let ok = true;
       for (const resource of resources.toReversed()) {
@@ -104,6 +113,43 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
       }
       return ok;
     },
+  };
+}
+
+/** Failed messages get a retry with backoff; the ones that give up are kept in the database (DLQ). */
+function createQueue(
+  config: Config,
+  logger: Logger,
+  { meter, tracer }: Telemetry,
+  database: Database,
+): Pick<Infra, 'queue' | 'queueDriver' | 'queueHealth'> {
+  const queueDriver = config.RABBITMQ_URL ? 'rabbitmq' : 'memory';
+  logger.info({ event: 'queue.selected', driver: queueDriver }, 'fila de mensagens');
+  const shared = {
+    logger,
+    retry: {
+      maxAttempts: config.QUEUE_MAX_ATTEMPTS,
+      baseDelayMs: config.QUEUE_RETRY_BASE_MS,
+      maxDelayMs: config.QUEUE_RETRY_MAX_MS,
+    },
+    deadLetters: new DrizzleDeadLetterStore(database.db),
+    meter,
+    tracer,
+  };
+  if (!config.RABBITMQ_URL) return { queue: new MemoryQueue(shared), queueDriver: 'memory' };
+
+  const queue = new RabbitQueue({
+    ...shared,
+    url: config.RABBITMQ_URL,
+    prefetch: config.RABBITMQ_PREFETCH,
+    connectTimeoutMs: config.RABBITMQ_CONNECT_TIMEOUT_MS,
+    publishTimeoutMs: config.RABBITMQ_PUBLISH_TIMEOUT_MS,
+    deliveryLimit: config.RABBITMQ_DELIVERY_LIMIT,
+  });
+  return {
+    queue,
+    queueDriver: 'rabbitmq',
+    queueHealth: { driver: 'rabbitmq', connected: () => queue.connected() },
   };
 }
 

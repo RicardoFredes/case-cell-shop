@@ -14,6 +14,8 @@ import { createTestTelemetry } from './telemetry.js';
 type AppDeps = Omit<UseCasesDeps, 'db'> & {
   database: HealthDeps['database'] & { db: AppDatabase };
   cacheHealth: HealthDeps['cache'];
+  /** Only readiness tests pass it: with the in-memory queue there is no queue check. */
+  queueHealth?: HealthDeps['queue'];
   corsOrigins: string[];
   devtools: boolean;
   /** Only tests of the ERP fault route pass it; the ERP must be an `UnstableErpService` sharing it. */
@@ -101,6 +103,7 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     logger: merged.logger,
     database,
     cacheHealth: merged.cacheHealth,
+    queueHealth: merged.queueHealth,
     corsOrigins: merged.corsOrigins,
     devtools: merged.devtools,
     erpFaults: merged.erpFaults,

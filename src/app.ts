@@ -28,6 +28,8 @@ export type AppDeps = {
   database: HealthDeps['database'];
   /** Reported by readiness, never fails it. */
   cacheHealth: HealthDeps['cache'];
+  /** Reported by readiness, never fails it; absent with the in-memory queue. */
+  queueHealth?: HealthDeps['queue'];
   /** Origins allowed to call the API from a browser; `*` allows any. */
   corsOrigins: string[];
   /** Registers the `/devtools` routes, which force states by hand. Never `true` in production. */
@@ -45,6 +47,7 @@ export function createApp({
   logger,
   database,
   cacheHealth,
+  queueHealth,
   corsOrigins,
   devtools,
   erpFaults,
@@ -69,7 +72,7 @@ export function createApp({
 
   app.openAPIRegistry.register('ProblemDetails', ProblemDetailsSchema);
 
-  registerHealthRoutes(app, { logger, database, cache: cacheHealth });
+  registerHealthRoutes(app, { logger, database, cache: cacheHealth, queue: queueHealth });
   registerMetricsRoutes(app, { collectMetrics: telemetry.collectMetrics });
 
   registerProductRoutes(app, { listProducts: useCases.listProducts });
