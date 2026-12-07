@@ -9,7 +9,7 @@ DEV_ENV := DATABASE_URL=$(DATABASE_URL_LOCAL) REDIS_URL= RABBITMQ_URL=
 PNPM_VERSION := $(shell node -p "require('./package.json').packageManager.split('@')[1]" 2>/dev/null)
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev studio up up-obs up-queue up-all rabbitmq db seed down clean logs ps psql redis redis-cli redis-keys redis-flush redis-get
+.PHONY: help install dev studio up up-lite up-obs up-queue up-all rabbitmq db seed down clean logs ps psql redis redis-cli redis-keys redis-flush redis-get
 
 help: ## Lista os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-11s\033[0m %s\n", $$1, $$2}'
@@ -32,6 +32,12 @@ studio: ## Abre o Drizzle Studio no PostgreSQL do compose (https://local.drizzle
 
 up: ## Sobe API + Postgres + Redis (com build da imagem)
 	$(COMPOSE) up -d --build
+
+# --no-deps keeps Redis down; the empty API_REDIS_URL makes the API use the in-memory cache.
+up-lite: ## Sobe só API + Postgres no Docker (cache e fila em memória), espera ficar healthy e aplica a seed
+	$(COMPOSE) up -d --wait postgres
+	API_REDIS_URL= $(COMPOSE) up -d --build --wait --no-deps api
+	@$(MAKE) --no-print-directory seed
 
 up-obs: ## Sobe API + Postgres + Redis + Grafana com métricas, logs e traces (http://localhost:3001)
 	OTEL_EXPORTER_OTLP_ENDPOINT=$(OTLP_COLLECTOR) $(COMPOSE) --profile observability up -d --build

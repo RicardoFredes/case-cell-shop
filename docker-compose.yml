@@ -18,7 +18,8 @@ services:
       OTEL_SERVICE_NAME: case-cell-shop
       # Base URL: the SDK appends /v1/traces. Empty disables export (make up-obs points it at the lgtm Collector).
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-      REDIS_URL: redis://redis:6379
+      # Empty (make up-lite) keeps the cache in memory. Not REDIS_URL: that one in the .env points at localhost.
+      REDIS_URL: ${API_REDIS_URL-redis://redis:6379}
       # Empty keeps the queue in memory, with the worker inside the API. `make up-queue` points it at the
       # broker: the API then only publishes, and the `worker` service consumes.
       RABBITMQ_URL: ${RABBITMQ_URL:-}

@@ -20,7 +20,7 @@ POST /checkout ──(mesma transação)──▶ outbox_events ──relay─�
 
   | Modo | Quando | Onde roda o worker |
   |---|---|---|
-  | Em memória (`MemoryQueue`, sobre a lib [`fastq`](https://github.com/mcollina/fastq)), sem `RABBITMQ_URL` | `make dev`, `make up`, testes | No processo da API |
+  | Em memória (`MemoryQueue`, sobre a lib [`fastq`](https://github.com/mcollina/fastq)), sem `RABBITMQ_URL` | `make dev`, `make up-lite`, `make up`, testes | No processo da API |
   | RabbitMQ (`RabbitQueue`), com `RABBITMQ_URL` | `make up-queue`, produção | Em processo próprio (`src/worker.ts`); a API só publica |
 
   O que é igual nos dois (span, métricas, decisão entre retry e DLQ, logs) fica no `DeliveryProcessor`.

@@ -8,6 +8,7 @@ Requisitos: Docker com o plugin `docker compose` e `make`. Não é preciso ter N
 dependências são instaladas e compiladas dentro da imagem.
 
 ```bash
+make up-lite   # só API + PostgreSQL, com cache e fila em memória, já com a seed aplicada
 make up        # API + PostgreSQL + Redis (cache da vitrine)
 make seed      # estoque de demonstração (rode uma vez, com a API de pé)
 make up-obs    # API + PostgreSQL + Redis + Grafana com métricas, logs e traces (http://localhost:3001)
@@ -92,6 +93,7 @@ quem fatura é o worker: os cenários de faturamento se ligam nas rotas `/devtoo
 | `make install` | Prepara o ambiente local |
 | `make dev` | Prepara o ambiente, sobe o PostgreSQL no Docker, aplica a seed e roda a API em modo watch, com cache e fila em memória e os logs formatados no terminal (`pino-pretty`, opções em `.pino-prettyrc`) |
 | `make studio` | Drizzle Studio no PostgreSQL do compose |
+| `make up-lite` | Sobe só API e PostgreSQL (Redis fica de fora; cache e fila em memória), espera os containers ficarem healthy e aplica a seed |
 | `make up` / `make up-obs` | Sobe os containers (com ou sem a stack de observabilidade) |
 | `make up-queue` | Sobe também o RabbitMQ e o worker em container próprio (`--scale worker=2` para duas réplicas) |
 | `make up-all` | Sobe tudo (`--profile full`: API, worker, PostgreSQL, Redis, RabbitMQ e Grafana), espera os containers ficarem healthy e aplica a seed (idempotente) |
