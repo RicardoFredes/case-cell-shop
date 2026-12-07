@@ -82,6 +82,8 @@ Independe do passo 21 (RabbitMQ).
 ### 3. Logs: stdout da API para o Loki (`observability/otelcol-config.yaml`)
 - Cópia do `otelcol-config.yaml` da imagem, com um receiver `filelog` no pipeline `logs`, ao lado do `otlp`.
 - O compose monta `/var/lib/docker/containers` só leitura no `lgtm` (funciona no Docker Desktop e no Linux).
+- O serviço `api` declara o driver de log `json-file`: algumas instalações do Docker usam o driver `local` por
+  padrão, que grava em formato binário e o `filelog` não lê.
 - O receiver lê os arquivos `*-json.log` e:
   1. abre o envelope do Docker (`log`, `stream`, `time`);
   2. abre o JSON do pino de dentro e **descarta toda linha sem `service` igual a `case-cell-shop`** (as dos

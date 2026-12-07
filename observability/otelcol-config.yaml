@@ -1,0 +1,118 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+        cors:
+          allowed_origins:
+            - http://*
+  # API logs: pino JSON lines on stdout, read from the Docker json-file logs of every container. Only lines
+  # whose JSON says service=case-cell-shop pass; the traceId/spanId the logger adds become the record's trace
+  # context, so Loki links each line to its trace in Tempo.
+  filelog/api:
+    include: [/var/lib/docker/containers/*/*-json.log]
+    start_at: beginning
+    include_file_name: false
+    operators:
+      - type: container
+        format: docker
+        add_metadata_from_filepath: false
+      - type: json_parser
+        parse_from: body
+        parse_to: attributes
+        on_error: drop_quiet
+        timestamp:
+          parse_from: attributes.time
+          layout_type: gotime
+          layout: "2006-01-02T15:04:05.000Z07:00"
+        severity:
+          parse_from: attributes.level
+      - type: filter
+        expr: 'attributes.service != "case-cell-shop"'
+      - type: move
+        from: attributes.msg
+        to: body
+      - type: trace_parser
+        if: "attributes.traceId != nil"
+        trace_id:
+          parse_from: attributes.traceId
+        span_id:
+          parse_from: attributes.spanId
+      - type: remove
+        if: "attributes.traceId != nil"
+        field: attributes.traceId
+      - type: remove
+        if: "attributes.spanId != nil"
+        field: attributes.spanId
+      - type: remove
+        field: attributes.time
+      - type: remove
+        field: attributes.level
+      - type: remove
+        field: attributes.service
+      - type: add
+        field: resource["service.name"]
+        value: case-cell-shop
+  prometheus/collector:
+    config:
+      scrape_configs:
+        - job_name: "opentelemetry-collector"
+          scrape_interval: 1s
+          static_configs:
+            - targets: ["127.0.0.1:8888"]
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+    path: "/ready"
+
+processors:
+  batch:
+
+exporters:
+  otlp_http/metrics:
+    endpoint: http://127.0.0.1:9090/api/v1/otlp
+    tls:
+      insecure: true
+  otlp_http/traces:
+    endpoint: http://127.0.0.1:4418
+    tls:
+      insecure: true
+  otlp_http/logs:
+    endpoint: http://127.0.0.1:3100/otlp
+    tls:
+      insecure: true
+  otlp_grpc/profiles:
+    endpoint: http://127.0.0.1:4040
+    tls:
+      insecure: true
+  debug/metrics:
+    verbosity: detailed
+  debug/traces:
+    verbosity: detailed
+  debug/logs:
+    verbosity: detailed
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp_http/traces]
+      #exporters: [otlp_http/traces,debug/traces]
+    metrics:
+      receivers: [otlp, prometheus/collector]
+      processors: [batch]
+      exporters: [otlp_http/metrics]
+      #exporters: [otlp_http/metrics,debug/metrics]
+    logs:
+      receivers: [otlp, filelog/api]
+      processors: [batch]
+      exporters: [otlp_http/logs]
+      #exporters: [otlp_http/logs,debug/logs]
+    profiles:
+      receivers: [otlp]
+      exporters: [otlp_grpc/profiles]

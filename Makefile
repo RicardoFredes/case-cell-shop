@@ -1,6 +1,6 @@
 # Shortcuts for the local Docker Compose environment. `make` with no target lists the commands.
 COMPOSE := docker compose
-OTLP_JAEGER := http://jaeger:4318
+OTLP_COLLECTOR := http://lgtm:4318
 PNPM_VERSION := $(shell node -p "require('./package.json').packageManager.split('@')[1]" 2>/dev/null)
 
 .DEFAULT_GOAL := help
@@ -23,8 +23,8 @@ dev: install ## Prepara o ambiente e roda a API localmente em modo watch (porta 
 up: ## Sobe API + Postgres + Redis (com build da imagem)
 	$(COMPOSE) up -d --build
 
-up-obs: ## Sobe API + Postgres + Redis + Jaeger (UI em http://localhost:16686)
-	OTEL_EXPORTER_OTLP_ENDPOINT=$(OTLP_JAEGER) $(COMPOSE) --profile observability up -d --build
+up-obs: ## Sobe API + Postgres + Redis + Grafana com métricas, logs e traces (http://localhost:3001)
+	OTEL_EXPORTER_OTLP_ENDPOINT=$(OTLP_COLLECTOR) $(COMPOSE) --profile observability up -d --build
 
 db: ## Sobe Postgres e Redis, para rodar `pnpm dev` na máquina
 	$(COMPOSE) up -d postgres redis

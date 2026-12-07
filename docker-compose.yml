@@ -16,7 +16,7 @@ services:
       PORT: 3000
       DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-app_db}
       OTEL_SERVICE_NAME: case-cell-shop
-      # Base URL: the SDK appends /v1/traces. Empty disables export (make up-obs points it at Jaeger).
+      # Base URL: the SDK appends /v1/traces. Empty disables export (make up-obs points it at the lgtm Collector).
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       REDIS_URL: redis://redis:6379
       # Variables already wired for the future services:
@@ -26,6 +26,13 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    # json-file, not the "local" driver some Docker installs default to: the observability Collector reads
+    # these files to ship the logs to Loki.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     networks:
       - app-network
 
@@ -66,14 +73,20 @@ services:
   # ==========================================
   # OBSERVABILITY (optional: --profile observability)
   # ==========================================
-  jaeger:
-    # Jaeger v2 (all-in-one by default, in-memory storage). The old jaegertracing/all-in-one image is v1,
-    # discontinued, and its UI is unreadable in dark mode. Pinned so `latest` never changes under us.
-    image: jaegertracing/jaeger:2.23.0
+  # Grafana + Prometheus (metrics) + Loki (logs) + Tempo (traces) + OpenTelemetry Collector, already wired
+  # together. For development and demos: data lives in the container and is lost when it is recreated.
+  lgtm:
+    image: grafana/otel-lgtm:0.42.0
     profiles: ["observability"]
     ports:
-      - "16686:16686" # Web UI for browsing traces
-      - "4318:4318"   # OTLP HTTP port (same exporter works with Datadog)
+      - "3001:3000" # Grafana (host 3000 is the API)
+      - "4318:4318" # OTLP HTTP: traces from the API (same exporter works with Datadog)
+      - "9090:9090" # Prometheus, to check the scrape targets
+    volumes:
+      - ./observability/prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
+      - ./observability/otelcol-config.yaml:/otel-lgtm/otelcol-config.yaml:ro
+      # The Collector reads the API stdout from the Docker log files (json-file driver, see the api service).
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
     networks:
       - app-network
 
