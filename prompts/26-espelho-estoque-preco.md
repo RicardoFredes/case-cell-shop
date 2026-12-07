@@ -57,12 +57,17 @@ lista o que isso causa e o que limita o dano.
 |---|---|---|
 | Checkout reserva `n` | não muda | `+ n`, só se `on_hand - reserved >= n` |
 | Pedido `FAILED` (`markFailed`, `resolveFailed`) | não muda | `- n` |
-| Pedido `INVOICED` (`markInvoiced`, `resolveInvoiced`) | `- n` (o ERP acabou de baixar) | `- n` |
-| Sync com `updatedAt` do ERP mais novo que o guardado | valor do ERP | não muda |
-| Sync com `updatedAt` igual ou mais antigo | não muda | não muda |
+| Pedido `INVOICED` pelo worker (`markInvoiced`) | `- n` (o ERP acabou de baixar) | `- n` |
+| Pedido `INVOICED` pela reconciliação ou pela operação (`resolveInvoiced`) | não muda (o sync traz o saldo) | `- n` |
+| Sync com `updatedAt` do ERP igual ou mais novo que o guardado | valor do ERP | não muda |
+| Sync com `updatedAt` mais antigo | não muda | não muda |
 
-- A baixa local no `INVOICED` antecipa o que o ERP fez: sem ela, a unidade voltaria a ser vendável até o
+- A baixa local do worker antecipa o que o ERP fez: sem ela, a unidade voltaria a ser vendável até o
   próximo sync.
+- **Sem baixa dupla:** a reconciliação resolve o pedido 30 s ou mais depois da nota, quando o sync já pode
+  ter aplicado o saldo baixado; por isso `resolveInvoiced` não baixa `on_hand`. No worker, o sync pode
+  aplicar o saldo pós-nota entre a nota e o `markInvoiced`; o sync grava também com `updatedAt` igual, e o
+  overlap do ciclo seguinte corrige.
 - Se o ERP baixar o saldo abaixo do já reservado, o vendável fica negativo: a vitrine mostra `0`, o checkout
   recusa e o log `stock.oversold` avisa. Os pedidos já aceitos seguem para o faturamento, que o ERP rejeita.
 
@@ -74,9 +79,13 @@ O README ganha estas linhas na tabela de trade-offs, e `docs/checkout.md` o deta
 | Checkout lê preço e saldo do espelho, sem chamar o ERP | Checkout não depende do ERP nem o sobrecarrega; latência de uma transação local | Preço e saldo atrasados por até um intervalo do sync (1 min) | `expectedUnitPriceCents` garante que o cliente paga o que viu; o faturamento confere o saldo no ERP |
 | Saldo baixado no ERP só chega no próximo sync | Sem leitura do ERP por pedido | Pedido aceito com `202` pode virar `FAILED` no faturamento (recusa tardia) | Intervalo curto; a reserva é liberada no `FAILED`; alerta `stock.oversold` |
 | Com o ERP fora, a loja vende com o último dado | Checkout segue no ar | Vende com preço e saldo antigos | Passou de `ERP_OUTAGE_TOLERANCE_MS` (15 min) sem sync, o checkout responde `503` |
-| Vitrine no cache do ERP e checkout no espelho | Vitrine não muda neste passo | Por alguns segundos depois de uma mudança de preço, vitrine e checkout podem divergir: `409 PRICE_CHANGED` | O `409` traz o preço atual do espelho e o cliente tenta de novo |
+| Vitrine no cache do ERP e checkout no espelho | Vitrine não muda neste passo | Por até um intervalo do sync (1 min) depois de uma mudança de preço, vitrine e checkout podem divergir: `409 PRICE_CHANGED` | O `409` traz o preço atual do espelho e o cliente tenta de novo |
 | Sync incremental pelo `updatedAt` | Lê só o que mudou | Não enxerga produto removido nem mudança gravada com timestamp atrasado além do overlap | Overlap igual ao intervalo (1 min); full sync periódico fica como evolução |
 | Leitura do ERP feita logo antes de uma nota e gravada logo depois | Sem lock entre sync e faturamento | `on_hand` fica acima do real até o ciclo seguinte | O ciclo seguinte corrige; o faturamento rejeita o que não existe |
+| Reconciliação e operação não baixam `on_hand` | Sem baixa dupla quando o sync já aplicou o saldo pós-nota | Quando a reconciliação emite a nota na hora, `on_hand` fica acima do real por até um ciclo | O ciclo seguinte corrige |
+| `INVOICED` do worker atualiza a linha do produto | Unidade faturada não volta a ser vendável | O faturamento disputa o lock da linha com o checkout do mesmo produto | Transações curtas; o script de carga mede com um produto só |
+| Checkout depende do worker | Checkout sem chamada ao ERP | Worker parado por mais de `ERP_OUTAGE_TOLERANCE_MS` derruba o checkout (`503`) mesmo com o ERP saudável | Alertas de idade do sync e `products.sync_stalled` |
+| `updatedAt` do ERP como sinal de mudança | Sync barato | Supõe que o ERP real atualiza o `updatedAt` quando o saldo muda | Confirmar no ERP real antes de produção; full sync periódico como evolução |
 
 ## Requisitos
 
@@ -103,8 +112,8 @@ O README ganha estas linhas na tabela de trade-offs, e `docs/checkout.md` o deta
   - `reserved integer not null default 0`, com `check (reserved >= 0)`;
   - `unit_price_cents integer` (null só em linha sem leitura do ERP);
   - `erp_updated_at timestamptz` (o `updatedAt` do ERP da última versão aplicada).
-  - Backfill: `reserved` = soma dos itens dos pedidos `PENDING` e `RECONCILING`; `on_hand` = `available`
-    antigo + `reserved`.
+  - Sem backfill de `reserved`: não há pedido real a preservar. Banco local com pedido `PENDING` ou
+    `RECONCILING` anterior à migration precisa de reset (`docs/rodar.md`).
 - Tabela nova `product_sync_state`, de uma linha só: `last_success_at timestamptz` (fim do último ciclo de
   sync sem falha do ERP). É a idade do espelho inteiro: o sync só toca nos produtos alterados, então a idade
   não pode ser medida por linha.
@@ -112,8 +121,9 @@ O README ganha estas linhas na tabela de trade-offs, e `docs/checkout.md` o deta
 - Repositório ganha (nomes indicativos):
   - `applyErpProducts(products: ErpProduct[]): Promise<{ applied: number; oversold: string[] }>`: upsert
     por produto que grava `on_hand`, `unit_price_cents` e `erp_updated_at` **só quando** o `updatedAt`
-    recebido é mais novo que o guardado (ou não há linha). Nunca toca em `reserved`. Idempotente: aplicar o
-    mesmo batch duas vezes não muda nada. `oversold` lista os produtos que ficaram com `on_hand < reserved`;
+    recebido é igual ou mais novo que o guardado (ou não há linha). Nunca toca em `reserved`. Idempotente:
+    aplicar o mesmo batch duas vezes não muda nada. `applied` conta só as linhas cujo saldo ou preço mudou.
+    `oversold` lista os produtos que ficaram com `on_hand < reserved`;
   - `latestErpUpdatedAt(): Promise<string | null>`: o maior `erp_updated_at`, de onde o sync continua;
   - `markSynced(): Promise<void>`: grava `last_success_at = now()`;
   - `syncAgeMs(): Promise<number | null>`: tempo desde `last_success_at`, pelo clock do banco; `null` sem
@@ -130,8 +140,10 @@ O README ganha estas linhas na tabela de trade-offs, e `docs/checkout.md` o deta
 - `placeOrder`: `SET reserved = reserved + n WHERE product_id = ? AND on_hand - reserved >= n`, na mesma
   ordem de `productId` e na mesma transação de hoje. Produto sem linha continua `OutOfStockError`.
 - `markFailed` e `resolveFailed`: `reserved = reserved - n`, uma vez só, como a devolução de hoje.
-- `markInvoiced` e `resolveInvoiced`: na mesma transação da transição, `reserved = reserved - n` e
-  `on_hand = greatest(on_hand - n, 0)`. Só a chamada que mudou o pedido mexe no estoque.
+- `markInvoiced`: na mesma transação da transição, `reserved = reserved - n` e
+  `on_hand = greatest(on_hand - n, 0)`.
+- `resolveInvoiced`: na mesma transação da transição, só `reserved = reserved - n`.
+- Em todos, só a chamada que mudou o pedido mexe no estoque.
 - Os contratos do `OrderRepository` não mudam de assinatura; os comentários que falam em "devolver o estoque"
   passam a dizer "liberar a reserva".
 
@@ -187,7 +199,8 @@ Rotas com schema zod/OpenAPI e erros em Problem Details, registradas só fora de
 ### 7. Script de carga (`scripts/load-checkout.ts`)
 - `pnpm load:checkout` dispara checkouts contra uma API no ar (`make up`, com o PostgreSQL do Docker), só
   com `fetch` nativo, sem dependência nova. Parâmetros por argumento: URL base, total de requests,
-  concorrência e quantos produtos diferentes.
+  concorrência e quantos produtos diferentes (`1` é o cenário de produto único, que disputa a mesma linha
+  de estoque no checkout e no faturamento).
 - Cada request usa uma `Idempotency-Key` nova e o preço atual da vitrine.
 - Imprime requests por segundo, p50, p95 e p99 da latência, e a contagem por status HTTP.
 - O resultado de uma rodada (máquina, parâmetros e números) entra em `docs/checkout.md`, na seção de
@@ -255,6 +268,7 @@ Seguindo a skill `testing`.
 
 **Espelho, integration test** (`test/inventory/stock.repository.test.ts`):
 - `applyErpProducts` com `updatedAt` mais antigo que o guardado não muda `on_hand` nem preço;
+- com `updatedAt` igual ao guardado, grava o valor do ERP;
 - não muda `reserved`;
 - devolve em `oversold` o produto que ficou com `on_hand < reserved`;
 - `findPrices` devolve `stale: true` sem `last_success_at` e com ele além de `maxStaleMs`;
@@ -272,10 +286,16 @@ Seguindo a skill `testing`.
 
 **Desfechos, integration test** (`test/orders/invoicing-concurrency.test.ts` e
 `test/orders/reconciliation-flow.test.ts`):
-- `INVOICED` baixa `on_hand` e `reserved` uma vez só, mesmo com chamadas simultâneas;
+- `INVOICED` pelo worker baixa `on_hand` e `reserved` uma vez só, mesmo com chamadas simultâneas;
+- `INVOICED` pela reconciliação libera `reserved` e não baixa `on_hand`;
 - `FAILED` libera só `reserved`;
 - saldo baixado no ERP depois do checkout: o faturamento é rejeitado, o pedido vai a `FAILED` e a reserva é
   liberada.
+
+**Espelho e ERP, integration test** (`test/inventory/mirror-drift.test.ts`):
+- logo após a reconciliação, e no máximo um ciclo de sync após a nota do worker, `on_hand` é igual ao saldo
+  do ERP;
+- quando a reconciliação emite a nota, `on_hand` fica intacto até o sync seguinte.
 
 **Devtools, integration test** (`test/erp/erp-products-devtools.test.ts` e `test/inventory/sync-devtools.test.ts`):
 - `PATCH` em produto inexistente: `404`; corpo vazio ou valor negativo: `422`;
