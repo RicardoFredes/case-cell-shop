@@ -75,8 +75,7 @@ Independe do passo 22 (RabbitMQ).
   `api:3000`, `metrics_path: /metrics` e intervalo de 5 s (o checkout de demonstração é curto).
 - Timeout do scrape menor que o intervalo; o `/metrics` já tolera o banco fora (as séries do backlog ficam
   de fora daquele scrape).
-- O datasource Prometheus da imagem usa `timeInterval: 60s`, o que deixa as janelas de `rate` largas para uma
-  demonstração. Se os gráficos ficarem lentos demais para reagir, o painel usa janelas fixas de `1m`, sem
+- O datasource Prometheus da imagem usa `timeInterval: 60s`; o painel contorna com passo mínimo próprio, sem
   mudar o datasource.
 
 ### 3. Logs: stdout da API para o Loki (`observability/otelcol-config.yaml`)
@@ -98,7 +97,7 @@ Independe do passo 22 (RabbitMQ).
   dele).
 
 ### 4. Dashboard (`observability/grafana/dashboards/case-cell-shop.json`)
-- Um painel "CaseCellShop", na pasta padrão, com variável de intervalo e as linhas:
+- Um painel "CaseCellShop", na pasta padrão, com as linhas:
 
 | Linha | Painéis | Fonte |
 |---|---|---|
@@ -112,8 +111,9 @@ Independe do passo 22 (RabbitMQ).
 | Logs | linhas `warn` ou pior da API, com o link para o trace | Loki |
 
 - Os nomes de métrica e atributo são os da tabela "Métricas" do README; nenhum nome novo.
-- O JSON é exportado do próprio Grafana depois de montado, sem `id` fixo e com `uid` estável
-  (`case-cell-shop`), e o provider o carrega como somente leitura.
+- O JSON fica versionado com `uid` estável (`case-cell-shop`), e o provider o carrega como somente leitura.
+- Cada painel declara passo mínimo de 15 s (1 min nas barras "por minuto", para as janelas de `increase` não
+  se sobreporem): sem isso, o `timeInterval` de 60 s do datasource deixa só um ponto numa demonstração curta.
 
 ### 5. Alertas (`observability/grafana/alerting/case-cell-shop.yaml`)
 - Grupo `case-cell-shop`, pasta `CaseCellShop`, avaliação a cada 30 s, sem contact point.

@@ -1,0 +1,216 @@
+# Alert rules loaded when Grafana boots. No contact point: a firing rule shows in Alerting > Alert rules; sending
+# it (Slack, e-mail, webhook) is configured per environment, never with secrets in the repository.
+# The log rules match events in ALERTABLE_LOG_EVENTS (src/shared/observability/log-events.ts): renaming one of
+# those events silently breaks its rule.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: case-cell-shop
+    folder: CaseCellShop
+    interval: 30s
+    rules:
+      - uid: ccs-dead-lettered
+        title: Mensagens caindo na DLQ
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: Mais de 5 mensagens foram para a DLQ em 5 minutos.
+          description: Queda em massa (banco, ERP). Ache a causa e reprocesse em lote pela rota de operação.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: sum(count_over_time({service_name="case-cell-shop"} | event="queue.dead_lettered" [5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [5] } }]
+
+      - uid: ccs-reconciliation-exhausted
+        title: Pedido sem desfecho
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: Um pedido esgotou a reconciliação sem resposta do ERP.
+          description: Confirme a nota no ERP e resolva o pedido, ou devolva-o à reconciliação (Operação no README).
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: sum(count_over_time({service_name="case-cell-shop"} | event="order.reconciliation_exhausted" [5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+
+      - uid: ccs-dead-letter-failed
+        title: Mensagem perdida
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: Nem a DLQ conseguiu gravar uma mensagem.
+          description: A mensagem existe só na linha de log, que traz o payload inteiro.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: sum(count_over_time({service_name="case-cell-shop"} | event="queue.dead_letter_failed" [5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+
+      - uid: ccs-dead-letter-growing
+        title: DLQ crescendo
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: As mensagens pendentes na DLQ cresceram nos últimos 30 minutos.
+          description: Mensagens pendentes sem ninguém olhando. Liste a DLQ pela rota de operação.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: delta(dead_letter_messages{job="case-cell-shop"}[30m])
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+
+      - uid: ccs-outbox-stalled
+        title: Outbox parado
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: O evento mais antigo do outbox está pendente há mais de 30 s.
+          description: O relay publica em menos de 1 s. Pedidos foram criados e não chegam ao worker.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: outbox_oldest_pending_age{job="case-cell-shop"}
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [30] } }]
+
+      - uid: ccs-erp-timeouts
+        title: ERP em timeout
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: Mais de 10% das chamadas ao ERP terminaram em timeout nos últimos 5 minutos.
+          description: Cada faturamento em timeout vira RECONCILING. Veja a latência do ERP no painel CaseCellShop.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum(rate(erp_client_duration_count{job="case-cell-shop",outcome="timeout"}[5m]))
+                / sum(rate(erp_client_duration_count{job="case-cell-shop"}[5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [0.1] } }]
+
+      - uid: ccs-orders-reconciling
+        title: Pedidos incertos acumulando
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: Há pedidos em RECONCILING há mais de 10 minutos.
+          description: A reconciliação resolve em poucos ciclos; pedidos parados aí indicam o ERP fora por muito tempo.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: orders_reconciling{job="case-cell-shop"}
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [0] } }]

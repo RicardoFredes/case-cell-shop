@@ -1,0 +1,10 @@
+apiVersion: 1
+
+providers:
+  - name: case-cell-shop
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /otel-lgtm/grafana/conf/provisioning/dashboards/case-cell-shop
+      foldersFromFilesStructure: false
