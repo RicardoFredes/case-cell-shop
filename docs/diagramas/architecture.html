@@ -83,15 +83,10 @@
   .job h3 { font-size: 13px; white-space: nowrap; }
   .job p { margin: 0; font-size: 12px; }
 
-  /* Planned, not built yet: dashed outline, muted text and a tag. */
-  .planned { background: transparent; box-shadow: none; border: 1.5px dashed var(--planned); }
-  .planned h3, .planned p { color: var(--muted); }
-  .planned .icon { background: transparent; border: 1px dashed var(--planned); }
-  .tag {
-    position: absolute; top: -9px; right: 10px;
-    font-size: 10px; font-weight: 600; letter-spacing: .04em; line-height: 16px;
-    padding: 0 7px; border-radius: 999px;
-    color: var(--muted); background: var(--band); border: 1px dashed var(--planned);
+  /* How long the job keeps what it later deletes. */
+  .retention {
+    margin-left: 3px; padding: 1px 6px; border-radius: 999px;
+    font-size: 10px; font-weight: 600; color: var(--amber); background: var(--amber-tint);
   }
 
   .n {
@@ -169,14 +164,13 @@
     <header><div class="icon"><img src="icons/sync.svg" alt=""></div><h3>Sync do espelho</h3></header>
     <p>copia preço e saldo do ERP a cada 1 min</p>
   </div>
-  <div class="card job planned" id="cleanup">
-    <span class="tag">previsto</span>
+  <div class="card amber job" id="cleanup">
     <header>
-      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="#8c959f" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="#D9822B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5"/><path d="M14 11v5"/></svg></div>
-      <h3>Limpeza</h3>
+      <h3>Limpeza <span class="retention">7d</span></h3>
     </header>
-    <p>apaga em batches eventos publicados há mais de 7 dias</p>
+    <p>apaga eventos antigos do outbox</p>
   </div>
 
   <div id="legend"></div>
@@ -313,13 +307,12 @@
   junction(syncUp, erpBus, 'erpAsync');
 
   // The jobs that write to the database share a bus under the worker that climbs the left margin into it.
-  // The planned cleanup job joins it with a dotted grey wire.
   const dbBus = under(0), dbRail = rail(0);
   const down = (id) => L(id) + 30;
   wire({ pts: [[down('sync'), B('sync')], [down('sync'), dbBus], [dbRail, dbBus], [dbRail, CY('db')], [L('db'), CY('db')]], kind: 'async' });
   wire({ pts: [[down('billing'), B('billing')], [down('billing'), dbBus]], kind: 'async', head: false, n: 7 });
   wire({ pts: [[down('reconcile'), B('reconcile')], [down('reconcile'), dbBus]], kind: 'async', head: false });
-  wire({ pts: [[down('cleanup'), B('cleanup')], [down('cleanup'), dbBus], [down('sync'), dbBus]], kind: 'planned', head: false });
+  wire({ pts: [[down('cleanup'), B('cleanup')], [down('cleanup'), dbBus], [down('sync'), dbBus]], kind: 'async', head: false });
   junction(down('billing'), dbBus, 'async');
   junction(down('reconcile'), dbBus, 'async');
   junction(down('sync'), dbBus, 'async');
@@ -331,7 +324,6 @@
     <div>${sample('req')} na requisição</div>
     <div>${sample('async')} no worker</div>
     <div>${sample('erpAsync')} chamada ao ERP, com timeout</div>
-    <div>${sample('planned')} previsto</div>
     <div><span class="n req">1</span> passos de uma compra</div>`;
 </script>
 </body>

@@ -48,7 +48,7 @@ Testes: `pnpm test` (com Node 26); `pnpm test:coverage` mostra a cobertura.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/arquitetura-dark.png">
     <img src="docs/img/arquitetura-light.png" width="880"
-         alt="O cliente compra pela API, que reserva o estoque no PostgreSQL; no worker, o relay publica o pedido no RabbitMQ e o faturamento emite a nota no ERP; reconciliação e sync falam com o ERP e o PostgreSQL">
+         alt="O cliente compra pela API, que reserva o estoque no PostgreSQL; no worker, o relay publica o pedido no RabbitMQ e o faturamento emite a nota no ERP; reconciliação e sync falam com o ERP e o PostgreSQL; a limpeza apaga eventos antigos do outbox">
   </picture>
 </p>
 
@@ -102,8 +102,8 @@ Testes: `pnpm test` (com Node 26); `pnpm test:coverage` mostra a cobertura.
   (RabbitMQ) ela é durável.
 - **Nota duplicada:** o ERP fake não deduplica pela referência do pedido; a espera de 30 s antes de
   reconciliar reduz, mas não elimina, o risco.
-- **Com mais tempo:** limpeza do outbox (já no diagrama como prevista), sync completo do catálogo para
-  pegar produtos removidos, e worker separado em serviços para escalar só o faturamento.
+- **Com mais tempo:** sync completo do catálogo para pegar produtos removidos, e worker separado em
+  serviços para escalar só o faturamento.
 
 ## Observabilidade
 
