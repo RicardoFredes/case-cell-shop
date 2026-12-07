@@ -55,17 +55,34 @@ Com a API de pé em `http://localhost:3000`:
 | `GET /products?page=1&limit=20` | Vitrine: catálogo e preço do ERP com a disponibilidade da loja |
 | `POST /checkout` | Inicia a compra: confirma preços, reserva o estoque e responde `202` com o pedido `PENDING` |
 | `GET /orders/{orderId}/status` | Acompanha o pedido (destino do `Location` do checkout) |
-| `PUT /devtools/orders/{orderId}/status` | Só fora de produção: força um desfecho do worker num pedido `PENDING` |
-| `GET`/`PUT`/`DELETE /devtools/erp/faults` | Só fora de produção: liga e desliga falhas simuladas do ERP com a API no ar |
-| `GET /devtools/erp/held-calls` e `POST .../{callId}/release` | Só fora de produção: lista as chamadas presas no ERP simulado e escolhe o desfecho de cada uma |
-| `POST /devtools/reconciliation/run` | Só fora de produção: roda um ciclo de reconciliação na hora |
-| `/devtools/ops/dead-letters` | Só fora de produção: lista, reprocessa (uma ou em lote) e descarta mensagens da DLQ (ver [Operação](operacao.md#operação)) |
-| `/devtools/ops/orders` | Só fora de produção: lista os pedidos sem desfecho, devolve à reconciliação e resolve à mão (ver [Operação](operacao.md#operação)) |
+
+### Infraestrutura
+
+| Rota | Descrição |
+|---|---|
 | `GET /health` | Liveness: o processo está de pé |
-| `GET /metrics` | Métricas no formato do Prometheus (ver [Observabilidade](observabilidade.md#observabilidade)) |
 | `GET /ready` | Readiness: estado do banco, do cache e (com RabbitMQ) da fila em `checks`; só o banco fora dá `503` (Problem Details com os mesmos `checks`) |
+| `GET /metrics` | Métricas no formato do Prometheus (ver [Observabilidade](observabilidade.md#observabilidade)) |
 | `GET /docs` | Documentação interativa (Scalar) |
 | `GET /openapi.json` | Especificação OpenAPI 3.1 |
+
+### Devtools
+
+Só fora de produção (`NODE_ENV !== 'production'`): servem para simular falhas e operar casos manuais
+durante o desenvolvimento, e aparecem no `/docs` com a tag `devtools`.
+
+| Rota | Descrição |
+|---|---|
+| `PUT /devtools/orders/{orderId}/status` | Força um desfecho do worker num pedido `PENDING` |
+| `GET`/`PUT`/`DELETE /devtools/erp/faults` | Liga e desliga falhas simuladas do ERP com a API no ar (ver [ERP instável](fila-e-worker.md#erp-instável)) |
+| `GET /devtools/erp/held-calls` e `POST .../{callId}/release` | Lista as chamadas presas no ERP simulado e escolhe o desfecho de cada uma |
+| `POST /devtools/reconciliation/run` | Roda um ciclo de reconciliação na hora |
+| `/devtools/ops/dead-letters` | Lista, reprocessa (uma ou em lote) e descarta mensagens da DLQ (ver [Operação](operacao.md#operação)) |
+| `/devtools/ops/orders` | Lista os pedidos sem desfecho, devolve à reconciliação e resolve à mão (ver [Operação](operacao.md#operação)) |
+
+As falhas do ERP valem para o processo que faz a chamada. Com RabbitMQ (`make up-queue`, `make up-all`),
+quem fatura é o worker: os cenários de faturamento se ligam nas rotas `/devtools/erp` do worker
+(porta `3002`, ver [RabbitMQ e worker em processo próprio](fila-e-worker.md#rabbitmq-e-worker-em-processo-próprio)).
 
 ## Comandos
 
