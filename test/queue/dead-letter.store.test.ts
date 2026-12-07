@@ -71,6 +71,8 @@ describe('DrizzleDeadLetterStore', () => {
       reason: 'non_retryable',
       lastError: 'evento inválido',
       deadLetteredAt: expect.any(Date),
+      resolvedAt: null,
+      resolution: null,
     });
   });
 });

@@ -64,6 +64,8 @@ const envSchema = z.object({
   RECONCILIATION_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
   RECONCILIATION_RETRY_BASE_MS: z.coerce.number().int().positive().default(30_000),
   RECONCILIATION_RETRY_MAX_MS: z.coerce.number().int().positive().default(600_000),
+  // Operations: deadline to publish a DLQ message again; past it the message stays pending in the DLQ.
+  OPS_PUBLISH_TIMEOUT_MS: z.coerce.number().int().positive().default(2_000),
 });
 
 export type Config = z.infer<typeof envSchema>;

@@ -5,8 +5,16 @@ import type { Config } from '@/config.js';
 import { CACHE_STRATEGIES, type Cache, type CacheStrategy } from '@/infra/cache/index.js';
 import type { AppDatabase } from '@/infra/database/client.js';
 import type { ErpService } from '@/infra/erp/index.js';
+import type { Queue } from '@/infra/queue/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import { DrizzleStockRepository } from '@/modules/inventory/index.js';
+import {
+  DiscardDeadLetterUseCase,
+  DrizzleDeadLetterAdminRepository,
+  ListDeadLettersUseCase,
+  ReprocessDeadLettersUseCase,
+  ReprocessDeadLetterUseCase,
+} from '@/modules/operations/index.js';
 import {
   DrizzleOrderRepository,
   ForceOrderStatusUseCase,
@@ -29,8 +37,9 @@ type UseCasesSources = {
     | 'RECONCILIATION_MAX_ATTEMPTS'
     | 'RECONCILIATION_RETRY_BASE_MS'
     | 'RECONCILIATION_RETRY_MAX_MS'
+    | 'OPS_PUBLISH_TIMEOUT_MS'
   >;
-  infra: Pick<Infra, 'database' | 'erp' | 'catalogCache' | 'telemetry'>;
+  infra: Pick<Infra, 'database' | 'erp' | 'catalogCache' | 'telemetry' | 'queue'>;
   logger: Logger;
 };
 
@@ -57,6 +66,10 @@ export type UseCasesDeps = {
     maxAttempts: number;
     retry: { baseMs: number; maxMs: number };
   };
+  /** Where operations republish DLQ messages; the same queue the outbox relay feeds. */
+  queue: Pick<Queue, 'publish'>;
+  /** Deadline to publish a DLQ message again. The default lives only in `config.ts`. */
+  opsPublishTimeoutMs: number;
   /** One instance per process (or a shared Redis): requests only see each other's entries through it. */
   catalogCache: Cache;
   /** Fresh, stale-while-revalidate and stale-if-error times for the ERP catalog. */
@@ -81,6 +94,8 @@ export function useCasesDepsFrom({ config, infra, logger }: UseCasesSources): Us
       maxAttempts: config.RECONCILIATION_MAX_ATTEMPTS,
       retry: { baseMs: config.RECONCILIATION_RETRY_BASE_MS, maxMs: config.RECONCILIATION_RETRY_MAX_MS },
     },
+    queue: infra.queue,
+    opsPublishTimeoutMs: config.OPS_PUBLISH_TIMEOUT_MS,
     catalogCache: infra.catalogCache,
     // The catalog carries prices, which change often: short strategy.
     catalogCacheStrategy: CACHE_STRATEGIES.short,
@@ -143,7 +158,34 @@ export function createUseCases(deps: UseCasesDeps) {
   // Devtools: forces a worker outcome; the app exposes it only outside production.
   const forceOrderStatus = new ForceOrderStatusUseCase({ orders });
 
-  return { listProducts, placeOrder, getOrderStatus, handleOrderPlaced, reconcileOrders, forceOrderStatus };
+  // Operations (devtools for now): act on the DLQ.
+  const deadLetters = new DrizzleDeadLetterAdminRepository(db);
+  const reprocessDeadLetter = new ReprocessDeadLetterUseCase({
+    deadLetters,
+    queue: deps.queue,
+    publishTimeoutMs: deps.opsPublishTimeoutMs,
+    logger,
+  });
+  const operations = {
+    listDeadLetters: new ListDeadLettersUseCase({ deadLetters }),
+    reprocessDeadLetter,
+    reprocessDeadLetters: new ReprocessDeadLettersUseCase({
+      deadLetters,
+      reprocessOne: reprocessDeadLetter,
+      logger,
+    }),
+    discardDeadLetter: new DiscardDeadLetterUseCase({ deadLetters, logger }),
+  };
+
+  return {
+    listProducts,
+    placeOrder,
+    getOrderStatus,
+    handleOrderPlaced,
+    reconcileOrders,
+    forceOrderStatus,
+    operations,
+  };
 }
 
 export type UseCases = ReturnType<typeof createUseCases>;

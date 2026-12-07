@@ -17,7 +17,11 @@ export async function readOutboxBacklog(db: AppDatabase) {
   return { pending: row?.pending ?? 0, oldestAgeSeconds: row?.oldestAgeSeconds ?? 0 };
 }
 
+/** Only the pending ones: a reprocessed or discarded message needs no one's attention. */
 export async function countDeadLetters(db: AppDatabase): Promise<number> {
-  const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(deadLetterMessages);
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(deadLetterMessages)
+    .where(isNull(deadLetterMessages.resolvedAt));
   return row?.count ?? 0;
 }

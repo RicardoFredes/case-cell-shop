@@ -35,7 +35,7 @@ export function registerDatabaseGauges({
   registerQueryGauges({
     ...common,
     source: 'dead_letter',
-    gauges: { count: { name: 'dead_letter.messages', description: 'Mensagens guardadas na DLQ' } },
+    gauges: { count: { name: 'dead_letter.messages', description: 'Mensagens na DLQ ainda sem desfecho' } },
     read: async () => ({ count: await countDeadLetters(db) }),
   });
   registerQueryGauges({
