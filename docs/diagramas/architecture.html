@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<!--
+  Source of docs/img/arquitetura-light.png and arquitetura-dark.png. GitHub strips HTML and CSS from
+  READMEs, so the diagram ships as PNGs: open this file in Chrome with an 880px-wide viewport at 2x
+  device scale, sized to the #canvas height, and screenshot it; add ?theme=dark for the dark version.
+-->
+<head>
+<meta charset="utf-8">
+<title>CaseCellShop · arquitetura</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --card: #ffffff;
+    --card-border: #d9dee5;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 2px 8px rgba(16, 24, 40, .05);
+    --text: #1f2328;
+    --muted: #59636e;
+    --label: #3d444d;
+    --band: #f6f8fa;
+
+    --blue: #2f6fe0;   --blue-tint: #e8f0fe;
+    --green: #1f8a52;  --green-tint: #e6f6ec;
+    --amber: #c9790f;  --amber-tint: #fff3e0;
+    --red: #cf3f35;    --red-tint: #fdecea;
+    --planned: #8c959f;
+  }
+  :root.dark {
+    --bg: #0d1117;
+    --card: #161b22;
+    --card-border: #30363d;
+    --shadow: none;
+    --text: #e6edf3;
+    --muted: #9198a1;
+    --label: #c9d1d9;
+    --band: #11161d;
+
+    --blue: #5b9bff;   --blue-tint: #15233d;
+    --green: #3fb96e;  --green-tint: #12291c;
+    --amber: #e9a23b;  --amber-tint: #2e2210;
+    --red: #f06f64;    --red-tint: #33171a;
+    --planned: #6e7681;
+  }
+
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: var(--bg); overflow: hidden; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #canvas { position: relative; width: 880px; }
+  #wires { position: absolute; inset: 0; overflow: visible; }
+
+  .card {
+    position: absolute;
+    display: flex; align-items: center; gap: 12px;
+    padding: 0 14px;
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+  }
+  .card .icon {
+    flex: none; width: 42px; height: 42px; border-radius: 11px;
+    display: grid; place-items: center;
+  }
+  .card .icon img { width: 24px; height: 24px; }
+  .card h3 { font-size: 15px; font-weight: 600; line-height: 1.25; }
+  .card p { font-size: 12.5px; color: var(--muted); line-height: 1.35; margin-top: 2px; }
+
+  .blue  { border-top: 3px solid var(--blue); }   .blue  .icon { background: var(--blue-tint); }
+  .green { border-top: 3px solid var(--green); }  .green .icon { background: var(--green-tint); }
+  .amber { border-top: 3px solid var(--amber); }  .amber .icon { background: var(--amber-tint); }
+  .red   { border-top: 3px solid var(--red); }    .red   .icon { background: var(--red-tint); }
+
+  /* The worker jobs sit side by side, in the order of a purchase. */
+  .job { flex-direction: column; align-items: stretch; justify-content: center; gap: 4px; padding: 0 10px; }
+  .job header { display: flex; align-items: center; gap: 5px; }
+  .job .icon { width: 20px; height: 20px; border-radius: 6px; flex: none; }
+  .job .icon img, .job .icon svg { width: 13px; height: 13px; }
+  .job h3 { font-size: 13px; white-space: nowrap; }
+  .job p { margin: 0; font-size: 12px; }
+
+  /* Planned, not built yet: dashed outline, muted text and a tag. */
+  .planned { background: transparent; box-shadow: none; border: 1.5px dashed var(--planned); }
+  .planned h3, .planned p { color: var(--muted); }
+  .planned .icon { background: transparent; border: 1px dashed var(--planned); }
+  .tag {
+    position: absolute; top: -9px; right: 10px;
+    font-size: 10px; font-weight: 600; letter-spacing: .04em; line-height: 16px;
+    padding: 0 7px; border-radius: 999px;
+    color: var(--muted); background: var(--band); border: 1px dashed var(--planned);
+  }
+
+  .n {
+    flex: none; width: 20px; height: 20px; border-radius: 50%;
+    display: inline-grid; place-items: center;
+    font-size: 11px; font-weight: 700; color: #fff;
+  }
+  :root.dark .n { color: #0d1117; }
+  .n.req { background: var(--blue); }
+  .n.async { background: var(--amber); }
+  .n.erp { background: var(--red); }
+  /* A badge sitting on a wire gets a ring in the background colour so the line stops at its edge. */
+  .n.onwire { position: absolute; box-shadow: 0 0 0 3px var(--bg); }
+
+  .label {
+    position: absolute;
+    display: grid; gap: 2px;
+    font-size: 12.5px; line-height: 1.3; color: var(--label);
+    white-space: nowrap;
+  }
+  .label > div { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+
+  #legend {
+    position: absolute;
+    display: flex; justify-content: center; align-items: center; gap: 26px;
+    font-size: 12.5px; color: var(--muted);
+  }
+  #legend div { display: flex; align-items: center; gap: 8px; }
+  #legend svg { flex: none; }
+</style>
+</head>
+<body>
+<div id="canvas">
+  <svg id="wires"></svg>
+
+  <div class="card blue" id="client">
+    <div class="icon"><img src="icons/user.svg" alt=""></div>
+    <div><h3>Cliente</h3><p>navega e compra</p></div>
+  </div>
+  <div class="card blue" id="api">
+    <div class="icon"><img src="icons/nodejs.svg" alt=""></div>
+    <div><h3>API</h3><p>vitrine, checkout e status</p></div>
+  </div>
+  <div class="card green" id="redis">
+    <div class="icon"><img src="icons/redis.svg" alt=""></div>
+    <div><h3>Redis</h3><p>cache da vitrine</p></div>
+  </div>
+
+  <div class="card green" id="db">
+    <div class="icon"><img src="icons/postgresql.svg" alt=""></div>
+    <div><h3>PostgreSQL</h3><p>pedidos, outbox e<br>espelho do ERP</p></div>
+  </div>
+  <div class="card green" id="queue">
+    <div class="icon"><img src="icons/rabbitmq.svg" alt=""></div>
+    <div><h3>RabbitMQ</h3><p>fila + DLQ</p></div>
+  </div>
+  <div class="card red" id="erp">
+    <div class="icon"><img src="icons/server.svg" alt=""></div>
+    <div><h3>ERP legado</h3><p>catálogo, preço,<br>saldo e nota fiscal</p></div>
+  </div>
+
+  <div class="card amber job" id="relay">
+    <header><div class="icon"><img src="icons/sync.svg" alt=""></div><h3>Relay do outbox</h3></header>
+    <p>lê o outbox e publica na fila</p>
+  </div>
+  <div class="card amber job" id="billing">
+    <header><div class="icon"><img src="icons/invoice.svg" alt=""></div><h3>Faturamento</h3></header>
+    <p>emite a nota e atualiza o status</p>
+  </div>
+  <div class="card amber job" id="reconcile">
+    <header><div class="icon"><img src="icons/check.svg" alt=""></div><h3>Reconciliação</h3></header>
+    <p>resolve pedidos incertos no ERP</p>
+  </div>
+  <div class="card amber job" id="sync">
+    <header><div class="icon"><img src="icons/sync.svg" alt=""></div><h3>Sync do espelho</h3></header>
+    <p>copia preço e saldo do ERP a cada 1 min</p>
+  </div>
+  <div class="card job planned" id="cleanup">
+    <span class="tag">previsto</span>
+    <header>
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="#8c959f" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5"/><path d="M14 11v5"/></svg></div>
+      <h3>Limpeza</h3>
+    </header>
+    <p>apaga em batches eventos publicados há mais de 7 dias</p>
+  </div>
+
+  <div id="legend"></div>
+</div>
+
+<script>
+  if (new URLSearchParams(location.search).get('theme') === 'dark') document.documentElement.classList.add('dark');
+
+  // Three layers read top to bottom: who calls, where data lives, and the worker with its jobs side by
+  // side. Every job is wired to what it touches. Wires of the same kind going to the same store join a
+  // shared trunk (UML "shared target" style), marked with a junction dot, so no two wires cross.
+  const place = (id, x, y, w, h) =>
+    Object.assign(document.getElementById(id).style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+
+  const H = 76, LEFT = 64;
+  place('client', 20, 20, 190, H); place('api', 345, 20, 190, H); place('redis', 670, 20, 190, H);
+
+  const Y_DATA = 196;
+  place('db', LEFT, Y_DATA, 190, H); place('queue', 345, Y_DATA, 190, H); place('erp', 670, Y_DATA, 190, H);
+
+  const BOX = { x: LEFT, y: 340, w: 860 - LEFT }, PAD = 0, GAP_J = 12, JOB_H = 84, CAPTION = 12;
+  const JOBS = ['relay', 'billing', 'reconcile', 'sync', 'cleanup'];
+  const jobW = (BOX.w - 2 * PAD - (JOBS.length - 1) * GAP_J) / JOBS.length;
+  JOBS.forEach((id, i) => place(id, BOX.x + PAD + i * (jobW + GAP_J), BOX.y + PAD, jobW, JOB_H));
+  const boxBottom = BOX.y + PAD + JOB_H + CAPTION;
+
+  const LANE = 14;                                   // spacing between parallel wires
+  const under = (i) => boxBottom + 36 + i * LANE;    // lanes under the worker jobs
+  const rail = (i) => LEFT - 16 - i * LANE;          // rails on the left margin
+  place('legend', 0, under(0) + 30, 880, 24);
+  document.getElementById('canvas').style.height = `${under(0) + 72}px`;
+
+  const css = getComputedStyle(document.documentElement);
+  const COLOR = { req: '--blue', async: '--amber', erp: '--red', erpAsync: '--red', planned: '--planned' };
+  const color = (k) => css.getPropertyValue(COLOR[k]).trim();
+  const dash = (k) => ({ async: '6 5', erpAsync: '6 5', planned: '2 4' })[k] ?? null;
+  const badgeClass = (k) => (k === 'erpAsync' ? 'erp' : k);
+
+  const box = (id) => {
+    const el = document.getElementById(id);
+    return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+  };
+  const L = (id) => box(id).x, R = (id) => box(id).x + box(id).w;
+  const T = (id) => box(id).y, B = (id) => box(id).y + box(id).h;
+  const CX = (id) => box(id).x + box(id).w / 2, CY = (id) => box(id).y + box(id).h / 2;
+
+  const svg = document.getElementById('wires');
+  const canvas = document.getElementById('canvas');
+  const NS = 'http://www.w3.org/2000/svg';
+  svg.innerHTML = '<defs>' + Object.keys(COLOR).map((k) =>
+    `<marker id="head-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+       <path d="M0,1 L9,5 L0,9 z" fill="${color(k)}"/></marker>`).join('') + '</defs>';
+
+  const GAP = 4;
+  // `pts` is an orthogonal polyline from the actor to its target. `n` puts a step badge on segment
+  // `nSeg` (default: the longest); `lines` adds a text label beside segment `seg`. A branch
+  // (`head: false`) ends on a trunk, so it has no arrowhead and stops exactly on the trunk.
+  function wire({ pts, kind, n, nSeg, nAt, lines, seg = 0, at = 'above', head = true }) {
+    const shrink = (a, b) => [a[0] + Math.sign(b[0] - a[0]) * GAP, a[1] + Math.sign(b[1] - a[1]) * GAP];
+    const p = pts.map((q) => [...q]);
+    p[0] = shrink(p[0], p[1]);
+    if (head) p[p.length - 1] = shrink(p[p.length - 1], p[p.length - 2]);
+
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('d', p.map((q, i) => `${i ? 'L' : 'M'}${q[0]},${q[1]}`).join(' '));
+    Object.entries({ fill: 'none', stroke: color(kind), 'stroke-width': 2, 'stroke-linejoin': 'round' })
+      .forEach(([k, v]) => path.setAttribute(k, v));
+    if (head) path.setAttribute('marker-end', `url(#head-${kind})`);
+    if (dash(kind)) path.setAttribute('stroke-dasharray', dash(kind));
+    svg.append(path);
+
+    const len = (i) => Math.hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]);
+    const midOf = (i) => [(p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2];
+    if (n) {
+      nSeg ??= [...Array(p.length - 1).keys()].reduce((best, i) => (len(i) > len(best) ? i : best), 0);
+      const [x, y] = nAt ?? midOf(nSeg);
+      canvas.insertAdjacentHTML('beforeend',
+        `<span class="n onwire ${badgeClass(kind)}" style="left:${x - 10}px;top:${y - 10}px">${n}</span>`);
+    }
+    if (lines) {
+      const label = document.createElement('div');
+      label.className = 'label';
+      label.innerHTML = lines.map(([bn, text]) =>
+        `<div>${bn ? `<span class="n ${badgeClass(kind)}">${bn}</span>` : ''}<span>${text}</span></div>`).join('');
+      canvas.append(label);
+      const [mx, my] = midOf(seg), lw = label.offsetWidth, lh = label.offsetHeight;
+      const horizontal = p[seg][1] === p[seg + 1][1];
+      // `startRight` hangs the label off the segment's end that a wire turns down from.
+      if (at === 'startRight') Object.assign(label.style, { left: `${Math.min(p[seg][0], p[seg + 1][0]) + 14}px`, top: `${my + 8}px` });
+      else if (horizontal) Object.assign(label.style, { left: `${mx - lw / 2}px`, top: `${at === 'below' ? my + 8 : my - lh - 8}px` });
+      else Object.assign(label.style, { left: `${mx + 12}px`, top: `${my - lh / 2}px` });
+    }
+  }
+
+  // Request path. Numbers follow one purchase end to end; every arrow points from the component that acts.
+  const busY = 148;
+  wire({ pts: [[R('client'), CY('client')], [L('api'), CY('client')]], kind: 'req', lines: [[1, 'compra']] });
+  wire({ pts: [[R('api'), CY('api')], [L('redis'), CY('api')]], kind: 'req', lines: [[null, 'lê a vitrine']] });
+  wire({
+    pts: [[L('api') + 34, B('api')], [L('api') + 34, busY], [CX('db'), busY], [CX('db'), Y_DATA]],
+    kind: 'req', seg: 1, at: 'startRight', lines: [[2, 'reserva o estoque e grava pedido + outbox']],
+  });
+  wire({
+    pts: [[R('api') - 34, B('api')], [R('api') - 34, busY], [CX('erp'), busY], [CX('erp'), Y_DATA]],
+    kind: 'erp', seg: 1, at: 'below', lines: [[null, 'no miss do cache, busca a vitrine']],
+  });
+
+  // Between the data layer and the worker: wires that rise from the top of each job, on three lanes
+  // (relay to queue, queue to billing, ERP bus) stacked so none of them cross.
+  const gapMid = (B('db') + T('relay')) / 2;
+  const laneHi = gapMid - 10, laneMid = gapMid + 6, erpBus = gapMid + 18;
+  const relayX = (f) => L('relay') + f * box('relay').w;
+  wire({ pts: [[relayX(0.35), T('relay')], [relayX(0.35), B('db')]], kind: 'async', n: 3 });
+  const queueIn = L('queue') + 24, queueOut = L('queue') + 60;
+  wire({
+    pts: [[relayX(0.85), T('relay')], [relayX(0.85), laneHi], [queueIn, laneHi], [queueIn, B('queue')]],
+    kind: 'async', n: 4, nSeg: 1,
+  });
+  const billingIn = L('billing') + 30;
+  wire({
+    pts: [[queueOut, B('queue')], [queueOut, laneMid], [billingIn, laneMid], [billingIn, T('billing')]],
+    kind: 'async', n: 5, nSeg: 0,
+  });
+  const junction = (x, y, kind) =>
+    svg.insertAdjacentHTML('beforeend', `<circle cx="${x}" cy="${y}" r="4" fill="${color(kind)}"/>`);
+
+  // Billing, reconciliation and sync all call the ERP: they join a shared bus whose trunk rises into it.
+  const erpTrunk = CX('erp') - 20;
+  const billingUp = R('billing') - 18, reconcileUp = R('reconcile') - 18, syncUp = R('sync') - 30;
+  wire({ pts: [[billingUp, T('billing')], [billingUp, erpBus], [erpTrunk, erpBus], [erpTrunk, B('erp')]], kind: 'erpAsync', n: 6, nAt: [(billingUp + reconcileUp) / 2, erpBus] });
+  wire({ pts: [[reconcileUp, T('reconcile')], [reconcileUp, erpBus]], kind: 'erpAsync', head: false });
+  wire({ pts: [[syncUp, T('sync')], [syncUp, erpBus]], kind: 'erpAsync', head: false });
+  junction(reconcileUp, erpBus, 'erpAsync');
+  junction(syncUp, erpBus, 'erpAsync');
+
+  // The jobs that write to the database share a bus under the worker that climbs the left margin into it.
+  // The planned cleanup job joins it with a dotted grey wire.
+  const dbBus = under(0), dbRail = rail(0);
+  const down = (id) => L(id) + 30;
+  wire({ pts: [[down('sync'), B('sync')], [down('sync'), dbBus], [dbRail, dbBus], [dbRail, CY('db')], [L('db'), CY('db')]], kind: 'async' });
+  wire({ pts: [[down('billing'), B('billing')], [down('billing'), dbBus]], kind: 'async', head: false, n: 7 });
+  wire({ pts: [[down('reconcile'), B('reconcile')], [down('reconcile'), dbBus]], kind: 'async', head: false });
+  wire({ pts: [[down('cleanup'), B('cleanup')], [down('cleanup'), dbBus], [down('sync'), dbBus]], kind: 'planned', head: false });
+  junction(down('billing'), dbBus, 'async');
+  junction(down('reconcile'), dbBus, 'async');
+  junction(down('sync'), dbBus, 'async');
+
+  const sample = (k) =>
+    `<svg width="34" height="10"><line x1="1" y1="5" x2="27" y2="5" stroke="${color(k)}" stroke-width="2"
+       ${dash(k) ? `stroke-dasharray="${dash(k)}"` : ''}/><path d="M26,1 L33,5 L26,9 z" fill="${color(k)}"/></svg>`;
+  document.getElementById('legend').innerHTML = `
+    <div>${sample('req')} na requisição</div>
+    <div>${sample('async')} no worker</div>
+    <div>${sample('erpAsync')} chamada ao ERP, com timeout</div>
+    <div>${sample('planned')} previsto</div>
+    <div><span class="n req">1</span> passos de uma compra</div>`;
+</script>
+</body>
+</html>
