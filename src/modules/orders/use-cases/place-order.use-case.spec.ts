@@ -339,7 +339,7 @@ describe('PlaceOrderUseCase', () => {
   });
 
   describe('happy path', () => {
-    it('places the order with the ERP price, the generated id, the summed total and the correlationId', async () => {
+    it('places the order with the ERP price, the generated id, the summed total, the correlationId and the trace', async () => {
       // Arrange
       const { sut, placeOrder } = makeSut();
 
@@ -358,6 +358,7 @@ describe('PlaceOrderUseCase', () => {
           { productId: 'b', quantity: 1, unitPriceCents: 8990 },
         ],
         correlationId: CORRELATION_ID,
+        traceContext: { traceparent: expect.stringMatching(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/) },
       });
       expect(result).toEqual({ order: makePlacedOrder(), replayed: false, eventId: EVENT_ID });
     });

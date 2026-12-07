@@ -14,6 +14,8 @@ export type NewOrder = {
   items: NewOrderItem[];
   /** Of the request that placed the order; travels with the `order.placed` event. */
   correlationId: string;
+  /** W3C trace context of the checkout, stored with the event so the worker continues its trace. */
+  traceContext?: Record<string, string>;
 };
 
 export type PlacedOrder = {

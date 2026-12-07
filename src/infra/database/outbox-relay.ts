@@ -1,10 +1,13 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { Tracer } from '@opentelemetry/api';
 import { asc, inArray, isNull, sql } from 'drizzle-orm';
 import type { AppDatabase } from '@/infra/database/client.js';
 import { outboxEvents } from '@/infra/database/outbox.schema.js';
 import type { Queue } from '@/infra/queue/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import { withTimeout } from '@/shared/async/with-timeout.js';
+import { noopTracer } from '@/shared/observability/noop.js';
+import { withSpan } from '@/shared/observability/with-span.js';
 
 export type OutboxRelayDeps = {
   db: AppDatabase;
@@ -13,6 +16,7 @@ export type OutboxRelayDeps = {
   batchSize: number;
   pollIntervalMs: number;
   publishTimeoutMs: number;
+  tracer?: Tracer;
 };
 
 /**
@@ -22,11 +26,13 @@ export type OutboxRelayDeps = {
  */
 export class OutboxRelay {
   private readonly deps: OutboxRelayDeps;
+  private readonly tracer: Tracer;
   private loop: Promise<void> | undefined;
   private readonly stopping = new AbortController();
 
   constructor(deps: OutboxRelayDeps) {
     this.deps = deps;
+    this.tracer = deps.tracer ?? noopTracer;
   }
 
   /** One cycle. Resolves the number of events published; a failure is logged and retried next cycle. */
@@ -45,18 +51,27 @@ export class OutboxRelay {
           .for('update', { skipLocked: true });
         if (pending.length === 0) return 0;
 
-        for (const event of pending) {
-          await withTimeout(
-            () =>
-              queue.publish({
-                id: event.id,
-                type: event.type,
-                payload: event.payload,
-                correlationId: event.correlationId,
-              }),
-            { ms: publishTimeoutMs, operation: 'queue.publish' },
-          );
-        }
+        // A span only for cycles that publish: an idle poll every half second would bury the useful traces.
+        await withSpan(
+          this.tracer,
+          'outbox.relay_cycle',
+          async () => {
+            for (const event of pending) {
+              await withTimeout(
+                () =>
+                  queue.publish({
+                    id: event.id,
+                    type: event.type,
+                    payload: event.payload,
+                    correlationId: event.correlationId,
+                    traceContext: event.traceContext ?? undefined,
+                  }),
+                { ms: publishTimeoutMs, operation: 'queue.publish' },
+              );
+            }
+          },
+          { 'outbox.events': pending.length },
+        );
         await tx
           .update(outboxEvents)
           .set({ publishedAt: sql`now()` })

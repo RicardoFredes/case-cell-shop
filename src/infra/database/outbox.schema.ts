@@ -17,6 +17,11 @@ export const outboxEvents = pgTable(
     payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
     /** Links the asynchronous processing back to the request that caused it. */
     correlationId: text('correlation_id').notNull(),
+    /**
+     * W3C trace context (`traceparent`, `tracestate`) of the request that wrote the event, so the worker
+     * continues the same trace. `null` for events written without an active trace.
+     */
+    traceContext: jsonb('trace_context').$type<Record<string, string>>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     /** `null` while pending. */
     publishedAt: timestamp('published_at', { withTimezone: true }),

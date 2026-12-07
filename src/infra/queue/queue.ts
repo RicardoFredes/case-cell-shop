@@ -5,6 +5,8 @@ export type QueueMessage = {
   type: string;
   payload: unknown;
   correlationId: string;
+  /** W3C trace context of the request that caused the message; the consumer's span continues that trace. */
+  traceContext?: Record<string, string>;
 };
 
 export type DeliveryInfo = {

@@ -6,7 +6,7 @@ import type { Logger } from '@/infra/telemetry/logger.js';
 import { PeriodicTask } from '@/shared/async/periodic-task.js';
 
 type WorkerDeps = {
-  infra: Pick<Infra, 'database' | 'queue'>;
+  infra: Pick<Infra, 'database' | 'queue' | 'telemetry'>;
   useCases: Pick<UseCases, 'handleOrderPlaced' | 'reconcileOrders'>;
   config: Pick<
     Config,
@@ -32,6 +32,7 @@ export function startWorker({ infra, useCases, config, logger }: WorkerDeps): { 
     batchSize: config.OUTBOX_BATCH_SIZE,
     pollIntervalMs: config.OUTBOX_POLL_INTERVAL_MS,
     publishTimeoutMs: config.OUTBOX_PUBLISH_TIMEOUT_MS,
+    tracer: infra.telemetry.tracer,
   });
   relay.start();
 

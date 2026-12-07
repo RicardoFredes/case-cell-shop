@@ -4,6 +4,8 @@ import {
   context,
   type Histogram,
   type Meter,
+  propagation,
+  ROOT_CONTEXT,
   SpanKind,
   type Tracer,
   trace,
@@ -132,14 +134,20 @@ export class MemoryQueue implements Queue {
     // publisher's stack.
     await setImmediate();
     const { message, attempt } = delivery;
-    const span = this.tracer.startSpan(`queue.process ${message.type}`, {
-      kind: SpanKind.CONSUMER,
-      attributes: { 'messaging.message.id': message.id, 'message.type': message.type, attempt },
-    });
+    // Child of the request that caused the message, not of whatever ran before it in this process.
+    const parent = propagation.extract(ROOT_CONTEXT, message.traceContext ?? {});
+    const span = this.tracer.startSpan(
+      `queue.process ${message.type}`,
+      {
+        kind: SpanKind.CONSUMER,
+        attributes: { 'messaging.message.id': message.id, 'message.type': message.type, attempt },
+      },
+      parent,
+    );
     const startedAt = performance.now();
     let outcome: DeliveryOutcome = 'processed';
     try {
-      await context.with(trace.setSpan(context.active(), span), () => this.handler?.(message, { attempt }));
+      await context.with(trace.setSpan(parent, span), () => this.handler?.(message, { attempt }));
     } catch (err) {
       recordError(span, err);
       outcome = await this.handleFailure(delivery, err);

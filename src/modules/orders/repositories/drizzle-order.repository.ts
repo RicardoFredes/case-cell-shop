@@ -285,6 +285,7 @@ export class DrizzleOrderRepository implements OrderRepository {
         aggregateId: order.orderId,
         payload: event,
         correlationId: order.correlationId,
+        traceContext: order.traceContext ?? null,
       });
 
       return {

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { Counter, Meter, Tracer } from '@opentelemetry/api';
+import { type Counter, context, type Meter, propagation, type Tracer } from '@opentelemetry/api';
 import type { ErpProduct, ErpService } from '@/infra/erp/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import {
@@ -136,6 +136,7 @@ export class PlaceOrderUseCase {
         currency: 'BRL',
         items: priced,
         correlationId,
+        traceContext: activeTraceContext(),
       });
     } catch (err) {
       if (err instanceof IdempotencyKeyReusedError) {
@@ -232,6 +233,13 @@ export class PlaceOrderUseCase {
     }
     return priced;
   }
+}
+
+/** The active trace as W3C headers, or `undefined` when there is none to continue. */
+function activeTraceContext(): Record<string, string> | undefined {
+  const carrier: Record<string, string> = {};
+  propagation.inject(context.active(), carrier);
+  return Object.keys(carrier).length > 0 ? carrier : undefined;
 }
 
 function checkoutOutcomeOf(err: unknown): CheckoutOutcome {
