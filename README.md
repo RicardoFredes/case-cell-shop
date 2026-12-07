@@ -9,11 +9,11 @@ Escolha um:
 
 | Comando | O que sobe | Precisa de |
 |---|---|---|
-| `pnpm install && pnpm dev` | API com tudo em memória (banco, cache e fila) | Node 26 e pnpm |
-| `make dev` | API na máquina + PostgreSQL no Docker | Node 26, pnpm e Docker |
+| `make up-lite` | API + PostgreSQL no Docker, com cache e fila em memória | Docker |
 | `make up-all` | Tudo no Docker: API, worker, PostgreSQL, Redis, RabbitMQ e Grafana | Docker |
 
-Use `nvm use` para ativar o Node do `.nvmrc`. A API sobe em **http://localhost:3000**, e a documentação
+Nenhum dos dois precisa de Node na máquina, e os dois já aplicam a seed. Para rodar com Node (modo watch),
+veja [docs/rodar.md](docs/rodar.md). A API sobe em **http://localhost:3000**, e a documentação
 interativa fica em **http://localhost:3000/docs**. `make down` derruba os containers.
 
 No `make up-all` também sobem o Grafana (http://localhost:3001), o RabbitMQ (http://localhost:15672,
@@ -76,7 +76,7 @@ Também há roteiros prontos para o REST Client do VS Code em [`http/`](http/).
 **Limitações:**
 - **Nota duplicada:** o ERP não deduplica pela referência externa. A janela de 30 s antes de reconciliar
   reduz o risco, mas uma nota emitida pelo ERP depois disso ainda pode duplicar.
-- **Fila em memória** (`pnpm dev` e `make dev`): o worker roda dentro da API e uma mensagem publicada se
+- **Fila em memória** (`make up-lite`, `make dev` e `pnpm dev`): o worker roda dentro da API e uma mensagem publicada se
   perde se o processo cair. Com RabbitMQ (`make up-all`), a fila é durável.
 - **Concorrência no PGlite:** ele atende uma conexão por vez. A prova real de concorrência roda em
   PostgreSQL (`TEST_DATABASE_URL`).
