@@ -1,16 +1,19 @@
-### Testes manuais da observabilidade: métricas (/metrics), traces (Jaeger) e logs com traceId
+### Testes manuais da observabilidade: métricas, logs e traces no Grafana
 #
 # Formato da extensão REST Client do VS Code (humao.rest-client): "Send Request" acima de cada bloco.
 # O fluxo do pedido em si está em orders-flow.http; aqui o foco é o que ele deixa medido e rastreado.
 #
 # Como subir (escolha um):
 #   - Tudo no Docker:  make up-obs   e, na primeira vez, make seed   (estoque de demonstração no PostgreSQL)
-#   - API local:       docker compose --profile observability up -d jaeger
-#                      OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 make dev
-# Jaeger: http://localhost:16686 (serviço case-cell-shop). Logs: make logs s=api (ou o terminal do make dev).
+#   - API local:       docker compose --profile observability up -d lgtm
+#                      OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 make dev   (só os traces chegam)
+# Grafana: http://localhost:3001, sem login.
+#   - Painel "CaseCellShop" (Dashboards): as métricas abaixo em gráfico, atualizado a cada 10 s.
+#   - Explore > Tempo > aba TraceQL: cole o trace id para abrir o trace daquela compra.
+#   - Explore > Loki: {service_name="case-cell-shop"} | trace_id="<id>" traz os logs da compra; o link
+#     "Trace" de cada linha abre o trace.
 #
-# Cada checkout manda um `traceparent` com um trace id fixo: cole o id em "Lookup by Trace ID" no Jaeger
-# para abrir o trace daquela compra, e procure o mesmo `traceId` nos logs.
+# Cada checkout manda um `traceparent` com um trace id fixo, para achar a compra no Tempo e no Loki.
 # As métricas são cumulativas desde o boot: compare os valores antes e depois de cada cenário.
 
 @baseUrl = http://localhost:3000
@@ -44,9 +47,9 @@ GET {{baseUrl}}/orders/{{compra.response.body.$.data.orderId}}/status
 ###   erp_client_duration_count{erp_operation="createInvoice",outcome="success"}
 ###   http_server_request_duration_count{...,http_route="/checkout",http_response_status_code="202"}
 ###   outbox_events_pending 0
-### No Jaeger, o trace 0b5e7a11ce00000000000000000000a1 traz, numa linha só: POST /checkout,
+### No Tempo, o trace 0b5e7a11ce00000000000000000000a1 traz, numa linha só: POST /checkout,
 ### checkout.place_order, erp.getProductsByIds, queue.process order.placed, orders.invoice e erp.createInvoice.
-### Nos logs, checkout.placed e order.invoiced trazem traceId 0b5e7a11ce00000000000000000000a1.
+### No Loki, checkout.placed e order.invoiced trazem trace_id 0b5e7a11ce00000000000000000000a1.
 GET {{baseUrl}}/metrics
 
 
@@ -130,7 +133,7 @@ GET {{baseUrl}}/orders/{{incerto.response.body.$.data.orderId}}/status
 ###   orders_invoicing_outcomes_total{outcome="uncertain"}
 ###   erp_client_duration_count{erp_operation="createInvoice",outcome="timeout"}
 ###   orders_reconciling 1
-### No Jaeger, o trace 0b5e7a11ce00000000000000000000a4 mostra o erp.createInvoice em erro, com ~3 s.
+### No Tempo, o trace 0b5e7a11ce00000000000000000000a4 mostra o erp.createInvoice em erro, com ~3 s.
 GET {{baseUrl}}/metrics
 
 ### 4.5 Roda a reconciliação agora: { "invoiced": 1, ... } (a nota já existia no ERP)
@@ -143,7 +146,7 @@ DELETE {{baseUrl}}/devtools/erp/faults
 ###   orders_reconciliation_outcomes_total{outcome="invoiced"}
 ###   erp_client_duration_count{erp_operation="findInvoiceByOrderId",outcome="success"}
 ###   orders_reconciling 0
-### No Jaeger, a reconciliação aparece como um trace próprio (orders.reconcile_cycle → orders.reconcile →
+### No Tempo, a reconciliação aparece como um trace próprio (orders.reconcile_cycle → orders.reconcile →
 ### erp.findInvoiceByOrderId): ela roda fora da request do checkout.
 GET {{baseUrl}}/metrics
 

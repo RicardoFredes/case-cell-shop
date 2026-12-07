@@ -42,7 +42,7 @@ export type Telemetry = {
 type TelemetryOptions = {
   serviceName: string;
   logger: Logger;
-  /** Base OTLP/HTTP URL (e.g. `http://jaeger:4318`); without it, traces are off. */
+  /** Base OTLP/HTTP URL (e.g. `http://lgtm:4318`); without it, traces are off. */
   otlpEndpoint?: string;
   /** Tests only: receives every span synchronously, in place of the OTLP export. */
   spanExporter?: SpanExporter;

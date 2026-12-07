@@ -17,7 +17,7 @@ dependências são instaladas e compiladas dentro da imagem.
 ```bash
 make up        # API + PostgreSQL + Redis (cache da vitrine)
 make seed      # estoque de demonstração (rode uma vez, com a API de pé)
-make up-obs    # API + PostgreSQL + Redis + Jaeger (traces em http://localhost:16686)
+make up-obs    # API + PostgreSQL + Redis + Grafana com métricas, logs e traces (http://localhost:3001)
 make down      # derruba os containers
 ```
 
@@ -70,7 +70,7 @@ Com a API de pé em `http://localhost:3000`:
 | `make` | Lista os atalhos do Makefile |
 | `make install` | Prepara o ambiente local |
 | `make dev` | Prepara o ambiente e roda a API em modo watch, com os logs formatados no terminal (`pino-pretty`, opções em `.pino-prettyrc`) |
-| `make up` / `make up-obs` | Sobe os containers (com ou sem Jaeger) |
+| `make up` / `make up-obs` | Sobe os containers (com ou sem a stack de observabilidade) |
 | `make db` | Sobe PostgreSQL e Redis, para a API rodando na máquina |
 | `make redis` | Sobe só o Redis e espera ficar healthy |
 | `make redis-cli` | Console do Redis |
@@ -635,8 +635,8 @@ Ligados por `OTEL_EXPORTER_OTLP_ENDPOINT` (OTLP/HTTP); sem a variável, o tracer
 do processo.
 
 ```bash
-make up-obs                       # API + PostgreSQL + Redis + Jaeger
-# faça um checkout e abra http://localhost:16686, serviço case-cell-shop
+make up-obs                       # API + PostgreSQL + Redis + Grafana (LGTM)
+# faça um checkout e abra http://localhost:3001: Explore > Tempo, serviço case-cell-shop
 ```
 
 O roteiro completo, com checkouts de trace id fixo, a leitura do `/metrics` e um faturamento incerto
@@ -644,7 +644,7 @@ resolvido pela reconciliação, está em [`http/observability.http`](http/observ
 
 - **Um trace por compra, do checkout ao ERP:** o checkout grava o trace ativo no evento do outbox
   (`trace_context`), o relay o copia para a mensagem e o consumer abre o span `queue.process order.placed`
-  como filho dele. No Jaeger, o `POST /checkout`, o `orders.invoice` do worker e o `erp.createInvoice`
+  como filho dele. No Tempo, o `POST /checkout`, o `orders.invoice` do worker e o `erp.createInvoice`
   aparecem na mesma linha, com o tempo que o evento esperou no outbox. Um `traceparent` recebido no header
   é continuado.
 - **Spans:** `checkout.place_order`, `products.list`, `erp.<operação>` (por fora das falhas simuladas, que
@@ -659,7 +659,36 @@ resolvido pela reconciliação, está em [`http/observability.http`](http/observ
 - export de métricas por OTLP: hoje só o scrape do Prometheus;
 - proteção do `/metrics`: fica aberto como o `/health`, para o scraper da rede interna. Exposto à internet,
   precisa de autenticação ou de ficar fora do ingress público;
-- dashboards. Os alertas sugeridos estão em [Operação](#operação).
+- persistência da stack: os dados do Grafana somem quando o container `lgtm` é recriado.
+
+### Grafana: métricas, logs e traces juntos
+
+O `make up-obs` sobe a imagem `grafana/otel-lgtm` (Grafana, Prometheus, Loki, Tempo e um OpenTelemetry
+Collector, já ligados entre si) em **http://localhost:3001**, sem login. A configuração versionada fica em
+[`observability/`](observability/) e nenhum código da API depende dela.
+
+| Sinal | Como chega | Onde ver |
+|---|---|---|
+| Métricas | O Prometheus faz scrape do `GET /metrics` da API a cada 5 s | Painel **CaseCellShop** |
+| Logs | O Collector lê o stdout da API nos arquivos de log do Docker (driver `json-file`) e manda para o Loki | Explore > Loki, `{service_name="case-cell-shop"}` |
+| Traces | A API manda por OTLP para o Collector, que entrega ao Tempo | Explore > Tempo, ou o link a partir de um log |
+
+- **Do gráfico ao trace:** no painel, um pico de latência ou de `uncertain` aponta o minuto; a linha "Logs"
+  (ou o Explore > Loki) mostra as linhas daquele momento, com `event`, `orderId` e `correlationId` como
+  campos; o link **Trace** de cada linha abre o trace no Tempo. No sentido contrário, um span no Tempo abre
+  os logs dele ("Logs for this span").
+- **Só as linhas da API:** o Collector lê os logs de todos os containers e guarda só o JSON com
+  `service: case-cell-shop`. O `traceId` e o `spanId` do log viram o trace do registro, e é isso que liga o
+  log ao Tempo. O formato do stdout não mudou: ele continua sendo o contrato dos alertas.
+- **Painel:** HTTP (taxa, 5xx e latência por rota), checkout e cache da vitrine por desfecho, ERP (p99 e
+  falhas por operação), worker, faturamento e reconciliação, backlog no banco e os logs `warn` ou piores.
+  Os eventos aparecem em barras por minuto.
+- **Com `make dev`** (API fora do Docker): `docker compose --profile observability up -d lgtm` e
+  `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 make dev` levam só os traces ao Grafana. O scrape e a
+  leitura dos logs pegam a API do compose.
+- **Em produção** cada peça seria um serviço próprio, com retenção e alta disponibilidade, ou uma plataforma
+  gerenciada (Grafana Cloud, Datadog). Para o Datadog, o Agent ocupa o lugar do Collector: recebe o OTLP,
+  lê o stdout dos containers e faz scrape do `/metrics`; a API não muda.
 
 ## Operação
 
@@ -701,6 +730,18 @@ o `/metrics`, e não na própria API. Exemplo com o Log Monitor do Datadog:
 | DLQ crescendo | métrica `dead_letter_messages` | Crescendo por 30 min | Mensagens pendentes sem ninguém olhando |
 
 O envio (Slack, PagerDuty, webhook) é configurado no próprio monitor.
+
+No `make up-obs`, estas regras já existem no Grafana (Alerting > Alert rules, pasta `CaseCellShop`), em
+[`observability/grafana/alerting/case-cell-shop.yaml`](observability/grafana/alerting/case-cell-shop.yaml),
+sem contact point. As de log rodam no Loki sobre o mesmo `event`. Além delas:
+
+| Alerta | Condição | Por quê |
+|---|---|---|
+| Outbox parado | `outbox_oldest_pending_age` acima de 30 s por 2 min | O relay publica em menos de 1 s: pedidos criados não chegam ao worker |
+| ERP em timeout | Mais de 10% das chamadas ao ERP em `timeout` por 5 min | Cada faturamento em timeout vira `RECONCILING` |
+| Pedidos incertos acumulando | `orders_reconciling` acima de 0 por 10 min | A reconciliação resolve em poucos ciclos; parado aí, o ERP está fora há tempo |
+
+Os limites são ponto de partida para a carga de demonstração; com tráfego real, calibre pelo histórico.
 
 **Nome de evento é contrato.** Os três eventos acima ficam em `ALERTABLE_LOG_EVENTS`
 (`src/shared/observability/log-events.ts`), e um teste fixa os nomes. Renomear um deles quebra o monitor em
