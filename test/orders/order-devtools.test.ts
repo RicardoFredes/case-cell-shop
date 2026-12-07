@@ -3,10 +3,11 @@ import { createTestApp } from '@test/helpers/app.js';
 import type { TestClient } from '@test/helpers/client.js';
 import { createTestDatabase } from '@test/helpers/database.js';
 import { seedProduct } from '@test/helpers/erp.js';
+import { seedMirror } from '@test/helpers/mirror.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
-import { productStock, seedStock, sellableStock } from '@/modules/inventory/index.js';
+import { productStock, sellableStock } from '@/modules/inventory/index.js';
 import { orders } from '@/modules/orders/index.js';
 
 const PRODUCT = seedProduct(2);
@@ -17,7 +18,7 @@ describe('PUT /devtools/orders/{orderId}/status', () => {
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [{ productId: PRODUCT.id, onHand: INITIAL_STOCK }]);
+    await seedMirror(database, [{ productId: PRODUCT.id, onHand: INITIAL_STOCK }]);
   });
   afterEach(() => database.close());
 

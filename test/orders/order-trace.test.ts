@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createTestApp } from '@test/helpers/app.js';
 import { createTestDatabase } from '@test/helpers/database.js';
 import { seedProduct } from '@test/helpers/erp.js';
+import { seedMirror } from '@test/helpers/mirror.js';
 import { createTestTelemetry } from '@test/helpers/telemetry.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
@@ -9,7 +10,6 @@ import { DrizzleDeadLetterStore } from '@/infra/database/dead-letter.store.js';
 import { OutboxRelay } from '@/infra/database/outbox-relay.js';
 import { FakeErpService, ObservedErpService } from '@/infra/erp/index.js';
 import { MemoryQueue } from '@/infra/queue/index.js';
-import { seedStock } from '@/modules/inventory/index.js';
 
 const PRODUCT = seedProduct(2);
 const TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
@@ -20,7 +20,7 @@ describe('order trace: checkout → outbox → queue → worker → ERP', () => 
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [{ productId: PRODUCT.id, onHand: 5 }]);
+    await seedMirror(database, [{ productId: PRODUCT.id, onHand: 5 }]);
   });
   afterEach(() => database.close());
 

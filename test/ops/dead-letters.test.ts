@@ -3,6 +3,7 @@ import { createTestApp } from '@test/helpers/app.js';
 import { createTestDatabase } from '@test/helpers/database.js';
 import { seedProduct } from '@test/helpers/erp.js';
 import { createTestLogger } from '@test/helpers/logger.js';
+import { seedMirror } from '@test/helpers/mirror.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
@@ -10,7 +11,6 @@ import { deadLetterMessages } from '@/infra/database/dead-letter.schema.js';
 import { DrizzleDeadLetterStore } from '@/infra/database/dead-letter.store.js';
 import { outboxEvents } from '@/infra/database/schema.js';
 import { MemoryQueue, type Queue } from '@/infra/queue/index.js';
-import { seedStock } from '@/modules/inventory/index.js';
 
 const PRODUCT = seedProduct(2);
 const PATH = '/devtools/ops/dead-letters';
@@ -22,7 +22,7 @@ describe('DLQ operations routes', () => {
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [{ productId: PRODUCT.id, onHand: 10 }]);
+    await seedMirror(database, [{ productId: PRODUCT.id, onHand: 10 }]);
   });
   afterEach(() => database.close());
 

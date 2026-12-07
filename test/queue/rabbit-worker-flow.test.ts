@@ -3,13 +3,13 @@ import { createTestApp } from '@test/helpers/app.js';
 import { createTestDatabase } from '@test/helpers/database.js';
 import { seedProduct } from '@test/helpers/erp.js';
 import { createTestLogger } from '@test/helpers/logger.js';
+import { seedMirror } from '@test/helpers/mirror.js';
 import { Connection } from 'rabbitmq-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
 import { DrizzleDeadLetterStore } from '@/infra/database/dead-letter.store.js';
 import { OutboxRelay } from '@/infra/database/outbox-relay.js';
 import { RabbitQueue, rabbitTopology } from '@/infra/queue/index.js';
-import { seedStock } from '@/modules/inventory/index.js';
 
 const RABBITMQ_URL = process.env.TEST_RABBITMQ_URL;
 const PRODUCT = seedProduct(2);
@@ -26,7 +26,7 @@ describe.runIf(RABBITMQ_URL)('checkout → outbox → RabbitMQ → worker', () =
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [{ productId: PRODUCT.id, onHand: 5 }]);
+    await seedMirror(database, [{ productId: PRODUCT.id, onHand: 5 }]);
     prefix = `test-${randomUUID()}`;
   });
 

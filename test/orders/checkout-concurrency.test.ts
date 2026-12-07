@@ -3,12 +3,13 @@ import { createTestApp } from '@test/helpers/app.js';
 import type { TestClient } from '@test/helpers/client.js';
 import { createPostgresTestDatabase, createTestDatabase } from '@test/helpers/database.js';
 import { seedProduct } from '@test/helpers/erp.js';
+import { seedMirror } from '@test/helpers/mirror.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
 import { outboxEvents } from '@/infra/database/schema.js';
 import { FakeErpService } from '@/infra/erp/index.js';
-import { productStock, seedStock, sellableStock } from '@/modules/inventory/index.js';
+import { productStock, sellableStock } from '@/modules/inventory/index.js';
 import { orders } from '@/modules/orders/index.js';
 
 const A = seedProduct(0);
@@ -63,7 +64,7 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
 
   it('never sells beyond the stock: 50 simultaneous checkouts for 5 units', async () => {
     // Arrange
-    await seedStock(database, [{ productId: A.id, onHand: 5 }]);
+    await seedMirror(database, [{ productId: A.id, onHand: 5 }]);
     const { client } = makeSut();
 
     // Act
@@ -82,7 +83,7 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
 
   it('handles (A, B) and (B, A) at the same time without deadlock or negative stock', async () => {
     // Arrange
-    await seedStock(database, [
+    await seedMirror(database, [
       { productId: A.id, onHand: 1 },
       { productId: B.id, onHand: 1 },
     ]);
@@ -100,7 +101,7 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
 
   it('creates one order for 20 simultaneous retries with the same Idempotency-Key', async () => {
     // Arrange
-    await seedStock(database, [{ productId: A.id, onHand: 5 }]);
+    await seedMirror(database, [{ productId: A.id, onHand: 5 }]);
     const { client } = makeSut();
 
     // Act

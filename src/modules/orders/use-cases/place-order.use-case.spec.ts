@@ -1,8 +1,7 @@
-import { makeErpProduct } from '@test/helpers/erp-product.js';
 import { createTestLogger } from '@test/helpers/logger.js';
 import { createTestTelemetry } from '@test/helpers/telemetry.js';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ErpService } from '@/infra/erp/index.js';
+import { describe, expect, it, vi } from 'vitest';
+import type { ProductPriceReader } from '@/modules/inventory/index.js';
 import {
   IdempotencyKeyReusedError,
   OutOfStockError,
@@ -15,10 +14,9 @@ import type {
   PlacedOrder,
   StoredOrder,
 } from '@/modules/orders/repositories/order.repository.js';
-import { TimeoutError } from '@/shared/async/with-timeout.js';
 import { type PlaceOrderInput, PlaceOrderUseCase } from './place-order.use-case.js';
 
-const ERP_TIMEOUT_MS = 100;
+const MAX_STALE_MS = 900_000;
 const ORDER_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const EVENT_ID = '3b241101-e2bb-4255-8caf-4136c566a962';
 const CORRELATION_ID = 'corr-1';
@@ -51,20 +49,21 @@ const makeStoredOrder = (overrides: Partial<StoredOrder> = {}): StoredOrder => (
 
 type SutTypes = {
   sut: PlaceOrderUseCase;
-  getProductsByIds: ReturnType<typeof vi.fn<ErpService['getProductsByIds']>>;
+  findPrices: ReturnType<typeof vi.fn<ProductPriceReader['findPrices']>>;
   findByIdempotencyKey: ReturnType<typeof vi.fn<OrderRepository['findByIdempotencyKey']>>;
   placeOrder: ReturnType<typeof vi.fn<OrderRepository['placeOrder']>>;
   lines: ReturnType<typeof createTestLogger>['lines'];
   metric: ReturnType<typeof createTestTelemetry>['metric'];
 };
 
+/** A mirror synced within the tolerance, holding the given prices. */
+const makePrices = (prices: Record<string, number> = { a: 4990, b: 8990 }) => ({
+  stale: false,
+  prices: new Map(Object.entries(prices)),
+});
+
 const makeSut = (): SutTypes => {
-  const getProductsByIds = vi
-    .fn<ErpService['getProductsByIds']>()
-    .mockResolvedValue([
-      makeErpProduct({ id: 'a', priceCents: 4990 }),
-      makeErpProduct({ id: 'b', priceCents: 8990 }),
-    ]);
+  const findPrices = vi.fn<ProductPriceReader['findPrices']>().mockResolvedValue(makePrices());
   const findByIdempotencyKey = vi.fn<OrderRepository['findByIdempotencyKey']>().mockResolvedValue(null);
   const placeOrder = vi
     .fn<OrderRepository['placeOrder']>()
@@ -72,27 +71,23 @@ const makeSut = (): SutTypes => {
   const { logger, lines } = createTestLogger();
   const { telemetry, metric } = createTestTelemetry();
   const sut = new PlaceOrderUseCase({
-    erp: { getProductsByIds },
+    prices: { findPrices },
     orders: { findByIdempotencyKey, placeOrder },
     logger,
-    erpTimeoutMs: ERP_TIMEOUT_MS,
+    maxStaleMs: MAX_STALE_MS,
     newId: () => ORDER_ID,
     meter: telemetry.meter,
     tracer: telemetry.tracer,
   });
-  return { sut, getProductsByIds, findByIdempotencyKey, placeOrder, lines, metric };
+  return { sut, findPrices, findByIdempotencyKey, placeOrder, lines, metric };
 };
 
 describe('PlaceOrderUseCase', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   describe('business rules', () => {
-    it('rejects a product missing in the ERP, pointing at its item, without placing the order', async () => {
+    it('rejects a product missing in the mirror, pointing at its item, without placing the order', async () => {
       // Arrange
-      const { sut, getProductsByIds, placeOrder } = makeSut();
-      getProductsByIds.mockResolvedValue([makeErpProduct({ id: 'a', priceCents: 4990 })]);
+      const { sut, findPrices, placeOrder } = makeSut();
+      findPrices.mockResolvedValue(makePrices({ a: 4990 }));
 
       // Act
       const promise = sut.execute(makePlaceOrderInput());
@@ -106,13 +101,10 @@ describe('PlaceOrderUseCase', () => {
       expect(placeOrder).not.toHaveBeenCalled();
     });
 
-    it('rejects with PriceChangedError when the ERP price differs from the one the customer saw', async () => {
+    it('rejects with PriceChangedError when the mirrored price differs from the one the customer saw', async () => {
       // Arrange
-      const { sut, getProductsByIds, placeOrder } = makeSut();
-      getProductsByIds.mockResolvedValue([
-        makeErpProduct({ id: 'a', priceCents: 4990 }),
-        makeErpProduct({ id: 'b', priceCents: 9990 }),
-      ]);
+      const { sut, findPrices, placeOrder } = makeSut();
+      findPrices.mockResolvedValue(makePrices({ a: 4990, b: 9990 }));
 
       // Act
       const promise = sut.execute(makePlaceOrderInput());
@@ -129,11 +121,8 @@ describe('PlaceOrderUseCase', () => {
 
     it('logs checkout.price_changed with the affected products', async () => {
       // Arrange
-      const { sut, getProductsByIds, lines } = makeSut();
-      getProductsByIds.mockResolvedValue([
-        makeErpProduct({ id: 'a', priceCents: 3990 }),
-        makeErpProduct({ id: 'b', priceCents: 8990 }),
-      ]);
+      const { sut, findPrices, lines } = makeSut();
+      findPrices.mockResolvedValue(makePrices({ a: 3990, b: 8990 }));
 
       // Act
       await sut.execute(makePlaceOrderInput()).catch(() => undefined);
@@ -169,9 +158,9 @@ describe('PlaceOrderUseCase', () => {
       return placeOrder.mock.calls[0]?.[0].requestHash;
     };
 
-    it('rejects a known key with a different body, without calling the ERP or placing the order', async () => {
+    it('rejects a known key with a different body, without reading prices or placing the order', async () => {
       // Arrange
-      const { sut, findByIdempotencyKey, getProductsByIds, placeOrder, lines } = makeSut();
+      const { sut, findByIdempotencyKey, findPrices, placeOrder, lines } = makeSut();
       findByIdempotencyKey.mockResolvedValue(makeStoredOrder());
 
       // Act
@@ -179,7 +168,7 @@ describe('PlaceOrderUseCase', () => {
 
       // Assert
       await expect(promise).rejects.toBeInstanceOf(IdempotencyKeyReusedError);
-      expect(getProductsByIds).not.toHaveBeenCalled();
+      expect(findPrices).not.toHaveBeenCalled();
       expect(placeOrder).not.toHaveBeenCalled();
       expect(lines).toContainEqual(
         expect.objectContaining({ level: 'warn', event: 'checkout.idempotency_key_reused' }),
@@ -202,10 +191,10 @@ describe('PlaceOrderUseCase', () => {
       );
     });
 
-    it('replays a known key with the same body, without calling the ERP or placing the order', async () => {
+    it('replays a known key with the same body, without reading prices or placing the order', async () => {
       // Arrange
       const requestHash = await requestHashOf(makePlaceOrderInput());
-      const { sut, findByIdempotencyKey, getProductsByIds, placeOrder, lines } = makeSut();
+      const { sut, findByIdempotencyKey, findPrices, placeOrder, lines } = makeSut();
       findByIdempotencyKey.mockResolvedValue(makeStoredOrder({ requestHash }));
 
       // Act
@@ -213,7 +202,7 @@ describe('PlaceOrderUseCase', () => {
 
       // Assert
       expect(result).toEqual({ order: makePlacedOrder(), replayed: true });
-      expect(getProductsByIds).not.toHaveBeenCalled();
+      expect(findPrices).not.toHaveBeenCalled();
       expect(placeOrder).not.toHaveBeenCalled();
       expect(lines).toContainEqual(
         expect.objectContaining({ level: 'info', event: 'checkout.replayed', orderId: ORDER_ID }),
@@ -274,72 +263,44 @@ describe('PlaceOrderUseCase', () => {
   });
 
   describe('dependency failures', () => {
-    it('fails with PricingUnavailableError (Retry-After 5) when the ERP fails, without placing the order', async () => {
+    it('fails with PricingUnavailableError (Retry-After 5) when the mirror is stale, without placing the order', async () => {
       // Arrange
-      const { sut, getProductsByIds, placeOrder, lines } = makeSut();
-      const erpError = new Error('ERP fora do ar');
-      getProductsByIds.mockRejectedValue(erpError);
+      const { sut, findPrices, placeOrder, lines } = makeSut();
+      findPrices.mockResolvedValue({ ...makePrices(), stale: true });
 
       // Act
       const promise = sut.execute(makePlaceOrderInput());
 
       // Assert
       await expect(promise).rejects.toBeInstanceOf(PricingUnavailableError);
-      await expect(promise).rejects.toMatchObject({
-        code: 'PRICING_UNAVAILABLE',
-        retryAfterSeconds: 5,
-        cause: erpError,
-      });
+      await expect(promise).rejects.toMatchObject({ code: 'PRICING_UNAVAILABLE', retryAfterSeconds: 5 });
       expect(placeOrder).not.toHaveBeenCalled();
       expect(lines).toContainEqual(
-        expect.objectContaining({ level: 'warn', event: 'checkout.pricing_unavailable' }),
+        expect.objectContaining({
+          level: 'warn',
+          event: 'checkout.pricing_unavailable',
+          reason: 'mirror_stale',
+        }),
       );
-    });
-
-    it('fails with PricingUnavailableError at the deadline and aborts the ERP call', async () => {
-      // Arrange
-      vi.useFakeTimers();
-      const { sut, getProductsByIds, placeOrder } = makeSut();
-      let erpSignal: AbortSignal | undefined;
-      getProductsByIds.mockImplementation((_ids, options) => {
-        erpSignal = options?.signal;
-        return new Promise(() => {});
-      });
-
-      // Act
-      const promise = sut.execute(makePlaceOrderInput());
-      const assertion = expect(promise).rejects.toMatchObject({
-        code: 'PRICING_UNAVAILABLE',
-        cause: expect.any(TimeoutError),
-      });
-      await vi.advanceTimersByTimeAsync(ERP_TIMEOUT_MS);
-
-      // Assert
-      await assertion;
-      expect(erpSignal?.aborted).toBe(true);
-      expect(placeOrder).not.toHaveBeenCalled();
     });
   });
 
   describe('edge cases', () => {
-    it('asks the ERP once for every product of the order', async () => {
+    it('reads the prices once for every product of the order, with the outage tolerance', async () => {
       // Arrange
-      const { sut, getProductsByIds } = makeSut();
+      const { sut, findPrices } = makeSut();
 
       // Act
       await sut.execute(makePlaceOrderInput());
 
       // Assert
-      expect(getProductsByIds).toHaveBeenCalledTimes(1);
-      expect(getProductsByIds).toHaveBeenCalledWith(
-        ['a', 'b'],
-        expect.objectContaining({ signal: expect.any(AbortSignal) }),
-      );
+      expect(findPrices).toHaveBeenCalledTimes(1);
+      expect(findPrices).toHaveBeenCalledWith(['a', 'b'], MAX_STALE_MS);
     });
   });
 
   describe('happy path', () => {
-    it('places the order with the ERP price, the generated id, the summed total, the correlationId and the trace', async () => {
+    it('places the order with the mirrored price, the generated id, the summed total, the correlationId and the trace', async () => {
       // Arrange
       const { sut, placeOrder } = makeSut();
 
@@ -388,21 +349,10 @@ describe('PlaceOrderUseCase', () => {
     it.each<[string, (sut: SutTypes) => void]>([
       [
         'pricing_unavailable',
-        ({ getProductsByIds }) => getProductsByIds.mockRejectedValue(new Error('fora')),
+        ({ findPrices }) => findPrices.mockResolvedValue({ ...makePrices(), stale: true }),
       ],
-      [
-        'product_not_found',
-        ({ getProductsByIds }) =>
-          getProductsByIds.mockResolvedValue([makeErpProduct({ id: 'a', priceCents: 4990 })]),
-      ],
-      [
-        'price_changed',
-        ({ getProductsByIds }) =>
-          getProductsByIds.mockResolvedValue([
-            makeErpProduct({ id: 'a', priceCents: 5990 }),
-            makeErpProduct({ id: 'b', priceCents: 8990 }),
-          ]),
-      ],
+      ['product_not_found', ({ findPrices }) => findPrices.mockResolvedValue(makePrices({ a: 4990 }))],
+      ['price_changed', ({ findPrices }) => findPrices.mockResolvedValue(makePrices({ a: 5990, b: 8990 }))],
       [
         'out_of_stock',
         ({ placeOrder }) => placeOrder.mockRejectedValue(new OutOfStockError([{ index: 0, productId: 'a' }])),

@@ -3,10 +3,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createTestApp } from '@test/helpers/app.js';
 import { createTestDatabase } from '@test/helpers/database.js';
 import { seedProduct } from '@test/helpers/erp.js';
+import { seedMirror } from '@test/helpers/mirror.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
 import { FakeErpService } from '@/infra/erp/index.js';
-import { seedStock } from '@/modules/inventory/index.js';
 
 const PRODUCT = seedProduct(2);
 const ERP_STOCK = 100;
@@ -27,7 +27,7 @@ describe('reconciliation and ERP stock: overlapping cycles', () => {
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [{ productId: PRODUCT.id, onHand: ERP_STOCK }]);
+    await seedMirror(database, [{ productId: PRODUCT.id, onHand: ERP_STOCK }]);
   });
   afterEach(() => database.close());
 

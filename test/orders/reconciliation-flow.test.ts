@@ -3,12 +3,13 @@ import { createTestApp } from '@test/helpers/app.js';
 import { createTestDatabase } from '@test/helpers/database.js';
 import { seedProduct } from '@test/helpers/erp.js';
 import { createTestLogger } from '@test/helpers/logger.js';
+import { seedMirror } from '@test/helpers/mirror.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
 import { outboxEvents } from '@/infra/database/schema.js';
 import { ErpFaultSettings, ErpHeldCalls, FakeErpService, UnstableErpService } from '@/infra/erp/index.js';
-import { productStock, seedStock } from '@/modules/inventory/index.js';
+import { productStock } from '@/modules/inventory/index.js';
 import type { ReconciliationSummary } from '@/modules/orders/index.js';
 
 const PRODUCT = seedProduct(2);
@@ -22,7 +23,7 @@ describe('reconciliation flow: uncertain invoice → devtools cycle → final st
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [{ productId: PRODUCT.id, onHand: INITIAL_STOCK }]);
+    await seedMirror(database, [{ productId: PRODUCT.id, onHand: INITIAL_STOCK }]);
   });
   afterEach(() => database.close());
 

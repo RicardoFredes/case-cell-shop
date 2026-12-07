@@ -3,16 +3,16 @@ import { createTestApp } from '@test/helpers/app.js';
 import type { TestClient } from '@test/helpers/client.js';
 import { createTestDatabase } from '@test/helpers/database.js';
 import { makeErpDouble, seedProduct } from '@test/helpers/erp.js';
+import { seedMirror } from '@test/helpers/mirror.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
 import { outboxEvents } from '@/infra/database/schema.js';
 import { type ErpService, FakeErpService } from '@/infra/erp/index.js';
-import { productStock, seedStock, sellableStock } from '@/modules/inventory/index.js';
+import { productStock, productSyncState, sellableStock } from '@/modules/inventory/index.js';
 
 const IN_STOCK = seedProduct(0);
 const SOLD_OUT = seedProduct(1);
-const ERP_TIMEOUT_MS = 30;
 
 type CheckoutItem = { productId: string; quantity: number; expectedUnitPriceCents: number };
 type CheckoutBody = {
@@ -33,15 +33,22 @@ describe('POST /checkout', () => {
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [
+    await seedMirror(database, [
       { productId: IN_STOCK.id, onHand: 5 },
       { productId: SOLD_OUT.id, onHand: 0 },
     ]);
   });
   afterEach(() => database.close());
 
-  const makeSut = (overrides: { erp?: ErpService } = {}) =>
-    createTestApp({ database, erpPricingTimeoutMs: ERP_TIMEOUT_MS, ...overrides });
+  const makeSut = (overrides: { erp?: ErpService } = {}) => createTestApp({ database, ...overrides });
+
+  /** The fake ERP holding the same stock the mirror was seeded with, so a sync changes only what the test changed. */
+  const makeErp = () => {
+    const erp = new FakeErpService();
+    erp.updateProduct(IN_STOCK.id, { stockOnHand: 5 });
+    erp.updateProduct(SOLD_OUT.id, { stockOnHand: 0 });
+    return erp;
+  };
 
   /** A fresh Idempotency-Key per call unless the test fixes one; `null` sends no header at all. */
   const postCheckout = (
@@ -103,7 +110,7 @@ describe('POST /checkout', () => {
   });
 
   describe('business rules', () => {
-    it('returns 422 PRODUCT_NOT_FOUND for a product the ERP does not know', async () => {
+    it('returns 422 PRODUCT_NOT_FOUND for a product the mirror does not have', async () => {
       // Arrange
       const { client } = makeSut();
 
@@ -147,11 +154,27 @@ describe('POST /checkout', () => {
       expect(await availableOf(IN_STOCK.id)).toBe(5);
     });
 
-    it('returns 409 PRICE_CHANGED when the ERP price changed after the customer saw it', async () => {
+    it('returns 409 OUT_OF_STOCK once a sync mirrors the stock the ERP lowered to zero', async () => {
       // Arrange
-      const erp = new FakeErpService();
+      const erp = makeErp();
+      const { client, useCases } = makeSut({ erp });
+      erp.updateProduct(IN_STOCK.id, { stockOnHand: 0 });
+      await useCases.syncProducts.runOnce();
+
+      // Act
+      const res = await postCheckout(client, { items: [makeCheckoutItem()] });
+
+      // Assert
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ code: 'OUT_OF_STOCK' });
+    });
+
+    it('returns 409 PRICE_CHANGED once a sync mirrors the price the ERP changed after the customer saw it', async () => {
+      // Arrange
+      const erp = makeErp();
+      const { client, useCases } = makeSut({ erp });
       erp.updateProduct(IN_STOCK.id, { priceCents: IN_STOCK.priceCents + 1000 });
-      const { client } = makeSut({ erp });
+      await useCases.syncProducts.runOnce();
 
       // Act
       const res = await postCheckout(client, { items: [makeCheckoutItem()] });
@@ -263,14 +286,10 @@ describe('POST /checkout', () => {
   });
 
   describe('dependency failures', () => {
-    it('returns 503 PRICING_UNAVAILABLE with Retry-After when the ERP fails', async () => {
+    it('returns 503 PRICING_UNAVAILABLE with Retry-After when no product sync succeeded within the tolerance', async () => {
       // Arrange
-      const erp = makeErpDouble({
-        getProductsByIds: async () => {
-          throw new Error('ERP fora do ar');
-        },
-      });
-      const { client } = makeSut({ erp });
+      await database.db.delete(productSyncState);
+      const { client } = makeSut();
 
       // Act
       const res = await postCheckout(client, { items: [makeCheckoutItem()] });
@@ -282,17 +301,24 @@ describe('POST /checkout', () => {
       expect(await availableOf(IN_STOCK.id)).toBe(5);
     });
 
-    it('returns 503 at the configured deadline when the ERP never answers', async () => {
+    it('keeps selling with the mirrored price while the ERP is down', async () => {
       // Arrange
-      const erp = makeErpDouble({ getProductsByIds: () => new Promise(() => {}) });
+      const down = async () => {
+        throw new Error('ERP fora do ar');
+      };
+      const erp = makeErpDouble({
+        listProducts: down,
+        listProductsUpdatedSince: down,
+        getProductsByIds: down,
+      });
       const { client } = makeSut({ erp });
 
       // Act
       const res = await postCheckout(client, { items: [makeCheckoutItem()] });
 
       // Assert
-      expect(res.status).toBe(503);
-      expect(res.body).toMatchObject({ code: 'PRICING_UNAVAILABLE' });
+      expect(res.status).toBe(202);
+      expect(res.body.data.totalCents).toBe(2 * IN_STOCK.priceCents);
     });
   });
 
@@ -300,9 +326,10 @@ describe('POST /checkout', () => {
     it('accepts the order again once the customer confirms the new price', async () => {
       // Arrange
       const newPrice = IN_STOCK.priceCents + 1000;
-      const erp = new FakeErpService();
+      const erp = makeErp();
+      const { client, useCases } = makeSut({ erp });
       erp.updateProduct(IN_STOCK.id, { priceCents: newPrice });
-      const { client } = makeSut({ erp });
+      await useCases.syncProducts.runOnce();
       const refused = await postCheckout(client, { items: [makeCheckoutItem()] });
 
       // Act
@@ -314,6 +341,19 @@ describe('POST /checkout', () => {
       expect(refused.status).toBe(409);
       expect(res.status).toBe(202);
       expect(res.body.data.totalCents).toBe(2 * newPrice);
+    });
+
+    it('keeps the units of pending orders reserved when a sync writes the stock again', async () => {
+      // Arrange
+      const erp = makeErp();
+      const { client, useCases } = makeSut({ erp });
+      await postCheckout(client, { items: [makeCheckoutItem({ quantity: 2 })] });
+
+      // Act
+      await useCases.syncProducts.runOnce();
+
+      // Assert
+      expect(await availableOf(IN_STOCK.id)).toBe(3);
     });
 
     it('sells the exact remaining stock and refuses the next unit', async () => {

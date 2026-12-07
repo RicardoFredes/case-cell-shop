@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { type Counter, context, type Meter, propagation, type Tracer } from '@opentelemetry/api';
-import type { ErpProduct, ErpService } from '@/infra/erp/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
+import type { ProductPriceReader } from '@/modules/inventory/index.js';
 import {
   IdempotencyKeyReusedError,
   type OrderItemRef,
@@ -16,7 +16,6 @@ import type {
   OrderRepository,
   PlaceOrderResult,
 } from '@/modules/orders/repositories/order.repository.js';
-import { TimeoutError, withTimeout } from '@/shared/async/with-timeout.js';
 import { noopMeter, noopTracer } from '@/shared/observability/noop.js';
 import { withSpan } from '@/shared/observability/with-span.js';
 
@@ -36,10 +35,12 @@ export type PlaceOrderInput = {
 };
 
 type PlaceOrderDeps = {
-  erp: Pick<ErpService, 'getProductsByIds'>;
+  /** The store's mirror of the ERP prices, kept by the product sync. */
+  prices: ProductPriceReader;
   orders: Pick<OrderRepository, 'findByIdempotencyKey' | 'placeOrder'>;
   logger: Logger;
-  erpTimeoutMs: number;
+  /** Time without a successful product sync after which the mirror is too old to sell on. */
+  maxStaleMs: number;
   /** Defaults to `randomUUID`. The id exists before the transaction, which idempotency relies on. */
   newId?: () => string;
   meter?: Meter;
@@ -58,32 +59,33 @@ type CheckoutOutcome =
   | 'error';
 
 /**
- * Confirms the price at the source (ERP, never the cache), compares it with what the customer saw, and
- * reserves stock while writing the `PENDING` order in a single transaction. The ERP is called outside the
- * transaction and with a timeout.
+ * Reads the price from the store's mirror of the ERP (never the cache, never the ERP itself), compares it
+ * with what the customer saw, and reserves stock while writing the `PENDING` order in a single
+ * transaction. No ERP call: checkout neither depends on the ERP being up nor adds load to it. The price
+ * may be as old as one sync interval; the ERP has the last word when it invoices the order.
  */
 export class PlaceOrderUseCase {
-  private readonly erp: PlaceOrderDeps['erp'];
+  private readonly prices: ProductPriceReader;
   private readonly orders: PlaceOrderDeps['orders'];
   private readonly logger: Logger;
-  private readonly erpTimeoutMs: number;
+  private readonly maxStaleMs: number;
   private readonly newId: () => string;
   private readonly tracer: Tracer;
   private readonly results: Counter;
 
   constructor({
-    erp,
+    prices,
     orders,
     logger,
-    erpTimeoutMs,
+    maxStaleMs,
     newId = randomUUID,
     meter = noopMeter,
     tracer = noopTracer,
   }: PlaceOrderDeps) {
-    this.erp = erp;
+    this.prices = prices;
     this.orders = orders;
     this.logger = logger;
-    this.erpTimeoutMs = erpTimeoutMs;
+    this.maxStaleMs = maxStaleMs;
     this.newId = newId;
     this.tracer = tracer;
     this.results = meter.createCounter('checkout.results', { description: 'Checkouts por desfecho' });
@@ -110,7 +112,7 @@ export class PlaceOrderUseCase {
   private async place({ idempotencyKey, items, correlationId }: PlaceOrderInput): Promise<PlaceOrderResult> {
     const requestHash = hashRequest(items);
 
-    // Fast path for sequential retries: no ERP call and no transaction. Concurrent retries can all miss
+    // Fast path for sequential retries: no price read and no transaction. Concurrent retries can all miss
     // here; the unique key inside `placeOrder` settles those.
     const existing = await this.orders.findByIdempotencyKey(idempotencyKey);
     if (existing) {
@@ -120,8 +122,7 @@ export class PlaceOrderUseCase {
       return { order, replayed: true };
     }
 
-    const products = await this.fetchCurrentPrices(items.map((item) => item.productId));
-    const priced = this.priceItems(items, new Map(products.map((product) => [product.id, product])));
+    const priced = this.priceItems(items, await this.readPrices(items.map((item) => item.productId)));
 
     const totalCents = priced.reduce((sum, item) => sum + item.quantity * item.unitPriceCents, 0);
     const orderId = this.newId();
@@ -177,50 +178,46 @@ export class PlaceOrderUseCase {
     this.logger.info({ event: 'checkout.replayed', orderId }, 'checkout repetido devolve o pedido já criado');
   }
 
-  /** One ERP call for all items, outside the transaction and with a deadline. */
-  private async fetchCurrentPrices(productIds: string[]): Promise<ErpProduct[]> {
-    try {
-      return await withTimeout((signal) => this.erp.getProductsByIds(productIds, { signal }), {
-        ms: this.erpTimeoutMs,
-        operation: 'erp.getProductsByIds',
-      });
-    } catch (err) {
-      const reason = err instanceof TimeoutError ? 'timeout' : 'error';
+  /** One read for all items, outside the reservation transaction. */
+  private async readPrices(productIds: string[]): Promise<Map<string, number>> {
+    const { stale, prices } = await this.prices.findPrices(productIds, this.maxStaleMs);
+    if (stale) {
       this.logger.warn(
-        { event: 'checkout.pricing_unavailable', reason, err },
-        'ERP indisponível para confirmar preços',
+        { event: 'checkout.pricing_unavailable', reason: 'mirror_stale' },
+        'sem sync com o ERP além da tolerância; checkout recusado',
       );
-      throw new PricingUnavailableError(err);
+      throw new PricingUnavailableError();
     }
+    return prices;
   }
 
-  /** A missing product or a price different from what the customer saw stops checkout before touching the database. */
-  private priceItems(items: PlaceOrderItemInput[], products: Map<string, ErpProduct>): NewOrderItem[] {
+  /** A missing product or a price different from what the customer saw stops checkout before the reservation. */
+  private priceItems(items: PlaceOrderItemInput[], prices: Map<string, number>): NewOrderItem[] {
     const missing: OrderItemRef[] = [];
     const changes: PriceChange[] = [];
     const priced: NewOrderItem[] = [];
 
     items.forEach((item, index) => {
-      const product = products.get(item.productId);
-      if (!product) {
+      const unitPriceCents = prices.get(item.productId);
+      if (unitPriceCents === undefined) {
         missing.push({ index, productId: item.productId });
         return;
       }
-      if (product.priceCents !== item.expectedUnitPriceCents) {
+      if (unitPriceCents !== item.expectedUnitPriceCents) {
         changes.push({
           index,
           productId: item.productId,
           expectedUnitPriceCents: item.expectedUnitPriceCents,
-          currentUnitPriceCents: product.priceCents,
+          currentUnitPriceCents: unitPriceCents,
         });
       }
-      priced.push({ productId: item.productId, quantity: item.quantity, unitPriceCents: product.priceCents });
+      priced.push({ productId: item.productId, quantity: item.quantity, unitPriceCents });
     });
 
     if (missing.length > 0) {
       this.logger.info(
         { event: 'checkout.product_not_found', productIds: missing.map((item) => item.productId) },
-        'checkout com produto inexistente no ERP',
+        'checkout com produto que a loja não tem no espelho do ERP',
       );
       throw new ProductNotFoundError(missing);
     }

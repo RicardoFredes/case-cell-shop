@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { createTestApp } from '@test/helpers/app.js';
 import type { TestClient } from '@test/helpers/client.js';
 import { createTestDatabase } from '@test/helpers/database.js';
+import { seedMirror } from '@test/helpers/mirror.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
 import { CATALOG_SEED } from '@/infra/erp/index.js';
-import { seedStock } from '@/modules/inventory/index.js';
 import { orders } from '@/modules/orders/index.js';
 
 const PRODUCT = CATALOG_SEED[0];
@@ -22,7 +22,7 @@ describe('GET /orders/{orderId}/status', () => {
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [{ productId: PRODUCT.id, onHand: 5 }]);
+    await seedMirror(database, [{ productId: PRODUCT.id, onHand: 5 }]);
   });
   afterEach(() => database.close());
 

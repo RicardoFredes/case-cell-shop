@@ -32,7 +32,6 @@ type UseCasesSources = {
   config: Pick<
     Config,
     | 'ERP_CATALOG_TIMEOUT_MS'
-    | 'ERP_PRICING_TIMEOUT_MS'
     | 'ERP_INVOICE_TIMEOUT_MS'
     | 'ERP_LOOKUP_TIMEOUT_MS'
     | 'RECONCILIATION_BATCH_SIZE'
@@ -57,12 +56,10 @@ export type UseCasesDeps = {
   meter: Meter;
   tracer: Tracer;
   db: AppDatabase;
-  /** Source of truth for catalog and price; every module that talks to the ERP shares this instance. */
+  /** Owner of catalog, price and stock; every module that talks to the ERP shares this instance. */
   erp: ErpService;
   /** Storefront deadline for reading the ERP catalog. The default lives only in `config.ts`. */
   erpCatalogTimeoutMs: number;
-  /** Checkout deadline for confirming prices in the ERP. The default lives only in `config.ts`. */
-  erpPricingTimeoutMs: number;
   /** Worker deadline for the ERP to issue the invoice. The default lives only in `config.ts`. */
   erpInvoiceTimeoutMs: number;
   /** Reconciliation deadline for the ERP to say whether an order has an invoice. */
@@ -102,7 +99,6 @@ export function useCasesDepsFrom({ config, infra, logger }: UseCasesSources): Us
     db: infra.database.db,
     erp: infra.erp,
     erpCatalogTimeoutMs: config.ERP_CATALOG_TIMEOUT_MS,
-    erpPricingTimeoutMs: config.ERP_PRICING_TIMEOUT_MS,
     erpInvoiceTimeoutMs: config.ERP_INVOICE_TIMEOUT_MS,
     erpLookupTimeoutMs: config.ERP_LOOKUP_TIMEOUT_MS,
     reconciliation: {
@@ -166,13 +162,14 @@ export function createUseCases(deps: UseCasesDeps, { databaseGauges = true }: Cr
     tracer,
   });
 
-  // Checkout: price confirmed in the ERP; stock reservation and order in a single orders-module transaction.
+  // Checkout: price read from the mirror through the ProductPriceReader port, implemented by inventory;
+  // stock reservation and order in a single orders-module transaction. No ERP call.
   const orders = new DrizzleOrderRepository(db);
   const placeOrder = new PlaceOrderUseCase({
-    erp,
+    prices: stock,
     orders,
     logger,
-    erpTimeoutMs: deps.erpPricingTimeoutMs,
+    maxStaleMs: deps.erpOutageToleranceMs,
     meter,
     tracer,
   });

@@ -66,9 +66,12 @@ export class PriceChangedError extends AppError {
   }
 }
 
-/** The ERP (source of price) failed or timed out; checkout never charges a price it has not confirmed. */
+/**
+ * The store's copy of the ERP prices is too old to sell on (no product sync succeeded within the outage
+ * tolerance); checkout never charges a price it cannot stand behind.
+ */
 export class PricingUnavailableError extends AppError {
-  constructor(cause: unknown) {
+  constructor(cause?: unknown) {
     super('Não foi possível confirmar os preços agora. Tente novamente em instantes.', {
       code: 'PRICING_UNAVAILABLE',
       status: 503,
