@@ -13,6 +13,7 @@ import {
 import fastq, { type queueAsPromised } from 'fastq';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import { backoffDelayMs } from '@/shared/async/backoff.js';
+import { ALERTABLE_LOG_EVENTS } from '@/shared/observability/log-events.js';
 import { noopMeter, noopTracer } from '@/shared/observability/noop.js';
 import { recordError } from '@/shared/observability/with-span.js';
 import type { DeadLetterReason, DeadLetterStore } from './dead-letter.js';
@@ -205,7 +206,7 @@ export class MemoryQueue implements Queue {
       await this.deadLetters.save({ message, attempts: attempt, reason, lastError });
       this.logger.error(
         {
-          event: 'queue.dead_lettered',
+          event: ALERTABLE_LOG_EVENTS.deadLettered,
           messageId: message.id,
           type: message.type,
           correlationId: message.correlationId,
@@ -218,7 +219,14 @@ export class MemoryQueue implements Queue {
     } catch (saveErr) {
       // Last resort: the whole message goes to the log so it can still be recovered by hand.
       this.logger.fatal(
-        { event: 'queue.dead_letter_failed', message, attempts: attempt, reason, lastError, err: saveErr },
+        {
+          event: ALERTABLE_LOG_EVENTS.deadLetterFailed,
+          message,
+          attempts: attempt,
+          reason,
+          lastError,
+          err: saveErr,
+        },
         'falha ao gravar mensagem na DLQ; mensagem só no log',
       );
     }

@@ -56,7 +56,8 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
    laço dentro de uma requisição HTTP.
 5. **Timeout não é falha.** Estado incerto vai para `RECONCILING`, nunca direto para `FAILED`.
 6. **Fluxo novo nasce observável:** log estruturado com `event` (e, depois do prompt de observabilidade,
-   métrica e span).
+   métrica e span). Os eventos em `ALERTABLE_LOG_EVENTS` (`src/shared/observability/log-events.ts`) são
+   contrato dos alertas: renomear exige atualizar a tabela de alertas do README e `BREAKING CHANGE` no commit.
 7. **Mudança de comportamento vem com teste** no mesmo commit. Concorrência se testa com concorrência real.
 8. **Contrato primeiro:** toda rota é declarada com schema zod/OpenAPI, e todo erro sai como Problem Details (RFC 9457).
    Em `http/`, o schema do recurso, o contrato (`createRoute`) e o handler ficam em arquivos separados

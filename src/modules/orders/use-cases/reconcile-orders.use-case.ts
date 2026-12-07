@@ -7,6 +7,7 @@ import type {
 } from '@/modules/orders/repositories/order.repository.js';
 import { backoffDelayMs } from '@/shared/async/backoff.js';
 import { TimeoutError, withTimeout } from '@/shared/async/with-timeout.js';
+import { ALERTABLE_LOG_EVENTS } from '@/shared/observability/log-events.js';
 import { noopMeter, noopTracer } from '@/shared/observability/noop.js';
 import { withSpan } from '@/shared/observability/with-span.js';
 
@@ -205,7 +206,7 @@ export class ReconcileOrdersUseCase {
 
     if (attempt < maxAttempts) return 'retried';
     logger.error(
-      { event: 'order.reconciliation_exhausted', orderId, attempt },
+      { event: ALERTABLE_LOG_EVENTS.reconciliationExhausted, orderId, attempt },
       'tentativas de reconciliação esgotadas sem confirmação do ERP; pedido precisa de operação',
     );
     return 'exhausted';
