@@ -72,13 +72,13 @@ services:
       - app-network
 
   # ==========================================
-  # OBSERVABILITY (optional: --profile observability)
+  # OBSERVABILITY (optional: --profile observability; --profile full brings it with the queue)
   # ==========================================
   # Grafana + Prometheus (metrics) + Loki (logs) + Tempo (traces) + OpenTelemetry Collector, already wired
   # together. For development and demos: data lives in the container and is lost when it is recreated.
   lgtm:
     image: grafana/otel-lgtm:0.42.0
-    profiles: ["observability"]
+    profiles: ["full", "observability"]
     ports:
       - "3001:3000" # Grafana (host 3000 is the API)
       - "4318:4318" # OTLP HTTP: traces from the API (same exporter works with Datadog)

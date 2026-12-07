@@ -19,6 +19,7 @@ make up        # API + PostgreSQL + Redis (cache da vitrine)
 make seed      # estoque de demonstração (rode uma vez, com a API de pé)
 make up-obs    # API + PostgreSQL + Redis + Grafana com métricas, logs e traces (http://localhost:3001)
 make up-queue  # API + worker + PostgreSQL + Redis + RabbitMQ (UI em http://localhost:15672, guest/guest)
+make up-all    # tudo: fila, worker e Grafana juntos, já com a seed aplicada
 make down      # derruba os containers
 ```
 
@@ -78,6 +79,7 @@ Com a API de pé em `http://localhost:3000`:
 | `make dev` | Prepara o ambiente e roda a API em modo watch, com os logs formatados no terminal (`pino-pretty`, opções em `.pino-prettyrc`) |
 | `make up` / `make up-obs` | Sobe os containers (com ou sem a stack de observabilidade) |
 | `make up-queue` | Sobe também o RabbitMQ e o worker em container próprio (`--scale worker=2` para duas réplicas) |
+| `make up-all` | Sobe tudo (`--profile full`: API, worker, PostgreSQL, Redis, RabbitMQ e Grafana), espera os containers ficarem healthy e aplica a seed (idempotente) |
 | `make rabbitmq` | Sobe só o RabbitMQ, para rodar `pnpm dev` e `pnpm worker` na máquina com `RABBITMQ_URL` no `.env` |
 | `make db` | Sobe PostgreSQL e Redis, para a API rodando na máquina |
 | `make redis` | Sobe só o Redis e espera ficar healthy |
