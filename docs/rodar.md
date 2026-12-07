@@ -119,7 +119,7 @@ rejeita por saldo o que o outro vendeu. Um banco local com pedidos em aberto de 
 | `make ps` / `make psql` | Status dos containers / console do PostgreSQL |
 | `make down` / `make clean` | Derruba os containers (o `clean` também apaga os volumes) |
 | `pnpm test` | Testes (vitest): unidade e integração |
-| `pnpm test:unit` / `pnpm test:integration` | Só unidade (`src/**/*.spec.ts`) / só integração (`test/**/*.test.ts`) |
+| `pnpm test:unit` / `pnpm test:integration` | Só unidade (`src/**/*.spec.ts`) / só integração (`test/integration/**/*.test.ts`) |
 | `TEST_REDIS_URL=redis://localhost:6379 pnpm test` | Roda também o contrato `Cache` e a vitrine contra um Redis real (as keys dos testes usam um prefixo próprio) |
 | `TEST_RABBITMQ_URL=amqp://guest:guest@localhost:5672 pnpm test` | Roda também a `RabbitQueue` e o fluxo API → RabbitMQ → worker contra um broker real (cada teste usa filas com prefixo próprio e as apaga no fim) |
 | `TEST_DATABASE_URL=... pnpm test` | Roda também as suítes em PostgreSQL real (concorrência do checkout). Use um banco só de testes: a suíte apaga as tabelas |

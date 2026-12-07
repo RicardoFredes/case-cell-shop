@@ -13,7 +13,7 @@ Copilot, Gemini) e para pessoas. A decisão de onde cada teste fica está em `pr
 | Tipo | Onde | O que é |
 |---|---|---|
 | Unidade | `src/**/<arquivo>.spec.ts`, ao lado do arquivo testado | Uma classe ou função isolada, com dublês. Sem app HTTP, banco, rede, arquivo ou `process.env`. |
-| Integração | `test/<área>/*.test.ts` (`test/http/`, `test/products/`...) | Atravessa camadas: requisições pelo `client` do `createTestApp`, SQL real no PGlite ou no PostgreSQL. |
+| Integração | `test/integration/<área>/*.test.ts` (`test/integration/http/`, `test/integration/products/`...) | Atravessa camadas: requisições pelo `client` do `createTestApp`, SQL real no PGlite ou no PostgreSQL. |
 | Helpers | `test/helpers/` | `createTestApp`, `createTestClient`, `createTestDatabase`, `createTestLogger`, e todo builder ou dublê repetido em 2+ arquivos de teste. Importe com `@test/helpers/<arquivo>.js` e o código com `@/`, nunca com `../`. |
 
 - Nomes de `describe`/`it` em inglês, **sem** o prefixo "should": `'returns 503 when the ERP times out'`.
@@ -201,7 +201,7 @@ describe('GET /products', () => {
 
 ## 9. Checklist antes de pedir revisão
 
-- [ ] Arquivo no lugar certo (`.spec.ts` ao lado do código ou `test/<área>/*.test.ts`).
+- [ ] Arquivo no lugar certo (`.spec.ts` ao lado do código ou `test/integration/<área>/*.test.ts`).
 - [ ] `makeSut` (ou `createTestApp`) e builders de entrada; nada de setup duplicado entre testes.
 - [ ] Todo teste com `// Arrange`, `// Act`, `// Assert` e um comportamento só.
 - [ ] Erros e bordas antes; caminho feliz por último.

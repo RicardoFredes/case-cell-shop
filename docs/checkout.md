@@ -36,7 +36,7 @@ estoque reservado, não que foi faturado.
   escrever). Reserva e pedido ficam numa transação: pedido com vários itens reserva tudo ou nada. Os itens
   são travados em ordem de `productId`, o que evita deadlock entre pedidos `(A, B)` e `(B, A)`. Os
   `check (on_hand >= 0)` e `check (reserved >= 0)` da tabela são a rede de segurança.
-- **Prova:** `test/orders/checkout-concurrency.test.ts` dispara 50 checkouts simultâneos para 5 unidades e
+- **Prova:** `test/integration/orders/checkout-concurrency.test.ts` dispara 50 checkouts simultâneos para 5 unidades e
   exige exatamente 5 respostas `202`, 45 respostas `409` e saldo 0. O PGlite atende uma conexão por vez,
   então a prova real é a mesma suíte em PostgreSQL (`TEST_DATABASE_URL`). Trocar a reserva por um
   check-then-act faz o PostgreSQL aceitar as 50 compras e o teste falhar.
@@ -121,8 +121,8 @@ qualquer causa: vale igual para o worker parado.
 | Checkout depende do worker | Checkout sem chamada ao ERP | Worker parado além da tolerância derruba o checkout mesmo com o ERP saudável | Alertas de idade do sync e `products.sync_stalled` |
 | `updatedAt` do ERP como sinal de mudança | Sync barato | Supõe que o ERP real atualiza o `updatedAt` quando o saldo muda | Confirmar no ERP real antes de produção; full sync periódico como evolução |
 
-**Prova:** `test/inventory/mirror-drift.test.ts` (nota e sync se cruzando) e
-`test/inventory/stock-concurrency.test.ts` (sync contra 50 reservas, worker contra reconciliação no mesmo
+**Prova:** `test/integration/inventory/mirror-drift.test.ts` (nota e sync se cruzando) e
+`test/integration/inventory/stock-concurrency.test.ts` (sync contra 50 reservas, worker contra reconciliação no mesmo
 pedido, desfechos simultâneos), este também em PostgreSQL com `TEST_DATABASE_URL`.
 
 ### Capacidade

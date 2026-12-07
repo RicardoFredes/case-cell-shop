@@ -87,13 +87,13 @@ com commit atômico.
 
 ## 6. Testes
 
-Unidade em `.spec.ts` ao lado do arquivo (`src/`); integração em `test/<área>/*.test.ts`; helpers em
+Unidade em `.spec.ts` ao lado do arquivo (`src/`); integração em `test/integration/<área>/*.test.ts`; helpers em
 `test/helpers/`. Como escrever cada teste (`makeSut`, Arrange-Act-Assert, erros antes do caminho feliz):
 skill `.claude/skills/testing/SKILL.md`.
 
 - [ ] Caso de uso com implementações falsas das portas e relógio controlado (`<caso>.use-case.spec.ts`).
-- [ ] Repositório com SQL real no PGlite (`createTestDatabase`), em `test/<área>/`.
-- [ ] Integração HTTP via `client` do `createTestApp` cobrindo sucesso e cada erro do contrato, em `test/<área>/`.
+- [ ] Repositório com SQL real no PGlite (`createTestDatabase`), em `test/integration/<área>/`.
+- [ ] Integração HTTP via `client` do `createTestApp` cobrindo sucesso e cada erro do contrato, em `test/integration/<área>/`.
 - [ ] Concorrência real (`Promise.all`) quando houver recurso disputado, com asserção da invariante;
       rode também contra PostgreSQL real (`TEST_DATABASE_URL`), porque o PGlite serializa conexões.
 - [ ] Caminho de falha: timeout, retry, DLQ ou fallback, conforme o caso.

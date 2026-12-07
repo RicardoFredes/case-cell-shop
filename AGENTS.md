@@ -34,7 +34,7 @@ make dev          # API local em modo watch (PGlite sem DATABASE_URL)
 make up           # API + PostgreSQL no Docker
 pnpm test         # vitest: unidade + integração
 pnpm test:unit    # só src/**/*.spec.ts
-pnpm test:integration  # só test/**/*.test.ts
+pnpm test:integration  # só test/integration/**/*.test.ts
 pnpm typecheck    # tsc --noEmit
 pnpm lint         # biome check
 pnpm format       # biome check --write
@@ -82,7 +82,7 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
   implemente em fatias: a cada fatia, descomente os testes que ela cobre e faça um commit com tudo
   passando. Nenhum commit deixa teste falhando.
 - **Testes:** unidade em `.spec.ts` ao lado do arquivo testado (em `src/`, com dublês, sem app nem banco);
-  integração em `test/<área>/*.test.ts` (`client.get`/`client.post` do `createTestApp`, SQL real no PGlite
+  integração em `test/integration/<área>/*.test.ts` (`client.get`/`client.post` do `createTestApp`, SQL real no PGlite
   ou PostgreSQL); helpers em `test/helpers/`. Sem `__tests__/` e sem e2e por enquanto (ver `prompts/05-convencao-testes.md`).
   Para escrever ou revisar qualquer teste, siga `.claude/skills/testing/SKILL.md` (`makeSut`, Arrange-Act-Assert,
   erros antes do caminho feliz). As skills em `.claude/skills/` usam o formato aberto Agent Skills e valem
