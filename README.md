@@ -743,7 +743,7 @@ Collector, já ligados entre si) em **http://localhost:3001**, sem login. A conf
 
 | Sinal | Como chega | Onde ver |
 |---|---|---|
-| Métricas | O Prometheus faz scrape do `GET /metrics` da API a cada 5 s | Painel **CaseCellShop** |
+| Métricas | O Prometheus faz scrape do `GET /metrics` da API a cada 5 s; com o RabbitMQ, também de cada réplica do worker e das filas do broker | Painel **CaseCellShop** |
 | Logs | O Collector lê o stdout da API nos arquivos de log do Docker (driver `json-file`) e manda para o Loki | Explore > Loki, `{service_name="case-cell-shop"}` |
 | Traces | A API manda por OTLP para o Collector, que entrega ao Tempo | Explore > Tempo, ou o link a partir de um log |
 
@@ -814,6 +814,7 @@ sem contact point. As de log rodam no Loki sobre o mesmo `event`. Além delas:
 | Outbox parado | `outbox_oldest_pending_age` acima de 30 s por 2 min | O relay publica em menos de 1 s: pedidos criados não chegam ao worker |
 | ERP em timeout | Mais de 10% das chamadas ao ERP em `timeout` por 5 min | Cada faturamento em timeout vira `RECONCILING` |
 | Pedidos incertos acumulando | `orders_reconciling` acima de 0 por 10 min | A reconciliação resolve em poucos ciclos; parado aí, o ERP está fora há tempo |
+| Mensagens na parking queue | `rabbitmq_detailed_queue_messages` da fila `case-cell-shop.worker.parking` acima de 0 | Só com o RabbitMQ: a mensagem esgotou o retry e nem a DLQ do banco a guardou (ver [RabbitMQ e worker em processo próprio](#rabbitmq-e-worker-em-processo-próprio)) |
 
 Os limites são ponto de partida para a carga de demonstração; com tráfego real, calibre pelo histórico.
 
