@@ -31,9 +31,10 @@ POST /checkout ──(mesma transação)──▶ outbox_events ──relay─�
 
 ## Onde fica cada worker
 
-Tudo que roda em background tem um arquivo em `src/workers/`, que cria um `BackgroundWorker` com nome,
-logger e gatilho (queue ou timer) e chama o use case do módulo dono da regra. A lista em
-`src/composition/worker.ts` é o registro: o que está nela é iniciado e parado junto no shutdown.
+Tudo que roda em background tem um arquivo em `src/workers/`, que só declara o worker: nome, gatilho
+(queue ou timer) e o use case do módulo dono da regra. Quem monta é `src/composition/worker.ts`: a lista
+dele é o registro, e cada definição vira um `BackgroundWorker`, com o logger passado uma vez só. O que
+está na lista é iniciado e parado junto no shutdown.
 
 O `BackgroundWorker` faz os logs operacionais de todos, com o campo `worker`:
 

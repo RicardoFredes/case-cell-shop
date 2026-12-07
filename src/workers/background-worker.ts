@@ -11,11 +11,18 @@ export type WorkerTrigger =
   /** A loop that already paces itself (e.g. the outbox relay, which polls again at once after a full batch). */
   | { type: 'loop'; start: () => void; stop: () => Promise<void> };
 
-type BackgroundWorkerOptions = {
+/**
+ * What a file of `src/workers/` declares: which worker it is, what wakes it up and which use case it calls.
+ * Declarative on purpose: the composition root is the only place that turns it into a running worker.
+ */
+export type WorkerDefinition = {
   /** Unique among the workers; every log line of the worker carries it as `worker`. */
   name: string;
-  logger: Logger;
   trigger: WorkerTrigger;
+};
+
+type BackgroundWorkerOptions = WorkerDefinition & {
+  logger: Logger;
   /** Clock for the cycle duration. */
   now?: () => number;
   /** Wait between cycles of an `interval` trigger; must reject when the signal aborts. */
@@ -23,8 +30,7 @@ type BackgroundWorkerOptions = {
 };
 
 /**
- * Everything that runs in the background is one of these: a name, a trigger and the use case it calls. The
- * worker owns the operational logs, so every file of `src/workers/` reports the same way:
+ * Runs a `WorkerDefinition`. It owns the operational logs, so every worker reports the same way:
  *
  * - `worker.started` / `worker.stopped` (`info`);
  * - `worker.cycle_completed` (`debug`) with `durationMs`, for `interval` triggers;

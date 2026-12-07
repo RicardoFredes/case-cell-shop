@@ -4,11 +4,11 @@ import type { Config } from '@/config.js';
 import { OutboxRelay } from '@/infra/database/outbox-relay.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import {
-  type BackgroundWorker,
-  createOrderPlacedWorker,
-  createOutboxRelayWorker,
-  createProductSyncWorker,
-  createReconciliationWorker,
+  BackgroundWorker,
+  orderPlacedWorker,
+  outboxRelayWorker,
+  productSyncWorker,
+  reconciliationWorker,
 } from '@/workers/index.js';
 
 type WorkerDeps = {
@@ -27,12 +27,13 @@ type WorkerDeps = {
 
 /**
  * Asynchronous side of the service. The list below is the registry: a worker runs only if it is here. Each
- * one is a `BackgroundWorker`, so all of them start, stop and report in the logs the same way.
+ * file of `src/workers/` only declares its worker; this is the single place that builds them, so what every
+ * worker shares (the logger) is passed once.
  */
 export function startWorker({ infra, useCases, config, logger }: WorkerDeps): { stop(): Promise<void> } {
-  const workers: BackgroundWorker[] = [
-    createOrderPlacedWorker({ queue: infra.queue, handleOrderPlaced: useCases.handleOrderPlaced, logger }),
-    createOutboxRelayWorker({
+  const workers = [
+    orderPlacedWorker({ queue: infra.queue, handleOrderPlaced: useCases.handleOrderPlaced }),
+    outboxRelayWorker({
       relay: new OutboxRelay({
         db: infra.database.db,
         queue: infra.queue,
@@ -42,19 +43,16 @@ export function startWorker({ infra, useCases, config, logger }: WorkerDeps): { 
         publishTimeoutMs: config.OUTBOX_PUBLISH_TIMEOUT_MS,
         tracer: infra.telemetry.tracer,
       }),
-      logger,
     }),
-    createReconciliationWorker({
+    reconciliationWorker({
       reconcileOrders: useCases.reconcileOrders,
       intervalMs: config.RECONCILIATION_INTERVAL_MS,
-      logger,
     }),
-    createProductSyncWorker({
+    productSyncWorker({
       syncProducts: useCases.syncProducts,
       intervalMs: config.PRODUCT_SYNC_INTERVAL_MS,
-      logger,
     }),
-  ];
+  ].map((definition) => new BackgroundWorker({ ...definition, logger }));
 
   for (const worker of workers) worker.start();
 

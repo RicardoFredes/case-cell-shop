@@ -1,14 +1,12 @@
 import type { OutboxRelay } from '@/infra/database/outbox-relay.js';
-import type { Logger } from '@/infra/telemetry/logger.js';
-import { BackgroundWorker } from './background-worker.js';
+import type { WorkerDefinition } from './background-worker.js';
 
-type OutboxRelayWorkerDeps = { relay: Pick<OutboxRelay, 'start' | 'stop'>; logger: Logger };
+type OutboxRelayWorkerDeps = { relay: Pick<OutboxRelay, 'start' | 'stop'> };
 
 /** Moves the events the checkout wrote in the outbox to the queue, by polling. */
-export function createOutboxRelayWorker({ relay, logger }: OutboxRelayWorkerDeps) {
-  return new BackgroundWorker({
+export function outboxRelayWorker({ relay }: OutboxRelayWorkerDeps): WorkerDefinition {
+  return {
     name: 'outbox-relay',
-    logger,
     trigger: { type: 'loop', start: () => relay.start(), stop: () => relay.stop() },
-  });
+  };
 }
