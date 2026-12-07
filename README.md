@@ -32,22 +32,26 @@ O `.env` é opcional aqui: sem ele o compose usa os valores padrão.
 
 ## Rodar localmente
 
-Requisitos: Node 26 (versão no `.nvmrc`) e pnpm 11.
+Requisitos: Node 26 (versão no `.nvmrc`) e pnpm 11. O `make dev` também precisa do Docker.
 
 ```bash
 nvm use        # ativa o Node do .nvmrc
-make dev       # confere Node/pnpm, instala dependências, cria o .env e sobe a API em modo watch
+make dev       # PostgreSQL no Docker + API na máquina em modo watch (http://localhost:3000)
+pnpm dev       # ou: tudo em memória, sem Docker
 ```
 
-Sem `DATABASE_URL`, a API usa PGlite (PostgreSQL em memória): nada a instalar, mas os dados somem ao
-reiniciar, e por isso a própria API semeia o estoque de demonstração ao subir. Para usar o PostgreSQL do
-Docker, rode `make db` (sobe PostgreSQL e Redis), descomente a `DATABASE_URL` no `.env` e popule o
-estoque com `make seed`. Sem `REDIS_URL`, o cache da vitrine fica em memória; para usar o Redis do Docker,
-descomente a `REDIS_URL` no `.env`.
-O Drizzle Studio (`pnpm db:studio`) só funciona com PostgreSQL real, não com o PGlite em memória.
+| | `make dev` | `pnpm dev` |
+|---|---|---|
+| Banco | PostgreSQL do compose (sobe e espera ficar healthy) | PGlite em memória |
+| Cache e fila | Em memória, mesmo com `REDIS_URL` ou `RABBITMQ_URL` no `.env` | O que o `.env` disser; com o `.env.example`, em memória |
+| Estoque de demonstração | Aplicado antes de subir (`pnpm db:seed`, idempotente) | A API semeia ao subir |
+| Dados ao reiniciar | Ficam no volume do PostgreSQL | Somem |
+| Drizzle Studio | `make studio` | Não: o PGlite vive dentro do processo da API |
 
-O `make install` faz só a preparação (dependências e `.env`), sem subir a API. O `.env` é
-carregado automaticamente por `pnpm dev` e `pnpm start`.
+O `make dev` também confere Node e pnpm, instala as dependências e cria o `.env` a partir do
+`.env.example` (é o que o `make install` faz sozinho). Para usar o Redis ou o RabbitMQ do Docker com a API
+na máquina, rode `pnpm dev` com `REDIS_URL` ou `RABBITMQ_URL` descomentadas no `.env` (`make redis`,
+`make rabbitmq`). O `.env` é carregado automaticamente por `pnpm dev` e `pnpm start`.
 
 ## Endpoints
 
@@ -76,7 +80,8 @@ Com a API de pé em `http://localhost:3000`:
 |---|---|
 | `make` | Lista os atalhos do Makefile |
 | `make install` | Prepara o ambiente local |
-| `make dev` | Prepara o ambiente e roda a API em modo watch, com os logs formatados no terminal (`pino-pretty`, opções em `.pino-prettyrc`) |
+| `make dev` | Prepara o ambiente, sobe o PostgreSQL no Docker, aplica a seed e roda a API em modo watch, com cache e fila em memória e os logs formatados no terminal (`pino-pretty`, opções em `.pino-prettyrc`) |
+| `make studio` | Drizzle Studio no PostgreSQL do compose |
 | `make up` / `make up-obs` | Sobe os containers (com ou sem a stack de observabilidade) |
 | `make up-queue` | Sobe também o RabbitMQ e o worker em container próprio (`--scale worker=2` para duas réplicas) |
 | `make up-all` | Sobe tudo (`--profile full`: API, worker, PostgreSQL, Redis, RabbitMQ e Grafana), espera os containers ficarem healthy e aplica a seed (idempotente) |

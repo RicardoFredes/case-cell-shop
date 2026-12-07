@@ -2,10 +2,14 @@
 COMPOSE := docker compose
 OTLP_COLLECTOR := http://lgtm:4318
 RABBITMQ_URL_COMPOSE := amqp://guest:guest@rabbitmq:5672
+# The compose PostgreSQL seen from the host. A shell variable wins over the .env, even an empty one: `make dev`
+# uses this database and keeps cache and queue in memory whatever the .env says.
+DATABASE_URL_LOCAL := postgres://postgres:postgres@localhost:5432/app_db
+DEV_ENV := DATABASE_URL=$(DATABASE_URL_LOCAL) REDIS_URL= RABBITMQ_URL=
 PNPM_VERSION := $(shell node -p "require('./package.json').packageManager.split('@')[1]" 2>/dev/null)
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev up up-obs up-queue up-all rabbitmq db seed down clean logs ps psql redis redis-cli redis-keys redis-flush redis-get
+.PHONY: help install dev studio up up-obs up-queue up-all rabbitmq db seed down clean logs ps psql redis redis-cli redis-keys redis-flush redis-get
 
 help: ## Lista os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-11s\033[0m %s\n", $$1, $$2}'
@@ -18,8 +22,13 @@ install: ## Confere Node/pnpm, instala as dependências e cria o .env a partir d
 	pnpm install --frozen-lockfile
 	@[ -f .env ] || { cp .env.example .env && echo ".env criado a partir do .env.example"; }
 
-dev: install ## Prepara o ambiente e roda a API localmente em modo watch (porta do .env)
-	pnpm dev
+dev: install ## Sobe o PostgreSQL no Docker, aplica a seed e roda a API na máquina em modo watch (cache e fila em memória)
+	$(COMPOSE) up -d --wait postgres
+	$(DEV_ENV) pnpm db:seed
+	$(DEV_ENV) pnpm dev
+
+studio: ## Abre o Drizzle Studio no PostgreSQL do compose (https://local.drizzle.studio)
+	DATABASE_URL=$(DATABASE_URL_LOCAL) pnpm db:studio
 
 up: ## Sobe API + Postgres + Redis (com build da imagem)
 	$(COMPOSE) up -d --build
