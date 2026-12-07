@@ -65,6 +65,31 @@ Também há roteiros prontos para o REST Client do VS Code em [`http/`](http/).
 **Simplificações:** o ERP é um fake em memória, com falhas simuláveis pelas rotas `/devtools`. Não há
 autenticação, pagamento nem front-end.
 
+## Uso de IA
+
+Construí o projeto com o Claude Code, em passos pequenos, e a decisão final sempre foi minha:
+
+1. **Prompt primeiro:** cada passo começa por uma especificação em [`prompts/`](prompts/), com escopo, o
+   que fica de fora, testes e critérios de conclusão. A IA revisa e aponta riscos; eu aprovo antes de
+   qualquer código.
+2. **Testes antes do código:** a IA escreve os testes do passo comentados, eu reviso, e a implementação
+   vem em fatias, cada uma com seus testes descomentados e um commit atômico com tudo passando.
+3. **Guard-rails automáticos:** typecheck, lint e testes antes de todo commit. O lint também barra Hono e
+   Drizzle dentro dos casos de uso.
+4. **Registro honesto:** o [PROMPTS.md](PROMPTS.md) lista os passos, os commits de cada um e onde a IA
+   errou, foi corrigida ou mudou uma decisão.
+
+O contexto fixo está no [`AGENTS.md`](AGENTS.md) (arquitetura e regras de ouro) e em skills que criei para
+este desafio, em [`.claude/skills/`](.claude/skills/). Elas usam o formato aberto Agent Skills e valem para
+qualquer agente:
+
+| Skill | Para quê |
+|---|---|
+| `step-prompt` | Escrever, revisar e fechar o prompt de cada passo, com as seções padrão e a linha no `PROMPTS.md` |
+| `backend-feature` | Criar ou mudar endpoint, caso de uso, worker ou infraestrutura respeitando módulos, fronteiras, timeout, idempotência e observabilidade |
+| `testing` | Escrever testes com `makeSut`, Arrange-Act-Assert e casos de erro antes do caminho feliz |
+| `commit` | Commits atômicos em Conventional Commits, em português |
+
 ## Testes
 
 ```bash
@@ -77,4 +102,4 @@ TEST_DATABASE_URL=<postgres> pnpm test     # também a concorrência em PostgreS
 - [Rodar e comandos](docs/rodar.md): todos os modos, rotas e comandos do Makefile
 - [Vitrine](docs/vitrine.md), [Checkout](docs/checkout.md), [Fila e worker](docs/fila-e-worker.md),
   [Observabilidade](docs/observabilidade.md) e [Operação](docs/operacao.md)
-- [PROMPTS.md](PROMPTS.md): como a IA foi usada, passo a passo
+- [PROMPTS.md](PROMPTS.md): índice dos prompts de cada passo, com commits e observações
