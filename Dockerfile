@@ -31,6 +31,8 @@ COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist
 # The API applies migrations on boot (and `node dist/seed.js` too); resolved relative to dist/.
 COPY --chown=node:node db/migrations ./db/migrations
+# Simulation panel served at /devtools/ui outside production; resolved relative to dist/ too.
+COPY --chown=node:node devtools-ui ./devtools-ui
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \

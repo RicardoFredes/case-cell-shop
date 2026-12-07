@@ -14,6 +14,7 @@ import {
 } from './modules/inventory/index.js';
 import { type HealthDeps, registerHealthRoutes } from './shared/http/health.routes.js';
 import { registerMetricsRoutes } from './shared/http/metrics.routes.js';
+import { cors } from './shared/http/middlewares/cors.js';
 import { globalErrorHandler, notFoundHandler } from './shared/http/middlewares/error-handler.js';
 import { requestContext } from './shared/http/middlewares/request-context.js';
 import { requestLogger } from './shared/http/middlewares/request-logger.js';
@@ -53,6 +54,8 @@ export function createWorkerApp({
   telemetry,
 }: WorkerAppDeps) {
   const app = new OpenAPIHono({ defaultHook: validationHook });
+  // The simulation panel is served by the API, on another port: the browser needs CORS to reach these routes.
+  if (devtools) app.use(cors(['*'], { methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }));
   app.use(requestContext());
   app.use(requestLogger(logger));
   app.onError(globalErrorHandler(logger));

@@ -23,11 +23,14 @@ const PREFLIGHT_MAX_AGE_SECONDS = 600;
  * CORS for the origins in `allowedOrigins` (`*` allows any). Also sends `Timing-Allow-Origin`, without which
  * the browser hides the `Server-Timing` durations from a page on another origin.
  */
-export function cors(allowedOrigins: string[]): MiddlewareHandler {
+export function cors(
+  allowedOrigins: string[],
+  { methods = ['GET', 'POST', 'OPTIONS'] }: { methods?: string[] } = {},
+): MiddlewareHandler {
   const anyOrigin = allowedOrigins.includes('*');
   const corsMiddleware = honoCors({
     origin: anyOrigin ? '*' : allowedOrigins,
-    allowMethods: ['GET', 'POST', 'OPTIONS'],
+    allowMethods: methods,
     allowHeaders: ALLOWED_HEADERS,
     exposeHeaders: EXPOSED_HEADERS,
     maxAge: PREFLIGHT_MAX_AGE_SECONDS,
