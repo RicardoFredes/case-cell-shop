@@ -23,6 +23,7 @@ export {
   ErpUnavailableError,
 } from './errors.js';
 export { type ErpProductChanges, FakeErpService, type IssuedInvoice } from './fake-erp.service.js';
+export { type ErpCallOutcome, ObservedErpService } from './observed-erp.service.js';
 export {
   ERP_OPERATIONS,
   ErpFaultSettings,

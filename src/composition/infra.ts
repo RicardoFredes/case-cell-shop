@@ -8,6 +8,7 @@ import {
   ErpHeldCalls,
   type ErpService,
   FakeErpService,
+  ObservedErpService,
   UnstableErpService,
 } from '@/infra/erp/index.js';
 import { MemoryQueue, type Queue } from '@/infra/queue/index.js';
@@ -65,7 +66,7 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
 
   const { cache: catalogCache, health: cacheHealth } = createCatalogCache(config, logger, resources);
 
-  const { erp, erpFaults, erpHeldCalls } = createErp(config, logger);
+  const { erp, erpFaults, erpHeldCalls } = createErp(config, logger, telemetry);
 
   // Created last so it closes first: the worker finishes its messages while database and cache are open.
   // Failed messages get a retry with backoff; the ones that give up are kept in the database (DLQ).
@@ -105,15 +106,23 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
 }
 
 // TODO: swap for the real ERP client once it exists; use cases depend only on the ErpService contract.
-function createErp(config: Config, logger: Logger): Pick<Infra, 'erp' | 'erpFaults' | 'erpHeldCalls'> {
+function createErp(
+  config: Config,
+  logger: Logger,
+  { meter, tracer }: Telemetry,
+): Pick<Infra, 'erp' | 'erpFaults' | 'erpHeldCalls'> {
   const fake = new FakeErpService();
-  if (config.NODE_ENV === 'production') return { erp: fake };
+  // Outermost, so simulated faults and held calls are measured like real ones.
+  const observed = (inner: ErpService) => new ObservedErpService({ inner, meter, tracer });
+  if (config.NODE_ENV === 'production') return { erp: observed(fake) };
   // Always wrapped outside production: healthy, it only passes calls through, and the devtools routes can
   // turn faults on without a restart.
   const erpFaults = new ErpFaultSettings({ logger });
   const erpHeldCalls = new ErpHeldCalls({ logger });
   return {
-    erp: new UnstableErpService({ inner: fake, faults: erpFaults, heldCalls: erpHeldCalls, logger }),
+    erp: observed(
+      new UnstableErpService({ inner: fake, faults: erpFaults, heldCalls: erpHeldCalls, logger }),
+    ),
     erpFaults,
     erpHeldCalls,
   };
