@@ -59,7 +59,8 @@ GET {{baseUrl}}/orders/{{fluxo.response.body.$.data.orderId}}/status
 
 ##############################################################################################################
 # CENÁRIO 2: segurar o pedido em PENDING e forçar cada desfecho
-# Pare o `make dev` e suba com: OUTBOX_POLL_INTERVAL_MS=60000 make dev
+# Só com `make dev`: pare e suba com OUTBOX_POLL_INTERVAL_MS=60000 make dev (no Docker, o worker não recebe
+# essa variável; para ver o `Retry-After` lá, use o cenário 4).
 # O relay só publica a cada 60 s, então dá tempo de ver o PENDING e forçar o desfecho pela rota de devtools,
 # que aplica a mesma transição do worker. Quando o relay publicar, o worker encontra o pedido fora de
 # PENDING e não chama o ERP (log order_event.duplicate).
@@ -156,17 +157,19 @@ Content-Type: application/json
 
 ##############################################################################################################
 # CENÁRIO 4: ERP instável, com o worker chegando sozinho em RECONCILING
-# Suba com `make dev` (relay normal). As falhas do ERP mudam em tempo de execução pela rota de devtools; os
+# Funciona com `make dev` e com o Docker (relay normal), e é o jeito mais simples de ver o `Retry-After`: em
+# 4.4 o header vem com o pedido PENDING e depois RECONCILING, e some quando a reconciliação fecha o pedido.
+# As falhas do ERP mudam em tempo de execução pela rota de devtools do processo que roda o worker; os
 # cenários `invoice-*` e `slow-invoicing` só afetam o createInvoice, então vitrine e checkout seguem normais.
 # FAILED pelo worker não é simulável (o ERP fake só rejeita dados inválidos): use o cenário 2.
 # Termine com o 4.10, senão a falha fica ligada até reiniciar a API.
 ##############################################################################################################
 
 ### 4.1 Config de falhas em vigor (saudável por padrão)
-GET {{baseUrl}}/devtools/erp/faults
+GET {{workerUrl}}/devtools/erp/faults
 
 ### 4.2 Timeout: o createInvoice leva 5 s, mais que ERP_INVOICE_TIMEOUT_MS (3 s)
-PUT {{baseUrl}}/devtools/erp/faults/scenarios/slow-invoicing
+PUT {{workerUrl}}/devtools/erp/faults/scenarios/slow-invoicing
 
 ### 4.3 Checkout
 # @name lento
@@ -179,11 +182,12 @@ Idempotency-Key: {{$guid}}
 }
 
 ### 4.4 Status logo depois: PENDING (o worker está esperando o ERP)
-### Rode de novo após ~3 s: RECONCILING, com `Retry-After`. Log: order.invoice_uncertain, reason "timeout"
+### Rode de novo após ~3 s: RECONCILING, com `Retry-After: 2`. Log: order.invoice_uncertain, reason "timeout"
+### Depois do 4.10, em até ~1 min a reconciliação consulta o ERP: INVOICED, sem `Retry-After`
 GET {{baseUrl}}/orders/{{lento.response.body.$.data.orderId}}/status
 
 ### 4.5 Resposta perdida: o ERP emite a nota, mas a resposta não chega
-PUT {{baseUrl}}/devtools/erp/faults/scenarios/invoice-lost-response
+PUT {{workerUrl}}/devtools/erp/faults/scenarios/invoice-lost-response
 
 ### 4.6 Checkout
 # @name perdido
@@ -200,7 +204,7 @@ Idempotency-Key: {{$guid}}
 GET {{baseUrl}}/orders/{{perdido.response.body.$.data.orderId}}/status
 
 ### 4.8 ERP fora do ar no faturamento: o worker também trata como incerto (reason "error")
-PUT {{baseUrl}}/devtools/erp/faults/scenarios/invoice-down
+PUT {{workerUrl}}/devtools/erp/faults/scenarios/invoice-down
 
 ### 4.9 Checkout; depois consulte o status: RECONCILING
 # @name fora
@@ -216,4 +220,4 @@ Idempotency-Key: {{$guid}}
 GET {{baseUrl}}/orders/{{fora.response.body.$.data.orderId}}/status
 
 ### 4.10 Volta o ERP ao normal
-DELETE {{baseUrl}}/devtools/erp/faults
+DELETE {{workerUrl}}/devtools/erp/faults
