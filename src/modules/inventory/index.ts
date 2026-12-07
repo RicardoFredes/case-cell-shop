@@ -10,3 +10,4 @@ export type {
   ProductPriceReader,
   StockReader,
 } from './repositories/stock.repository.js';
+export { type ProductSyncSummary, SyncProductsUseCase } from './use-cases/sync-products.use-case.js';

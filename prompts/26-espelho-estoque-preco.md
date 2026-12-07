@@ -185,7 +185,7 @@ O README ganha estas linhas na tabela de trade-offs, e `docs/checkout.md` o deta
 - `products.sync_stalled` e `stock.oversold` entram em `ALERTABLE_LOG_EVENTS`
   (`src/shared/observability/log-events.ts`) e na tabela de alertas de `docs/operacao.md`.
 - Métricas: `products.sync.applied` (counter), `products.sync.failures` (counter) e
-  `products.sync.age_seconds` (gauge: segundos desde `last_success_at`), com alerta sugerido em
+  `products.sync.age` (gauge em segundos desde `last_success_at`), com alerta sugerido em
   `docs/operacao.md` para idade acima de 5 min.
 
 ### 6. Devtools

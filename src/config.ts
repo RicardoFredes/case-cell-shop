@@ -64,6 +64,17 @@ const envSchema = z.object({
   RECONCILIATION_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
   RECONCILIATION_RETRY_BASE_MS: z.coerce.number().int().positive().default(30_000),
   RECONCILIATION_RETRY_MAX_MS: z.coerce.number().int().positive().default(600_000),
+  // Product sync: the worker mirrors the ERP stock and price into the store database, reading only what
+  // changed since the last cycle. The interval is how stale checkout prices and stock normally are; the
+  // overlap is how far back each cycle reads again.
+  PRODUCT_SYNC_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
+  PRODUCT_SYNC_BATCH_SIZE: z.coerce.number().int().positive().default(100),
+  PRODUCT_SYNC_MAX_PAGES: z.coerce.number().int().positive().default(20),
+  PRODUCT_SYNC_OVERLAP_MS: z.coerce.number().int().nonnegative().default(60_000),
+  ERP_SYNC_TIMEOUT_MS: z.coerce.number().int().positive().default(3_000),
+  // How long the store keeps selling on the mirror without a successful sync (ERP down, or the worker
+  // stopped); past it checkout answers 503.
+  ERP_OUTAGE_TOLERANCE_MS: z.coerce.number().int().positive().default(900_000),
   // Operations: deadline to publish a DLQ message again; past it the message stays pending in the DLQ.
   OPS_PUBLISH_TIMEOUT_MS: z.coerce.number().int().positive().default(2_000),
   // With RABBITMQ_URL the queue is RabbitMQ and the worker runs in its own process (src/worker.ts); without

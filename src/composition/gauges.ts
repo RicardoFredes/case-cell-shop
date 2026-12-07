@@ -2,6 +2,7 @@ import type { Meter } from '@opentelemetry/api';
 import type { AppDatabase } from '@/infra/database/client.js';
 import { countDeadLetters, readOutboxBacklog } from '@/infra/database/database-gauges.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
+import { DrizzleStockRepository } from '@/modules/inventory/index.js';
 import { countReconcilingOrders } from '@/modules/orders/index.js';
 import { registerQueryGauges } from '@/shared/observability/query-gauges.js';
 
@@ -43,5 +44,21 @@ export function registerDatabaseGauges({
     source: 'orders_reconciling',
     gauges: { count: { name: 'orders.reconciling', description: 'Pedidos em RECONCILING' } },
     read: async () => ({ count: await countReconcilingOrders(db) }),
+  });
+  const stock = new DrizzleStockRepository(db);
+  registerQueryGauges({
+    ...common,
+    source: 'product_sync',
+    gauges: {
+      ageSeconds: {
+        name: 'products.sync.age',
+        description: 'Tempo desde o último sync de produtos com sucesso',
+        unit: 's',
+      },
+    },
+    read: async () => {
+      const ageMs = await stock.syncAgeMs();
+      return { ageSeconds: ageMs === null ? null : ageMs / 1000 };
+    },
   });
 }

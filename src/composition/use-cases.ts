@@ -7,7 +7,7 @@ import type { AppDatabase } from '@/infra/database/client.js';
 import type { ErpService } from '@/infra/erp/index.js';
 import type { Queue } from '@/infra/queue/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
-import { DrizzleStockRepository } from '@/modules/inventory/index.js';
+import { DrizzleStockRepository, SyncProductsUseCase } from '@/modules/inventory/index.js';
 import {
   DiscardDeadLetterUseCase,
   DrizzleDeadLetterAdminRepository,
@@ -41,6 +41,11 @@ type UseCasesSources = {
     | 'RECONCILIATION_RETRY_BASE_MS'
     | 'RECONCILIATION_RETRY_MAX_MS'
     | 'OPS_PUBLISH_TIMEOUT_MS'
+    | 'PRODUCT_SYNC_BATCH_SIZE'
+    | 'PRODUCT_SYNC_MAX_PAGES'
+    | 'PRODUCT_SYNC_OVERLAP_MS'
+    | 'ERP_SYNC_TIMEOUT_MS'
+    | 'ERP_OUTAGE_TOLERANCE_MS'
   >;
   infra: Pick<Infra, 'database' | 'erp' | 'catalogCache' | 'telemetry' | 'queue'>;
   logger: Logger;
@@ -69,6 +74,15 @@ export type UseCasesDeps = {
     maxAttempts: number;
     retry: { baseMs: number; maxMs: number };
   };
+  productSync: {
+    /** Deadline of each page read from the ERP. */
+    timeoutMs: number;
+    batchSize: number;
+    maxPages: number;
+    overlapMs: number;
+  };
+  /** Time without a successful product sync after which checkout stops selling. */
+  erpOutageToleranceMs: number;
   /** Where operations republish DLQ messages; the same queue the outbox relay feeds. */
   queue: Pick<Queue, 'publish'>;
   /** Deadline to publish a DLQ message again. The default lives only in `config.ts`. */
@@ -97,6 +111,13 @@ export function useCasesDepsFrom({ config, infra, logger }: UseCasesSources): Us
       maxAttempts: config.RECONCILIATION_MAX_ATTEMPTS,
       retry: { baseMs: config.RECONCILIATION_RETRY_BASE_MS, maxMs: config.RECONCILIATION_RETRY_MAX_MS },
     },
+    productSync: {
+      timeoutMs: config.ERP_SYNC_TIMEOUT_MS,
+      batchSize: config.PRODUCT_SYNC_BATCH_SIZE,
+      maxPages: config.PRODUCT_SYNC_MAX_PAGES,
+      overlapMs: config.PRODUCT_SYNC_OVERLAP_MS,
+    },
+    erpOutageToleranceMs: config.ERP_OUTAGE_TOLERANCE_MS,
     queue: infra.queue,
     opsPublishTimeoutMs: config.OPS_PUBLISH_TIMEOUT_MS,
     catalogCache: infra.catalogCache,
@@ -121,10 +142,22 @@ export function createUseCases(deps: UseCasesDeps, { databaseGauges = true }: Cr
   const { logger, db, erp, meter, tracer } = deps;
   if (databaseGauges) registerDatabaseGauges({ db, meter, logger });
 
+  const stock = new DrizzleStockRepository(db);
+
+  // Worker: mirrors the ERP stock and price into the store database.
+  const syncProducts = new SyncProductsUseCase({
+    erp,
+    mirror: stock,
+    logger,
+    ...deps.productSync,
+    outageToleranceMs: deps.erpOutageToleranceMs,
+    meter,
+  });
+
   // Storefront: products reads availability through the StockReader port, implemented by inventory.
   const listProducts = new ListProductsUseCase({
     erp,
-    stock: new DrizzleStockRepository(db),
+    stock,
     logger,
     erpTimeoutMs: deps.erpCatalogTimeoutMs,
     cache: deps.catalogCache,
@@ -201,6 +234,7 @@ export function createUseCases(deps: UseCasesDeps, { databaseGauges = true }: Cr
     getOrderStatus,
     handleOrderPlaced,
     reconcileOrders,
+    syncProducts,
     forceOrderStatus,
     operations,
     orderOps,
