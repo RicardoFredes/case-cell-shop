@@ -115,6 +115,9 @@ com rotas, use cases, tabelas e fluxos de retry e reconciliação. O fonte dos d
   incremental não enxerga (mudança gravada com timestamp atrasado).
 - **Remoção de produto:** hoje um produto apagado no ERP continua no espelho; o full sync marcaria a
   linha como fora de venda.
+- **Limpeza do outbox:** hoje o evento publicado só ganha `published_at` e a linha fica para sempre, então
+  a tabela cresce com cada pedido. Falta um worker que apague, em batches, os eventos publicados há mais
+  de um período de retenção.
 
 ## Dashboard, alerta e runbook
 
