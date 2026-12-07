@@ -1,5 +1,6 @@
 import { makeErpProduct } from '@test/helpers/erp-product.js';
 import { createTestLogger } from '@test/helpers/logger.js';
+import { createTestTelemetry } from '@test/helpers/telemetry.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Cache } from '@/infra/cache/index.js';
 import type { ErpService } from '@/infra/erp/index.js';
@@ -46,6 +47,7 @@ type SutTypes = {
   lines: ReturnType<typeof createTestLogger>['lines'];
   cacheGet: ReturnType<typeof vi.fn<Cache['get']>>;
   cacheSet: ReturnType<typeof vi.fn<Cache['set']>>;
+  metric: ReturnType<typeof createTestTelemetry>['metric'];
 };
 
 const makeSut = (): SutTypes => {
@@ -62,6 +64,7 @@ const makeSut = (): SutTypes => {
   const wallClock = makeClock();
   wallClock.tick(T0);
   const { logger, lines } = createTestLogger();
+  const { telemetry, metric } = createTestTelemetry();
   const sut = new ListProductsUseCase({
     erp: { listProducts },
     stock: { findAvailability },
@@ -75,8 +78,10 @@ const makeSut = (): SutTypes => {
     currentTimeMs: wallClock.now,
     // Jitter fixed at half the ceiling: backoff delays are predictable.
     random: () => 0.5,
+    meter: telemetry.meter,
+    tracer: telemetry.tracer,
   });
-  return { sut, listProducts, findAvailability, clock, wallClock, lines, cacheGet, cacheSet };
+  return { sut, listProducts, findAvailability, clock, wallClock, lines, cacheGet, cacheSet, metric };
 };
 
 /** Cached catalog entry written `ageMs` before T0. */
@@ -636,6 +641,44 @@ describe('ListProductsUseCase', () => {
           expect.objectContaining({ id: 'b', priceCents: 8990, availableQuantity: 0, inStock: false }),
         ],
       });
+    });
+  });
+
+  describe('metrics', () => {
+    it('counts unavailable when there is neither ERP nor cache', async () => {
+      // Arrange
+      const { sut, listProducts, metric } = makeSut();
+      listProducts.mockRejectedValue(new Error('ERP fora do ar'));
+
+      // Act
+      await sut.execute(makeListProductsInput()).catch(() => {});
+
+      // Assert
+      expect(await metric('catalog_cache_lookups_total', { outcome: 'unavailable' })).toBe(1);
+    });
+
+    it('counts stale when the catalog is served past its fresh time', async () => {
+      // Arrange
+      const { sut, cacheGet, metric } = makeSut();
+      cacheGet.mockResolvedValue({ page: ERP_PAGE, cachedAt: T0 - STRATEGY.freshMs - 1 });
+
+      // Act
+      await sut.execute(makeListProductsInput());
+
+      // Assert
+      expect(await metric('catalog_cache_lookups_total', { outcome: 'stale' })).toBe(1);
+    });
+
+    it('counts hit when the catalog is fresh in the cache', async () => {
+      // Arrange
+      const { sut, cacheGet, metric } = makeSut();
+      cacheGet.mockResolvedValue({ page: ERP_PAGE, cachedAt: T0 });
+
+      // Act
+      await sut.execute(makeListProductsInput());
+
+      // Assert
+      expect(await metric('catalog_cache_lookups_total', { outcome: 'hit' })).toBe(1);
     });
   });
 });

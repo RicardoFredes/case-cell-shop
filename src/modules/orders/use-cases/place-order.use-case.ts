@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import type { Counter, Meter, Tracer } from '@opentelemetry/api';
 import type { ErpProduct, ErpService } from '@/infra/erp/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import {
@@ -16,6 +17,8 @@ import type {
   PlaceOrderResult,
 } from '@/modules/orders/repositories/order.repository.js';
 import { TimeoutError, withTimeout } from '@/shared/async/with-timeout.js';
+import { noopMeter, noopTracer } from '@/shared/observability/noop.js';
+import { withSpan } from '@/shared/observability/with-span.js';
 
 export type PlaceOrderItemInput = {
   productId: string;
@@ -39,7 +42,20 @@ type PlaceOrderDeps = {
   erpTimeoutMs: number;
   /** Defaults to `randomUUID`. The id exists before the transaction, which idempotency relies on. */
   newId?: () => string;
+  meter?: Meter;
+  tracer?: Tracer;
 };
+
+/** `checkout.results` outcome: a closed set, one per answer the checkout can give. */
+type CheckoutOutcome =
+  | 'placed'
+  | 'replayed'
+  | 'out_of_stock'
+  | 'price_changed'
+  | 'product_not_found'
+  | 'pricing_unavailable'
+  | 'idempotency_key_reused'
+  | 'error';
 
 /**
  * Confirms the price at the source (ERP, never the cache), compares it with what the customer saw, and
@@ -52,16 +68,46 @@ export class PlaceOrderUseCase {
   private readonly logger: Logger;
   private readonly erpTimeoutMs: number;
   private readonly newId: () => string;
+  private readonly tracer: Tracer;
+  private readonly results: Counter;
 
-  constructor({ erp, orders, logger, erpTimeoutMs, newId = randomUUID }: PlaceOrderDeps) {
+  constructor({
+    erp,
+    orders,
+    logger,
+    erpTimeoutMs,
+    newId = randomUUID,
+    meter = noopMeter,
+    tracer = noopTracer,
+  }: PlaceOrderDeps) {
     this.erp = erp;
     this.orders = orders;
     this.logger = logger;
     this.erpTimeoutMs = erpTimeoutMs;
     this.newId = newId;
+    this.tracer = tracer;
+    this.results = meter.createCounter('checkout.results', { description: 'Checkouts por desfecho' });
   }
 
-  async execute({ idempotencyKey, items, correlationId }: PlaceOrderInput): Promise<PlaceOrderResult> {
+  execute(input: PlaceOrderInput): Promise<PlaceOrderResult> {
+    return withSpan(this.tracer, 'checkout.place_order', async (span) => {
+      let outcome: CheckoutOutcome = 'error';
+      try {
+        const result = await this.place(input);
+        outcome = result.replayed ? 'replayed' : 'placed';
+        span.setAttribute('order.id', result.order.orderId);
+        return result;
+      } catch (err) {
+        outcome = checkoutOutcomeOf(err);
+        throw err;
+      } finally {
+        span.setAttribute('outcome', outcome);
+        this.results.add(1, { outcome });
+      }
+    });
+  }
+
+  private async place({ idempotencyKey, items, correlationId }: PlaceOrderInput): Promise<PlaceOrderResult> {
     const requestHash = hashRequest(items);
 
     // Fast path for sequential retries: no ERP call and no transaction. Concurrent retries can all miss
@@ -186,6 +232,15 @@ export class PlaceOrderUseCase {
     }
     return priced;
   }
+}
+
+function checkoutOutcomeOf(err: unknown): CheckoutOutcome {
+  if (err instanceof OutOfStockError) return 'out_of_stock';
+  if (err instanceof PriceChangedError) return 'price_changed';
+  if (err instanceof ProductNotFoundError) return 'product_not_found';
+  if (err instanceof PricingUnavailableError) return 'pricing_unavailable';
+  if (err instanceof IdempotencyKeyReusedError) return 'idempotency_key_reused';
+  return 'error';
 }
 
 /**

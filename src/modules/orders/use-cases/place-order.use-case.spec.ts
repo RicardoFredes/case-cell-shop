@@ -1,5 +1,6 @@
 import { makeErpProduct } from '@test/helpers/erp-product.js';
 import { createTestLogger } from '@test/helpers/logger.js';
+import { createTestTelemetry } from '@test/helpers/telemetry.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ErpService } from '@/infra/erp/index.js';
 import {
@@ -54,6 +55,7 @@ type SutTypes = {
   findByIdempotencyKey: ReturnType<typeof vi.fn<OrderRepository['findByIdempotencyKey']>>;
   placeOrder: ReturnType<typeof vi.fn<OrderRepository['placeOrder']>>;
   lines: ReturnType<typeof createTestLogger>['lines'];
+  metric: ReturnType<typeof createTestTelemetry>['metric'];
 };
 
 const makeSut = (): SutTypes => {
@@ -68,14 +70,17 @@ const makeSut = (): SutTypes => {
     .fn<OrderRepository['placeOrder']>()
     .mockResolvedValue({ order: makePlacedOrder(), replayed: false, eventId: EVENT_ID });
   const { logger, lines } = createTestLogger();
+  const { telemetry, metric } = createTestTelemetry();
   const sut = new PlaceOrderUseCase({
     erp: { getProductsByIds },
     orders: { findByIdempotencyKey, placeOrder },
     logger,
     erpTimeoutMs: ERP_TIMEOUT_MS,
     newId: () => ORDER_ID,
+    meter: telemetry.meter,
+    tracer: telemetry.tracer,
   });
-  return { sut, getProductsByIds, findByIdempotencyKey, placeOrder, lines };
+  return { sut, getProductsByIds, findByIdempotencyKey, placeOrder, lines, metric };
 };
 
 describe('PlaceOrderUseCase', () => {
@@ -375,6 +380,52 @@ describe('PlaceOrderUseCase', () => {
           totalCents: 18970,
         }),
       );
+    });
+  });
+
+  describe('metrics', () => {
+    it.each<[string, (sut: SutTypes) => void]>([
+      [
+        'pricing_unavailable',
+        ({ getProductsByIds }) => getProductsByIds.mockRejectedValue(new Error('fora')),
+      ],
+      [
+        'product_not_found',
+        ({ getProductsByIds }) =>
+          getProductsByIds.mockResolvedValue([makeErpProduct({ id: 'a', priceCents: 4990 })]),
+      ],
+      [
+        'price_changed',
+        ({ getProductsByIds }) =>
+          getProductsByIds.mockResolvedValue([
+            makeErpProduct({ id: 'a', priceCents: 5990 }),
+            makeErpProduct({ id: 'b', priceCents: 8990 }),
+          ]),
+      ],
+      [
+        'out_of_stock',
+        ({ placeOrder }) => placeOrder.mockRejectedValue(new OutOfStockError([{ index: 0, productId: 'a' }])),
+      ],
+      [
+        'idempotency_key_reused',
+        ({ placeOrder }) => placeOrder.mockRejectedValue(new IdempotencyKeyReusedError()),
+      ],
+      ['error', ({ placeOrder }) => placeOrder.mockRejectedValue(new Error('banco fora'))],
+      [
+        'replayed',
+        ({ placeOrder }) => placeOrder.mockResolvedValue({ order: makePlacedOrder(), replayed: true }),
+      ],
+      ['placed', () => {}],
+    ])('counts %s in checkout.results', async (outcome, arrange) => {
+      // Arrange
+      const sutTypes = makeSut();
+      arrange(sutTypes);
+
+      // Act
+      await sutTypes.sut.execute(makePlaceOrderInput()).catch(() => {});
+
+      // Assert
+      expect(await sutTypes.metric('checkout_results_total', { outcome })).toBe(1);
     });
   });
 });

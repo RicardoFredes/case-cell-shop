@@ -88,6 +88,8 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     corsOrigins: ['*'],
     devtools: true,
     telemetry,
+    meter: telemetry.meter,
+    tracer: telemetry.tracer,
   };
   const database: AppDeps['database'] = { ...databaseWithoutData, ...overrides?.database };
   const merged = { ...defaults, ...overrides, database };

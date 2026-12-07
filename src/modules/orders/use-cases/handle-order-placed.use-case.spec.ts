@@ -1,4 +1,5 @@
 import { createTestLogger } from '@test/helpers/logger.js';
+import { createTestTelemetry } from '@test/helpers/telemetry.js';
 import { describe, expect, it, vi } from 'vitest';
 import { ErpInvoiceRejectedError, type ErpService } from '@/infra/erp/index.js';
 import { NonRetryableMessageError, type QueueMessage } from '@/infra/queue/index.js';
@@ -51,13 +52,16 @@ const makeSut = () => {
   };
   const createInvoice = vi.fn<ErpService['createInvoice']>().mockResolvedValue({ invoiceId: INVOICE_ID });
   const { logger, lines } = createTestLogger();
+  const { telemetry, metric } = createTestTelemetry();
   const sut = new HandleOrderPlacedUseCase({
     orders,
     erp: { createInvoice },
     erpTimeoutMs: ERP_TIMEOUT_MS,
     logger,
+    meter: telemetry.meter,
+    tracer: telemetry.tracer,
   });
-  return { sut, findById: orders.findById, orders, createInvoice, lines };
+  return { sut, findById: orders.findById, orders, createInvoice, lines, metric };
 };
 
 describe('HandleOrderPlacedUseCase', () => {
@@ -280,6 +284,44 @@ describe('HandleOrderPlacedUseCase', () => {
           correlationId: CORRELATION_ID,
         }),
       );
+    });
+  });
+
+  describe('metrics', () => {
+    it('counts not_recorded when the outcome cannot be written', async () => {
+      // Arrange
+      const { sut, orders, metric } = makeSut();
+      orders.markInvoiced.mockRejectedValue(new Error('banco fora'));
+
+      // Act
+      await sut.execute(makeMessage()).catch(() => {});
+
+      // Assert
+      expect(await metric('orders_invoicing_outcomes_total', { outcome: 'not_recorded' })).toBe(1);
+      expect(await metric('orders_invoicing_outcomes_total', { outcome: 'invoiced' })).toBeUndefined();
+    });
+
+    it('counts uncertain when the ERP fails technically', async () => {
+      // Arrange
+      const { sut, createInvoice, metric } = makeSut();
+      createInvoice.mockRejectedValue(new Error('ERP fora'));
+
+      // Act
+      await sut.execute(makeMessage());
+
+      // Assert
+      expect(await metric('orders_invoicing_outcomes_total', { outcome: 'uncertain' })).toBe(1);
+    });
+
+    it('counts invoiced once the invoice is recorded', async () => {
+      // Arrange
+      const { sut, metric } = makeSut();
+
+      // Act
+      await sut.execute(makeMessage());
+
+      // Assert
+      expect(await metric('orders_invoicing_outcomes_total', { outcome: 'invoiced' })).toBe(1);
     });
   });
 });

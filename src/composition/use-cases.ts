@@ -1,3 +1,4 @@
+import type { Meter, Tracer } from '@opentelemetry/api';
 import type { Infra } from '@/composition/infra.js';
 import type { Config } from '@/config.js';
 import { CACHE_STRATEGIES, type Cache, type CacheStrategy } from '@/infra/cache/index.js';
@@ -28,12 +29,15 @@ type UseCasesSources = {
     | 'RECONCILIATION_RETRY_BASE_MS'
     | 'RECONCILIATION_RETRY_MAX_MS'
   >;
-  infra: Pick<Infra, 'database' | 'erp' | 'catalogCache'>;
+  infra: Pick<Infra, 'database' | 'erp' | 'catalogCache' | 'telemetry'>;
   logger: Logger;
 };
 
 export type UseCasesDeps = {
   logger: Logger;
+  /** Types from `@opentelemetry/api` only: the SDK and exporters stay in the composition root. */
+  meter: Meter;
+  tracer: Tracer;
   db: AppDatabase;
   /** Source of truth for catalog and price; every module that talks to the ERP shares this instance. */
   erp: ErpService;
@@ -62,6 +66,8 @@ export type UseCasesDeps = {
 export function useCasesDepsFrom({ config, infra, logger }: UseCasesSources): UseCasesDeps {
   return {
     logger,
+    meter: infra.telemetry.meter,
+    tracer: infra.telemetry.tracer,
     db: infra.database.db,
     erp: infra.erp,
     erpCatalogTimeoutMs: config.ERP_CATALOG_TIMEOUT_MS,
@@ -85,7 +91,7 @@ export function useCasesDepsFrom({ config, infra, logger }: UseCasesSources): Us
  * repositories and use cases.
  */
 export function createUseCases(deps: UseCasesDeps) {
-  const { logger, db, erp } = deps;
+  const { logger, db, erp, meter, tracer } = deps;
 
   // Storefront: products reads availability through the StockReader port, implemented by inventory.
   const listProducts = new ListProductsUseCase({
@@ -95,11 +101,20 @@ export function createUseCases(deps: UseCasesDeps) {
     erpTimeoutMs: deps.erpCatalogTimeoutMs,
     cache: deps.catalogCache,
     cacheStrategy: deps.catalogCacheStrategy,
+    meter,
+    tracer,
   });
 
   // Checkout: price confirmed in the ERP; stock reservation and order in a single orders-module transaction.
   const orders = new DrizzleOrderRepository(db);
-  const placeOrder = new PlaceOrderUseCase({ erp, orders, logger, erpTimeoutMs: deps.erpPricingTimeoutMs });
+  const placeOrder = new PlaceOrderUseCase({
+    erp,
+    orders,
+    logger,
+    erpTimeoutMs: deps.erpPricingTimeoutMs,
+    meter,
+    tracer,
+  });
   const getOrderStatus = new GetOrderStatusUseCase({ orders });
   // Worker: consumes order.placed from the queue and invoices the order in the ERP.
   const handleOrderPlaced = new HandleOrderPlacedUseCase({
@@ -107,6 +122,8 @@ export function createUseCases(deps: UseCasesDeps) {
     erp,
     erpTimeoutMs: deps.erpInvoiceTimeoutMs,
     logger,
+    meter,
+    tracer,
   });
 
   // Worker: settles orders whose invoice outcome is unknown, asking the ERP before invoicing again.
@@ -117,6 +134,8 @@ export function createUseCases(deps: UseCasesDeps) {
     lookupTimeoutMs: deps.erpLookupTimeoutMs,
     invoiceTimeoutMs: deps.erpInvoiceTimeoutMs,
     ...deps.reconciliation,
+    meter,
+    tracer,
   });
 
   // Devtools: forces a worker outcome; the app exposes it only outside production.

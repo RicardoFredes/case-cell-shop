@@ -1,4 +1,5 @@
 import { createTestLogger } from '@test/helpers/logger.js';
+import { createTestTelemetry } from '@test/helpers/telemetry.js';
 import { describe, expect, it, vi } from 'vitest';
 import { ERP_REJECTED_REASON, ErpInvoiceRejectedError, type ErpService } from '@/infra/erp/index.js';
 import type {
@@ -33,11 +34,13 @@ type SutTypes = {
   findInvoiceByOrderId: ReturnType<typeof vi.fn<ErpService['findInvoiceByOrderId']>>;
   createInvoice: ReturnType<typeof vi.fn<ErpService['createInvoice']>>;
   lines: ReturnType<typeof createTestLogger>['lines'];
+  metric: ReturnType<typeof createTestTelemetry>['metric'];
 };
 
 /** By default one uncertain order, with no invoice in the ERP, which issues one when asked. */
 const makeSut = (candidates: ReconciliationCandidate[] = [makeCandidate()]): SutTypes => {
   const { logger, lines } = createTestLogger();
+  const { telemetry, metric } = createTestTelemetry();
   const claimForReconciliation = vi
     .fn<OrderRepository['claimForReconciliation']>()
     .mockResolvedValue(candidates);
@@ -65,6 +68,8 @@ const makeSut = (candidates: ReconciliationCandidate[] = [makeCandidate()]): Sut
     retry: { baseMs: 30_000, maxMs: 600_000 },
     // Jitter at the top of the range: the delay is the backoff ceiling.
     random: () => 0.999_999,
+    meter: telemetry.meter,
+    tracer: telemetry.tracer,
   });
   return {
     sut,
@@ -76,6 +81,7 @@ const makeSut = (candidates: ReconciliationCandidate[] = [makeCandidate()]): Sut
     findInvoiceByOrderId,
     createInvoice,
     lines,
+    metric,
   };
 };
 
@@ -268,6 +274,31 @@ describe('ReconcileOrdersUseCase', () => {
       );
       expect(resolveInvoiced).toHaveBeenCalledWith(ORDER_ID, 'nf-nova');
       expect(summary.reinvoiced).toBe(1);
+    });
+  });
+
+  describe('metrics', () => {
+    it('counts exhausted when the last attempt gets no answer from the ERP', async () => {
+      // Arrange
+      const { sut, findInvoiceByOrderId, metric } = makeSut([makeCandidate({ attempts: MAX_ATTEMPTS - 1 })]);
+      findInvoiceByOrderId.mockRejectedValue(new Error('ERP fora'));
+
+      // Act
+      await sut.runOnce();
+
+      // Assert
+      expect(await metric('orders_reconciliation_outcomes_total', { outcome: 'exhausted' })).toBe(1);
+    });
+
+    it('counts reinvoiced when the ERP issues the invoice again', async () => {
+      // Arrange
+      const { sut, metric } = makeSut();
+
+      // Act
+      await sut.runOnce();
+
+      // Assert
+      expect(await metric('orders_reconciliation_outcomes_total', { outcome: 'reinvoiced' })).toBe(1);
     });
   });
 });

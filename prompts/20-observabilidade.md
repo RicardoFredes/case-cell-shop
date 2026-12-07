@@ -105,9 +105,9 @@ Atributos só com valores de conjunto fechado: **nunca** `orderId`, `productId`,
 
 | Fluxo | Métrica (tipo) | Atributos | Span |
 |---|---|---|---|
-| Vitrine | `catalog.cache.lookups` (counter) | `outcome`: `hit`, `miss`, `stale`, `fallback` | `products.list` |
+| Vitrine | `catalog.cache.lookups` (counter) | `outcome`: `hit`, `miss`, `stale`, `revalidated`, `fallback`, `unavailable` | `products.list` |
 | ERP | `erp.client.duration` (histogram, s) | `erp.operation`; `outcome`: `success`, `error`, `timeout`, `rejected` | `erp.<operation>` |
-| Checkout | `checkout.results` (counter) | `outcome`: `placed`, `replayed`, `out_of_stock`, `price_changed`, `product_not_found`, `pricing_unavailable`, `idempotency_key_reused` | `checkout.place_order` |
+| Checkout | `checkout.results` (counter) | `outcome`: `placed`, `replayed`, `out_of_stock`, `price_changed`, `product_not_found`, `pricing_unavailable`, `idempotency_key_reused`, `error` | `checkout.place_order` |
 | Outbox | `outbox.events.pending` e `outbox.oldest_pending.age` (gauges observáveis, s) | — | `outbox.relay_cycle` (só quando publica) |
 | Queue | `queue.messages` (counter); `queue.message.duration` (histogram, s) | `message.type`; `outcome`: `processed`, `retry_scheduled`, `dead_lettered` | `queue.process <type>` |
 | Queue | `queue.depth` (gauge observável) | `state`: `ready`, `waiting_retry` | — |

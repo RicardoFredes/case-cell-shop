@@ -1,3 +1,4 @@
+import type { Counter, Meter, Tracer } from '@opentelemetry/api';
 import { ErpInvoiceRejectedError, type ErpService } from '@/infra/erp/index.js';
 import { NonRetryableMessageError, type QueueMessage } from '@/infra/queue/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
@@ -5,6 +6,8 @@ import { type OrderPlacedEvent, OrderPlacedEventSchema } from '@/modules/orders/
 import type { OrderRepository } from '@/modules/orders/repositories/order.repository.js';
 import { TimeoutError, withTimeout } from '@/shared/async/with-timeout.js';
 import { runWithRequestContext } from '@/shared/http/context/request-context.js';
+import { noopMeter, noopTracer } from '@/shared/observability/noop.js';
+import { withSpan } from '@/shared/observability/with-span.js';
 
 type HandleOrderPlacedDeps = {
   orders: Pick<
@@ -15,7 +18,12 @@ type HandleOrderPlacedDeps = {
   /** Deadline for the ERP to issue the invoice; past it the outcome is unknown. */
   erpTimeoutMs: number;
   logger: Logger;
+  meter?: Meter;
+  tracer?: Tracer;
 };
+
+/** `orders.invoicing.outcomes`: what the order ended in, or that the outcome could not be written. */
+const RECORDED_OUTCOME = { INVOICED: 'invoiced', FAILED: 'rejected', RECONCILING: 'uncertain' } as const;
 
 /** What the ERP call ended in, before it is recorded on the order. */
 type InvoiceOutcome =
@@ -33,18 +41,31 @@ export class HandleOrderPlacedUseCase {
   private readonly erp: HandleOrderPlacedDeps['erp'];
   private readonly erpTimeoutMs: number;
   private readonly logger: Logger;
+  private readonly tracer: Tracer;
+  private readonly outcomes: Counter;
 
-  constructor({ orders, erp, erpTimeoutMs, logger }: HandleOrderPlacedDeps) {
+  constructor({
+    orders,
+    erp,
+    erpTimeoutMs,
+    logger,
+    meter = noopMeter,
+    tracer = noopTracer,
+  }: HandleOrderPlacedDeps) {
     this.orders = orders;
     this.erp = erp;
     this.erpTimeoutMs = erpTimeoutMs;
     this.logger = logger;
+    this.tracer = tracer;
+    this.outcomes = meter.createCounter('orders.invoicing.outcomes', {
+      description: 'Desfechos do faturamento de pedidos no ERP',
+    });
   }
 
   /** Runs with the checkout's correlation id, so worker logs join the request that placed the order. */
   execute(message: QueueMessage): Promise<void> {
     return runWithRequestContext({ requestId: message.id, correlationId: message.correlationId }, () =>
-      this.handle(message),
+      withSpan(this.tracer, 'orders.invoice', () => this.handle(message)),
     );
   }
 
@@ -112,7 +133,9 @@ export class HandleOrderPlacedUseCase {
   private async record(orderId: string, outcome: InvoiceOutcome): Promise<void> {
     try {
       await this.apply(orderId, outcome);
+      this.outcomes.add(1, { outcome: RECORDED_OUTCOME[outcome.status] });
     } catch (err) {
+      this.outcomes.add(1, { outcome: 'not_recorded' });
       this.logger.error(
         {
           event: 'order.outcome_not_recorded',

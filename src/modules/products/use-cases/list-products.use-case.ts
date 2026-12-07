@@ -1,3 +1,4 @@
+import type { Counter, Meter, Tracer } from '@opentelemetry/api';
 import {
   CACHE_REFRESH_BACKOFF,
   type Cache,
@@ -10,6 +11,8 @@ import type { StockReader } from '@/modules/inventory/index.js';
 import { CatalogUnavailableError } from '@/modules/products/errors.js';
 import { backoffDelayMs } from '@/shared/async/backoff.js';
 import { TimeoutError, withTimeout } from '@/shared/async/with-timeout.js';
+import { noopMeter, noopTracer } from '@/shared/observability/noop.js';
+import { withSpan } from '@/shared/observability/with-span.js';
 
 export type ListProductsInput = { page: number; limit: number };
 
@@ -50,6 +53,8 @@ export type ListProductsOutput = {
 type CatalogPage = Awaited<ReturnType<ErpService['listProducts']>>;
 type CatalogEntry = { page: CatalogPage; cachedAt: number };
 export type CacheOutcome = 'hit' | 'stale' | 'miss' | 'revalidated' | 'fallback';
+/** `catalog.cache.lookups` outcome: how the catalog was served, or that it could not be. */
+type LookupOutcome = CacheOutcome | 'unavailable';
 type RefreshFailures = { count: number; retryAt: number };
 
 /** Keys under backoff come from client input (`page`), so this state is bounded. */
@@ -69,6 +74,8 @@ type ListProductsDeps = {
   /** Wall clock (epoch ms) for entry age: with a shared cache, every instance must agree on it. */
   currentTimeMs?: () => number;
   random?: () => number;
+  meter?: Meter;
+  tracer?: Tracer;
 };
 
 /**
@@ -88,6 +95,8 @@ export class ListProductsUseCase {
   private readonly now: () => number;
   private readonly currentTimeMs: () => number;
   private readonly random: () => number;
+  private readonly tracer: Tracer;
+  private readonly lookups: Counter;
   private readonly inFlight = new Map<string, Promise<CatalogPage>>();
   private readonly failures = new Map<string, RefreshFailures>();
 
@@ -102,6 +111,8 @@ export class ListProductsUseCase {
     now = () => performance.now(),
     currentTimeMs = () => Date.now(),
     random = Math.random,
+    meter = noopMeter,
+    tracer = noopTracer,
   }: ListProductsDeps) {
     this.erp = erp;
     this.stock = stock;
@@ -113,13 +124,25 @@ export class ListProductsUseCase {
     this.now = now;
     this.currentTimeMs = currentTimeMs;
     this.random = random;
+    this.tracer = tracer;
+    this.lookups = meter.createCounter('catalog.cache.lookups', {
+      description: 'Leituras do catálogo da vitrine, por desfecho do cache',
+    });
   }
 
-  async execute({ page, limit }: ListProductsInput): Promise<ListProductsOutput> {
+  execute(input: ListProductsInput): Promise<ListProductsOutput> {
+    return withSpan(this.tracer, 'products.list', async (span) => {
+      const result = await this.list(input);
+      span.setAttribute('cache.outcome', result.cache.outcome);
+      return result;
+    });
+  }
+
+  private async list({ page, limit }: ListProductsInput): Promise<ListProductsOutput> {
     const startedAt = this.now();
     const input = { page, limit };
     const key = `products:catalog:page=${page}:limit=${limit}`;
-    const { catalog, outcome, ageMs, erpDurationMs } = await this.resolveCatalog(key, input);
+    const { catalog, outcome, ageMs, erpDurationMs } = await this.resolveCatalogCounted(key, input);
 
     const ids = catalog.items.map((product) => product.id);
     const availability = ids.length > 0 ? await this.stock.findAvailability(ids) : new Map<string, number>();
@@ -161,6 +184,17 @@ export class ListProductsUseCase {
       },
       timings: { totalMs, erpMs: erpDurationMs },
     };
+  }
+
+  private async resolveCatalogCounted(key: string, input: ListProductsInput) {
+    let outcome: LookupOutcome = 'unavailable';
+    try {
+      const resolved = await this.resolveCatalog(key, input);
+      outcome = resolved.outcome;
+      return resolved;
+    } finally {
+      this.lookups.add(1, { outcome });
+    }
   }
 
   private async resolveCatalog(key: string, input: ListProductsInput) {

@@ -1,3 +1,4 @@
+import type { Counter, Meter, Tracer } from '@opentelemetry/api';
 import { ErpInvoiceRejectedError, type ErpService } from '@/infra/erp/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import type {
@@ -6,6 +7,8 @@ import type {
 } from '@/modules/orders/repositories/order.repository.js';
 import { backoffDelayMs } from '@/shared/async/backoff.js';
 import { TimeoutError, withTimeout } from '@/shared/async/with-timeout.js';
+import { noopMeter, noopTracer } from '@/shared/observability/noop.js';
+import { withSpan } from '@/shared/observability/with-span.js';
 
 type ReconcileOrdersDeps = {
   orders: Pick<
@@ -29,6 +32,8 @@ type ReconcileOrdersDeps = {
   retry: { baseMs: number; maxMs: number };
   /** Uniform in [0, 1), for the backoff jitter. */
   random?: () => number;
+  meter?: Meter;
+  tracer?: Tracer;
 };
 
 export type ReconciliationSummary = {
@@ -55,10 +60,16 @@ const REASON_EXHAUSTED = 'reconciliation_exhausted';
 export class ReconcileOrdersUseCase {
   private readonly deps: ReconcileOrdersDeps;
   private readonly random: () => number;
+  private readonly tracer: Tracer;
+  private readonly outcomes: Counter;
 
   constructor(deps: ReconcileOrdersDeps) {
     this.deps = deps;
     this.random = deps.random ?? Math.random;
+    this.tracer = deps.tracer ?? noopTracer;
+    this.outcomes = (deps.meter ?? noopMeter).createCounter('orders.reconciliation.outcomes', {
+      description: 'Desfechos de cada tentativa de reconciliação de pedido',
+    });
   }
 
   /** `ignoreSchedule` takes every uncertain order now, past the settle window and backoff (devtools only). */
@@ -83,13 +94,27 @@ export class ReconcileOrdersUseCase {
       retried: 0,
       exhausted: 0,
     };
-    for (const candidate of candidates) {
-      const outcome = await this.reconcileSafely(candidate);
-      if (outcome !== 'skipped') summary[outcome] += 1;
-    }
-    if (candidates.length > 0) {
-      logger.debug({ event: 'reconciliation.cycle', ...summary }, 'ciclo de reconciliação concluído');
-    }
+    if (candidates.length === 0) return summary;
+
+    // A span only for cycles with work: an idle cycle every few seconds would bury the useful traces.
+    await withSpan(
+      this.tracer,
+      'orders.reconcile_cycle',
+      async () => {
+        for (const candidate of candidates) {
+          const outcome = await withSpan(this.tracer, 'orders.reconcile', async (span) => {
+            const result = await this.reconcileSafely(candidate);
+            span.setAttribute('outcome', result);
+            return result;
+          });
+          if (outcome === 'skipped') continue;
+          summary[outcome] += 1;
+          this.outcomes.add(1, { outcome });
+        }
+      },
+      { 'reconciliation.candidates': candidates.length },
+    );
+    logger.debug({ event: 'reconciliation.cycle', ...summary }, 'ciclo de reconciliação concluído');
     return summary;
   }
 
