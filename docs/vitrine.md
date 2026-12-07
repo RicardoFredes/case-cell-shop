@@ -5,7 +5,7 @@ Cada dado tem uma fonte só:
 | Dado | Fonte | Como a vitrine usa |
 |---|---|---|
 | Nome, SKU, descrição, marca, categoria, atributos, imagens, preço e preço "de" | ERP (fake em memória, contrato `ErpService`) | Lido do cache por página; na falta, do ERP com timeout (`ERP_CATALOG_TIMEOUT_MS`, padrão 1500 ms) |
-| Disponibilidade | Banco da loja, tabela `product_stock` do módulo `inventory` | Fora do cache: uma consulta por página (`IN`) a cada requisição, nunca uma por item |
+| Disponibilidade | Banco da loja, tabela `product_stock` do módulo `inventory`: `on_hand - reserved`, o saldo copiado do ERP menos o reservado por pedidos sem desfecho (ver [Espelho do ERP](checkout.md#espelho-do-erp-preço-e-saldo)) | Fora do cache: uma consulta por página (`IN`) a cada requisição, nunca uma por item |
 
 ```bash
 curl 'http://localhost:3000/products?page=1&limit=2'
@@ -84,8 +84,10 @@ Cada item (resumido):
   guardada.
 - **Preço defasado:** com o ERP no ar, um preço alterado aparece na vitrine em até 10 s (fresh mais
   stale-while-revalidate); com o ERP fora, o catálogo stale vale por até 24 h. O checkout não lê preço do
-  cache: confirma no ERP e responde `409 PRICE_CHANGED` se o cliente viu outro valor, então ninguém é
-  cobrado por um preço diferente sem saber.
+  cache: lê do espelho do ERP no banco da loja, atualizado a cada 1 min, e responde `409 PRICE_CHANGED`
+  se o cliente viu outro valor, então ninguém é cobrado por um preço diferente sem saber. Por até 1 min
+  depois de uma mudança, a vitrine pode já mostrar o preço novo e o checkout ainda ter o antigo: o `409`
+  traz o valor do espelho.
 - **Falha do cache:** se o cache falhar ao ler ou gravar, a vitrine segue direto para o ERP e registra
   `products.cache_unavailable`. O cache é otimização, não dependência.
 - **Logs:** com `LOG_LEVEL=debug`, `products.listed` mostra `cache` (`hit`, `stale`, `miss`,
@@ -134,11 +136,12 @@ Cada item (resumido):
   | `produto_uma_unidade` | 1 unidade: o primeiro checkout passa, o segundo recebe `409` |
   | `produto_estoque_baixo` | 3 unidades |
   | `produto_estoque_alto` | 1000 unidades, para testes de carga |
-  | `produto_sem_linha_estoque` | sem linha de estoque: aparece esgotado na vitrine |
+  | `produto_sem_linha_estoque` | sem linha na seed: aparece esgotado na vitrine até o primeiro sync criar a linha |
   | `produto_em_promocao` | preço "de" R$ 69,90 (`compareAtPriceCents`) |
   | `produto_sem_imagem` | sem imagens |
   | `produto_uma_imagem` | uma imagem só |
 
-- **Estoque de demonstração:** os produtos de cenário têm o estoque da tabela acima e os 30 demais, 50
-  unidades. A API nunca insere dados ao subir com PostgreSQL: a seed é um comando (`make seed`), não
-  migration, e rodar de novo não repõe estoque vendido.
+- **Estoque de demonstração:** os produtos de cenário têm no ERP simulado o saldo da tabela acima e os 30
+  demais, 50 unidades. A seed (`make seed`) copia saldo e preço do ERP para o espelho; não é migration,
+  e rodar de novo não repõe estoque vendido. O `produto_sem_linha_estoque` fica de fora da seed: quem cria
+  a linha dele é o primeiro sync.

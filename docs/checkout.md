@@ -25,42 +25,38 @@ estoque reservado, não que foi faturado.
 | `400` | `IDEMPOTENCY_KEY_MISSING` / `IDEMPOTENCY_KEY_INVALID` | Sem o header `Idempotency-Key`, ou vazio ou com mais de 255 caracteres |
 | `422` | `IDEMPOTENCY_KEY_REUSED` | A chave já foi usada com outro corpo; nada é reservado |
 | `422` | `VALIDATION_ERROR` | Corpo inválido, mais de 100 itens ou `productId` repetido |
-| `422` | `PRODUCT_NOT_FOUND` | Produto inexistente no ERP |
+| `422` | `PRODUCT_NOT_FOUND` | Produto que a loja não tem no espelho do ERP (inexistente, ou ainda sem preço sincronizado) |
 | `409` | `PRICE_CHANGED` | O preço atual difere do `expectedUnitPriceCents`; `errors` traz o preço novo |
 | `409` | `OUT_OF_STOCK` | Algum item sem estoque; nada é reservado |
-| `503` | `PRICING_UNAVAILABLE` | ERP com erro ou sem resposta no prazo (`ERP_PRICING_TIMEOUT_MS`); `Retry-After: 5` |
+| `503` | `PRICING_UNAVAILABLE` | Nenhum sync de produtos com sucesso há mais de `ERP_OUTAGE_TOLERANCE_MS` (15 min): o espelho está velho demais para vender; `Retry-After: 5` |
 
-- **Sem venda além do estoque:** cada item é reservado com um `UPDATE ... SET available = available - n
-  WHERE product_id = ? AND available >= n`. A condição e a escrita são um comando só, então o banco trava
-  a linha e duas compras nunca decidem pelo mesmo saldo (nada de ler o saldo e depois escrever). Reserva e
-  pedido ficam numa transação: pedido com vários itens reserva tudo ou nada. Os itens são travados em
-  ordem de `productId`, o que evita deadlock entre pedidos `(A, B)` e `(B, A)`. O `check (available >= 0)`
-  da tabela é a rede de segurança.
+- **Sem venda além do estoque:** cada item é reservado com um `UPDATE ... SET reserved = reserved + n
+  WHERE product_id = ? AND on_hand - reserved >= n`. A condição e a escrita são um comando só, então o
+  banco trava a linha e duas compras nunca decidem pelo mesmo saldo (nada de ler o saldo e depois
+  escrever). Reserva e pedido ficam numa transação: pedido com vários itens reserva tudo ou nada. Os itens
+  são travados em ordem de `productId`, o que evita deadlock entre pedidos `(A, B)` e `(B, A)`. Os
+  `check (on_hand >= 0)` e `check (reserved >= 0)` da tabela são a rede de segurança.
 - **Prova:** `test/orders/checkout-concurrency.test.ts` dispara 50 checkouts simultâneos para 5 unidades e
   exige exatamente 5 respostas `202`, 45 respostas `409` e saldo 0. O PGlite atende uma conexão por vez,
   então a prova real é a mesma suíte em PostgreSQL (`TEST_DATABASE_URL`). Trocar a reserva por um
   check-then-act faz o PostgreSQL aceitar as 50 compras e o teste falhar.
-- **Preço:** o checkout lê o preço direto do ERP, nunca do cache, numa chamada por pedido, com timeout e
-  fora da transação (I/O externo não segura conexão nem lock). O custo é depender do ERP: fora do ar,
-  a resposta é `503`. Como a vitrine tem cache, ela pode mostrar um preço defasado; por isso o cliente
-  envia o preço que viu (`expectedUnitPriceCents`) e, se mudou, recebe `409 PRICE_CHANGED` com o novo
-  valor. Ninguém paga um preço diferente do mostrado sem saber.
+- **Preço:** o checkout lê o preço do espelho do ERP no PostgreSQL da loja (ver
+  [Espelho do ERP](#espelho-do-erp-preço-e-saldo)), nunca do cache e nunca do ERP: uma consulta por
+  pedido, sem I/O externo. O preço pode estar até 1 min atrasado, e a vitrine tem cache próprio; por isso
+  o cliente envia o preço que viu (`expectedUnitPriceCents`) e, se difere do espelho, recebe
+  `409 PRICE_CHANGED` com o valor atual. Ninguém paga um preço diferente do mostrado sem saber.
 - **Idempotência (`Idempotency-Key`):** o header é obrigatório (draft da IETF *The Idempotency-Key HTTP
   Header Field*, padrão usado por Stripe e PayPal). O cliente gera um UUID por compra e repete o mesmo
   valor em todo retry ou duplo clique: a repetição devolve o mesmo pedido, com o mesmo `Location` e o header
-  `Idempotent-Replayed: true`, sem chamar o ERP nem reservar estoque de novo. A mesma chave com outro corpo
+  `Idempotent-Replayed: true`, sem ler preço nem reservar estoque de novo. A mesma chave com outro corpo
   responde `422 IDEMPOTENCY_KEY_REUSED`, em vez de esconder o erro devolvendo o pedido anterior. O corpo é
   comparado pelo SHA-256 dos itens validados, então espaços e ordem dos campos no JSON não contam.
 - **Como funciona:** a chave e o hash ficam no próprio pedido, numa coluna `unique`, gravados na mesma
-  transação da reserva. Uma repetição depois do primeiro checkout encontra a chave antes de chamar o ERP.
+  transação da reserva. Uma repetição depois do primeiro checkout encontra a chave antes de ler o preço.
   Repetições simultâneas podem passar todas por essa consulta: aí o banco decide. A transação que chega
   depois espera a primeira, falha no insert do pedido (antes de reservar qualquer estoque) e devolve o
   pedido da primeira. Sem lock distribuído e sem estado "em processamento". O teste de concorrência manda 20
   repetições simultâneas da mesma chave e exige um pedido só e o estoque descontado uma vez.
-- **Evoluções do preço:** um worker que atualiza o cache pelo `updated_at` do ERP reduziria a defasagem
-  da vitrine (último passo do plano, opcional). A médio prazo, catálogo e preço sincronizados para o
-  PostgreSQL da loja deixariam o checkout ler preço e reservar estoque na mesma transação, sem depender
-  do ERP.
 - **Simplificações:** teto técnico de 100 itens por pedido (contra payload abusivo e transação longa, não
   é regra de negócio); sem limite de quantidade por item além do estoque; `productId` repetido é recusado
   em vez de somado; moeda única (BRL).
@@ -68,6 +64,94 @@ estoque reservado, não que foi faturado.
   pedido); o escopo é global, porque não há autenticação (com login, a chave seria por cliente); e um
   checkout que falha (`409`, `422`, `503`) não grava a chave, então repetir com ela executa de novo. Isso é
   seguro porque a falha não deixa efeito: a reserva é tudo ou nada.
+
+## Espelho do ERP: preço e saldo
+
+O ERP é o dono do saldo e do preço. A loja guarda uma cópia na tabela `product_stock`, uma linha por
+produto, e o checkout decide só por ela:
+
+| Coluna | Quem escreve | O que é |
+|---|---|---|
+| `on_hand` | Sync (valor do ERP) e worker (baixa ao faturar) | Saldo físico |
+| `reserved` | Loja | Unidades de pedidos aceitos e ainda sem desfecho |
+| `unit_price_cents` | Sync | Preço de venda |
+| `erp_updated_at` | Sync | `updatedAt` do ERP da última cópia |
+
+O que se pode vender é `on_hand - reserved`. A tabela `product_sync_state` guarda quando foi o último sync
+com sucesso: é a idade do espelho inteiro, porque o sync só toca nos produtos que mudaram.
+
+| Momento | `on_hand` | `reserved` |
+|---|---|---|
+| Checkout aceito | — | `+ n`, só se `on_hand - reserved >= n` |
+| Worker fatura (`INVOICED`) | `- n` | `- n` |
+| Pedido `FAILED` | — | `- n` |
+| Reconciliação ou operação resolvem como `INVOICED` | — | `- n` (o saldo vem no próximo sync) |
+| Sync | valor do ERP | não toca |
+
+**Job de sync** (no worker, a cada `PRODUCT_SYNC_INTERVAL_MS`, 1 min):
+
+- Lê no ERP só os produtos com `updatedAt` a partir do mais recente já espelhado, menos um overlap
+  (`PRODUCT_SYNC_OVERLAP_MS`, 1 min), em páginas de `PRODUCT_SYNC_BATCH_SIZE` (100) ordenadas por
+  (`updatedAt`, `id`), com timeout por página (`ERP_SYNC_TIMEOUT_MS`, 3 s) e no máximo
+  `PRODUCT_SYNC_MAX_PAGES` (20) por ciclo. Sem mudança no ERP, o ciclo é uma leitura vazia.
+- Grava saldo e preço num upsert só, e só quando o `updatedAt` do ERP é igual ou mais novo que o guardado.
+  Nunca toca em `reserved`. Rodar o mesmo ciclo duas vezes, ou em duas réplicas, não muda nada: não há lock.
+- Falha do ERP encerra o ciclo (`products.sync_failed`, `warn`), sem retry em loop; o próximo ciclo
+  recomeça do espelho. O que já foi aplicado fica.
+- Saldo do ERP abaixo do já reservado: grava assim mesmo e loga `stock.oversold` (`warn`) com os
+  produtos. Os pedidos a mais vão virar `FAILED` no faturamento.
+
+**ERP fora:** o checkout segue respondendo `202` com o último preço e saldo copiados. Sem nenhum sync com
+sucesso por `ERP_OUTAGE_TOLERANCE_MS` (15 min), ele passa a responder `503 PRICING_UNAVAILABLE`, e o job
+loga `products.sync_stalled` (`error`) a cada ciclo. A tolerância conta do último sync com sucesso, por
+qualquer causa: vale igual para o worker parado.
+
+**Trade-offs:**
+
+| Escolha | Ganho | Custo | O que limita o dano |
+|---|---|---|---|
+| Checkout lê preço e saldo do espelho, sem chamar o ERP | Checkout não depende do ERP nem o sobrecarrega; latência de uma transação local | Preço e saldo atrasados por até um intervalo do sync (1 min) | `expectedUnitPriceCents` garante que o cliente paga o que viu; o faturamento confere o saldo no ERP |
+| Saldo baixado no ERP só chega no próximo sync | Sem leitura do ERP por pedido | Pedido aceito com `202` pode virar `FAILED` no faturamento (recusa tardia) | Intervalo curto; a reserva é liberada no `FAILED`; alerta `stock.oversold` |
+| Com o ERP fora, a loja vende com o último dado | Checkout segue no ar | Vende com preço e saldo antigos | Passou de `ERP_OUTAGE_TOLERANCE_MS` sem sync, o checkout responde `503` |
+| Vitrine no cache do ERP e checkout no espelho | A vitrine não precisou mudar | Por até 1 min depois de uma mudança de preço, vitrine e checkout podem divergir: `409 PRICE_CHANGED` | O `409` traz o preço atual do espelho e o cliente tenta de novo |
+| Sync incremental pelo `updatedAt` | Lê só o que mudou | Não enxerga produto removido nem mudança gravada com timestamp atrasado além do overlap | Overlap igual ao intervalo; full sync periódico fica como evolução |
+| Sync e faturamento sem lock entre si | Nenhum espera o outro | Uma leitura do ERP feita logo antes de uma nota e gravada logo depois deixa `on_hand` acima do real até o ciclo seguinte | O ciclo seguinte corrige; o faturamento rejeita o que não existe |
+| Reconciliação e operação não baixam `on_hand` | Sem baixa dupla quando o sync já trouxe o saldo pós-nota | Quando a reconciliação emite a nota na hora, `on_hand` fica acima do real por até um ciclo | O ciclo seguinte corrige |
+| `INVOICED` do worker atualiza a linha do produto | Unidade faturada não volta a ser vendável | O faturamento disputa o lock da linha com o checkout do mesmo produto | Transações curtas; a carga abaixo mede com um produto só |
+| Checkout depende do worker | Checkout sem chamada ao ERP | Worker parado além da tolerância derruba o checkout mesmo com o ERP saudável | Alertas de idade do sync e `products.sync_stalled` |
+| `updatedAt` do ERP como sinal de mudança | Sync barato | Supõe que o ERP real atualiza o `updatedAt` quando o saldo muda | Confirmar no ERP real antes de produção; full sync periódico como evolução |
+
+**Prova:** `test/inventory/mirror-drift.test.ts` (nota e sync se cruzando) e
+`test/inventory/stock-concurrency.test.ts` (sync contra 50 reservas, worker contra reconciliação no mesmo
+pedido, desfechos simultâneos), este também em PostgreSQL com `TEST_DATABASE_URL`.
+
+### Capacidade
+
+`pnpm load:checkout` dispara checkouts contra uma API no ar, cada um com uma `Idempotency-Key` nova e o
+preço da vitrine. Antes da rodada ele ajusta o saldo no ERP simulado e roda um sync, para medir a escrita
+(reserva + pedido + outbox) e não o `409 OUT_OF_STOCK`:
+
+```bash
+pnpm load:checkout --total 5000 --concurrency 50 --products 1   # --help lista as opções
+```
+
+Uma rodada, em 07/12/2026: MacBook com Apple M4 (10 núcleos, 16 GB), uma instância da API no Docker com o
+worker dentro dela (queue em memória), PostgreSQL 5432 do compose num banco só dela, `LOG_LEVEL=warn`,
+script na mesma máquina.
+
+| Cenário | Requests | Concorrência | req/s | p50 | p95 | p99 | Status |
+|---|---|---|---|---|---|---|---|
+| 10 produtos | 5.000 | 50 | 1.742 | 26 ms | 44 ms | 55 ms | `202` em todos |
+| 1 produto (mesma linha de estoque) | 5.000 | 50 | 1.607 | 29 ms | 44 ms | 57 ms | `202` em todos |
+| 10 produtos | 5.000 | 200 | 1.848 | 103 ms | 139 ms | 197 ms | `202` em todos |
+
+Os 15.000 pedidos terminaram `INVOICED`, com `reserved` zerado e o espelho igual ao ERP depois do sync.
+Com o log em `info` e a máquina ocupada, a mesma rodada ficou entre 1.000 e 1.300 req/s.
+
+A conta: 10 milhões de pedidos por mês são 3,9 por segundo em média. Mesmo com o pico a 100 vezes a
+média (390 por segundo), uma instância tem folga de 4 vezes no pior cenário medido, o de um produto só.
+O número é de máquina local, com cliente e banco no mesmo host: serve para mostrar a ordem de grandeza e
+que o gargalo não é o ERP, não como garantia de produção.
 
 ## Status do pedido (`GET /orders/{orderId}/status`)
 

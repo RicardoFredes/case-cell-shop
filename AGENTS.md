@@ -10,9 +10,11 @@ Serviço backend da **CaseCellShop**, varejista de capinhas em hipercrescimento 
 (MySQL, somente leitura para nós) virou gargalo. Este serviço é uma camada própria da loja na frente do ERP:
 
 - `GET /products`: vitrine com cache (TTL, stale-while-revalidate, single-flight, fallback);
-- `POST /checkout`: reserva estoque de forma atômica, grava pedido + evento (outbox) e responde `202`;
+- `POST /checkout`: lê o preço do espelho do ERP, reserva estoque de forma atômica, grava pedido + evento
+  (outbox) e responde `202`, sem chamar o ERP;
 - `GET /orders/{orderId}/status`: acompanhamento do pedido;
-- worker assíncrono fatura no ERP com timeout, retry com backoff, DLQ e reconciliação.
+- worker assíncrono fatura no ERP com timeout, retry com backoff, DLQ e reconciliação, e mantém o espelho
+  de saldo e preço do ERP com um job de sync.
 
 É um desafio técnico: o ERP e a fila são simulados; o banco da loja é PostgreSQL (PGlite em memória nos
 testes e no dev sem `DATABASE_URL`). Interface só onde há troca real (ERP fake, fila, relógio).
@@ -48,8 +50,8 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
    instancia; `app.ts` só monta o HTTP e `server.ts` só faz boot e shutdown. Hono e Drizzle nunca chegam aos casos de uso: a fronteira é fiscalizada pelo `pnpm lint`
    (ver "Fronteiras e Acoplamento" em `prompts/01-setup.md`). Interface só onde há segunda
    implementação real; contrato é `interface`, e toda classe que o implementa declara `implements`.
-2. **Cache é dica, não verdade.** Checkout nunca lê preço ou estoque do cache: preço vem da fonte e
-   estoque é decidido pela reserva atômica.
+2. **Cache é dica, não verdade.** Checkout nunca lê preço ou estoque do cache (Redis ou memória): lê do
+   espelho do ERP no PostgreSQL da loja, mantido pelo job de sync, e o estoque é decidido pela reserva atômica.
 3. **Todo efeito colateral é idempotente:** checkout (`Idempotency-Key`), consumidor da fila
    (status do pedido) e faturamento no ERP (`orderId` como referência externa).
 4. **Todo I/O externo tem timeout.** Retry só na fila (backoff exponencial + jitter + DLQ), nunca em

@@ -37,9 +37,13 @@ o `/metrics`, e não na própria API. Exemplo com o Log Monitor do Datadog:
 | Mensagem perdida | `@event:queue.dead_letter_failed` (`fatal`) | Qualquer ocorrência | Nem a DLQ gravou: a mensagem existe só no log, que traz o payload inteiro |
 | DLQ crescendo | métrica `dead_letter_messages` | Crescendo por 30 min | Mensagens pendentes sem ninguém olhando |
 
+| Loja sem vender | `@event:products.sync_stalled` (`error`) | Qualquer ocorrência | Nenhum sync de produtos com sucesso além da tolerância: o checkout está respondendo `503`. Ver se o ERP voltou (`products.sync_failed` traz o motivo) e se o worker está de pé |
+| Espelho ficando velho | métrica `products_sync_age` | Acima de 300 s por 2 min | Aviso antes da tolerância de 15 min: o sync de 1 min falhou cinco vezes seguidas, ou o worker parou |
+| Vendido além do saldo do ERP | `@event:stock.oversold` | Qualquer ocorrência | O ERP baixou o saldo abaixo do já reservado: os pedidos a mais vão virar `FAILED` no faturamento. Avisar o atendimento; se for frequente, é caso de safety stock |
+
 O envio (Slack, PagerDuty, webhook) é configurado no próprio monitor.
 
-No `make up-obs`, estas regras já existem no Grafana (Alerting > Alert rules, pasta `CaseCellShop`), em
+No `make up-obs`, as quatro primeiras já existem no Grafana (Alerting > Alert rules, pasta `CaseCellShop`), em
 [`observability/grafana/alerting/case-cell-shop.yaml`](../observability/grafana/alerting/case-cell-shop.yaml),
 sem contact point. As de log rodam no Loki sobre o mesmo `event`. Além delas:
 

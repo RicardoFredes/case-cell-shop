@@ -201,6 +201,8 @@ Rotas com schema zod/OpenAPI e erros em Problem Details, registradas só fora de
   com `fetch` nativo, sem dependência nova. Parâmetros por argumento: URL base, total de requests,
   concorrência e quantos produtos diferentes (`1` é o cenário de produto único, que disputa a mesma linha
   de estoque no checkout e no faturamento).
+- Antes da rodada, ajusta o saldo dos produtos no ERP simulado (`PATCH /devtools/erp/products`) e roda um
+  sync, para todo checkout ser aceito e a rodada medir a escrita; `--no-restock` desliga o ajuste.
 - Cada request usa uma `Idempotency-Key` nova e o preço atual da vitrine.
 - Imprime requests por segundo, p50, p95 e p99 da latência, e a contagem por status HTTP.
 - O resultado de uma rodada (máquina, parâmetros e números) entra em `docs/checkout.md`, na seção de
@@ -212,8 +214,9 @@ Rotas com schema zod/OpenAPI e erros em Problem Details, registradas só fora de
   repositório do `inventory` como `ProductPriceReader`.
 - `src/composition/worker.ts`: `PeriodicTask` `product-sync` a cada `PRODUCT_SYNC_INTERVAL_MS`, com um ciclo
   já na partida e parado no `stop()` junto do relay e da reconciliação.
-- `test/helpers/`: o app de teste roda um ciclo do sync no setup, e os testes de checkout que mudam o preço
-  no ERP rodam outro ciclo antes de comprar.
+- `test/helpers/mirror.ts`: `seedMirror` grava o espelho como um sync o deixaria (saldo do teste, preço da
+  seed do ERP e um sync com sucesso agora); os testes que mudam preço ou saldo no ERP rodam
+  `useCases.syncProducts.runOnce()` antes de comprar.
 - Config (`src/config.ts` e `.env.example`):
 
   | Variável | Padrão | Para quê |

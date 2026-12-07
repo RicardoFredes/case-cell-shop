@@ -18,7 +18,8 @@ de segundos sai como `http_server_request_duration_count`, `_sum` e `_bucket`.
 | Queue | `queue_messages_total`, `queue_message_duration` (s), `queue_depth` (só no modo em memória; com RabbitMQ, a profundidade vem do broker, pelo `rabbitmq_prometheus`) | `message_type`, `outcome` (`processed`, `retry_scheduled`, `dead_lettered`); `state` (`ready`, `waiting_retry`) |
 | Faturamento | `orders_invoicing_outcomes_total` | `outcome`: `invoiced`, `rejected`, `uncertain`, `not_recorded` |
 | Reconciliação | `orders_reconciliation_outcomes_total` | `outcome`: `invoiced`, `reinvoiced`, `failed`, `retried`, `exhausted` |
-| Backlog (banco) | `outbox_events_pending`, `outbox_oldest_pending_age` (s), `dead_letter_messages`, `orders_reconciling` | — |
+| Sync de produtos | `products_sync_applied_total`, `products_sync_failures_total` | `reason` nas falhas: `timeout`, `error` |
+| Backlog (banco) | `outbox_events_pending`, `outbox_oldest_pending_age` (s), `dead_letter_messages`, `orders_reconciling`, `products_sync_age` (s desde o último sync com sucesso; fora da série enquanto nenhum sync rodou) | — |
 
 - **Atributos só de conjunto fechado:** nunca `orderId`, `productId`, `eventId` ou o caminho real. Cada
   valor novo vira uma série nova no Prometheus, e um id por pedido faria a memória crescer sem limite. Por

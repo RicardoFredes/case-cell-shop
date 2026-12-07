@@ -62,8 +62,12 @@ com rotas, use cases, tabelas e fluxos de retry e reconciliação. O fonte dos d
 
 - **Cache da vitrine:** stale-while-revalidate, single-flight contra cache stampede e fallback para o dado
   stale quando o ERP cai. Estoque e preço do checkout nunca vêm do cache. → [vitrine](docs/vitrine.md)
-- **Sem overselling:** `UPDATE ... WHERE available >= n` numa transação, provado com 50 compras
-  simultâneas para 5 unidades. → [checkout](docs/checkout.md)
+- **Espelho do ERP:** o ERP é o dono do saldo e do preço. Um job do worker copia para o PostgreSQL da loja
+  só o que mudou (a cada 1 min, pelo `updatedAt`), e o checkout lê dali, sem chamar o ERP: segue vendendo
+  com o ERP fora e sustenta cerca de 1.600 checkouts por segundo numa instância.
+  → [checkout](docs/checkout.md#espelho-do-erp-preço-e-saldo)
+- **Sem overselling:** `UPDATE ... SET reserved = reserved + n WHERE on_hand - reserved >= n` numa
+  transação, provado com 50 compras simultâneas para 5 unidades. → [checkout](docs/checkout.md)
 - **Idempotência:** `Idempotency-Key` obrigatória no checkout; consumer e faturamento também são
   idempotentes. → [checkout](docs/checkout.md)
 - **Sem pedido nem mensagem fantasma:** o evento vai para um outbox na mesma transação do pedido.
@@ -81,8 +85,12 @@ com rotas, use cases, tabelas e fluxos de retry e reconciliação. O fonte dos d
 
 | Escolha | Ganho | Custo |
 |---|---|---|
-| Vitrine com stale-while-revalidate | Latência baixa e ERP protegido; com o ERP fora, a vitrine segue no ar | Preço alterado leva até 10 s para aparecer; o checkout confirma no ERP e responde `409 PRICE_CHANGED` |
-| Checkout lê o preço direto do ERP | Ninguém paga um preço diferente sem saber | Com o ERP fora, o checkout responde `503`, mesmo com a vitrine funcionando |
+| Vitrine com stale-while-revalidate | Latência baixa e ERP protegido; com o ERP fora, a vitrine segue no ar | Preço alterado leva até 10 s para aparecer; o checkout compara com o preço que o cliente viu e responde `409 PRICE_CHANGED` |
+| Checkout lê preço e saldo do espelho, sem chamar o ERP | Checkout não depende do ERP nem o sobrecarrega; latência de uma transação local | Preço e saldo atrasados por até 1 min (intervalo do sync); vitrine e checkout podem divergir nesse minuto (`409 PRICE_CHANGED`) |
+| Saldo baixado no ERP só chega no próximo sync | Sem leitura do ERP por pedido | Um pedido aceito com `202` pode virar `FAILED` no faturamento; a reserva é liberada e o log `stock.oversold` avisa |
+| Com o ERP fora, a loja vende com o último dado | Checkout segue no ar | Vende com preço e saldo antigos por até 15 min (`ERP_OUTAGE_TOLERANCE_MS`); depois disso responde `503` |
+| Checkout depende do job de sync | Checkout sem chamada ao ERP | Worker parado por mais de 15 min derruba o checkout (`503`) mesmo com o ERP saudável; alerta `products.sync_stalled` |
+| Sync incremental pelo `updatedAt`, sem lock com o faturamento | Lê só o que mudou | Não enxerga produto removido; o saldo da loja pode ficar acima do real por até um ciclo, e o faturamento rejeita o que não existe |
 | Outbox na transação do pedido | Sem pedido nem mensagem fantasma | Entrega at-least-once: o consumer e o faturamento precisam ser idempotentes |
 | Timeout do ERP vira `RECONCILING` | Nunca cancela uma venda que pode ter sido faturada | O desfecho atrasa até a reconciliação; se o ERP fica fora por muito tempo, alguém resolve à mão |
 
@@ -101,8 +109,12 @@ com rotas, use cases, tabelas e fluxos de retry e reconciliação. O fonte dos d
 - **Sync do catálogo pelo `updatedAt` do ERP:** o cache seria atualizado só quando algo muda, com TTL
   longo, em vez de a vitrine consultar o ERP a cada 10 s por página.
 - **Papéis do worker:** relay e consumer em serviços separados no compose, escalando só o faturamento.
-- **Médio prazo:** catálogo e preço sincronizados no PostgreSQL da loja, para o checkout ler preço e
-  reservar estoque na mesma transação, sem depender do ERP.
+- **Safety stock:** vender só até `on_hand - reserved - margem`, para absorver o saldo que o ERP baixou
+  e o sync ainda não trouxe.
+- **Full sync periódico:** reler o catálogo inteiro de tempos em tempos, para pegar o que o sync
+  incremental não enxerga (mudança gravada com timestamp atrasado).
+- **Remoção de produto:** hoje um produto apagado no ERP continua no espelho; o full sync marcaria a
+  linha como fora de venda.
 
 ## Dashboard, alerta e runbook
 

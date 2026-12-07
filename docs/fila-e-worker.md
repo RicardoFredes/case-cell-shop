@@ -141,6 +141,24 @@ existe antes de decidir** (`findInvoiceByOrderId`, uma leitura pela referência 
 - **Logs:** `order.reconciled` (`outcome`: `found_invoice`, `reinvoiced` ou `failed`),
   `reconciliation.attempt_failed` (`stage`: `lookup` ou `invoice`) e `order.reconciliation_exhausted`.
 
+## Sync de produtos
+
+O worker também mantém o espelho de saldo e preço do ERP que o checkout lê. É um job periódico
+(`product-sync`, a cada `PRODUCT_SYNC_INTERVAL_MS`, 1 min), com um ciclo já na partida e parado no
+shutdown junto do relay e da reconciliação. Cada ciclo lê só o que mudou no ERP desde o último, com
+timeout por página e sem retry em loop: uma falha encerra o ciclo e o próximo recomeça do espelho.
+O desenho, a tabela e os trade-offs estão em [Espelho do ERP](checkout.md#espelho-do-erp-preço-e-saldo).
+
+| Situação no ciclo | Tratamento |
+|---|---|
+| ERP sem mudança | Uma leitura vazia; marca o sync com sucesso |
+| ERP mudou saldo ou preço | Upsert no espelho; log `products.synced` (`info`) com `applied` e `pages` |
+| Saldo do ERP abaixo do reservado | Grava e loga `stock.oversold` (`warn`) com os produtos |
+| ERP com erro ou timeout | Log `products.sync_failed` (`warn`); o sync com sucesso não é marcado |
+| ERP falhando há mais de `ERP_OUTAGE_TOLERANCE_MS` | Também `products.sync_stalled` (`error`): o checkout está respondendo `503` |
+
+Com RabbitMQ, o sync roda no processo do worker; com a queue em memória, dentro da API.
+
 ## Acompanhar e simular no desenvolvimento
 
 Com `make dev`, um checkout aparece `INVOICED` no status em menos de 1 segundo. O log mostra
@@ -184,18 +202,19 @@ curl -X DELETE localhost:3000/devtools/erp/faults               # volta ao ERP s
 | Cenário | Configuração | O que mostra |
 |---|---|---|
 | `slow` | Latência de 800 ms + jitter de até 400 ms | Ganho do cache: `erp;dur` alto no `miss` e `0` no `hit` do `Server-Timing` |
-| `down` | Toda chamada falha | Vitrine em `stale-if-error` (ou `503` sem cache); checkout `503` sem reservar estoque |
-| `no-response` | Nenhuma chamada responde | Os timeouts: a vitrine e o checkout respondem `503` no prazo, nada fica pendurado |
+| `down` | Toda chamada falha | Vitrine em `stale-if-error` (ou `503` sem cache); checkout segue `202` pelo espelho, até passar a tolerância sem sync |
+| `no-response` | Nenhuma chamada responde | Os timeouts: a vitrine responde `503` no prazo e o sync desiste da página, nada fica pendurado |
 | `flaky` | 20% de falha, 10% sem resposta, 200 ms de latência | Mistura realista: backoff do refresh do cache |
 | `slow-invoicing` | Latência de 5 s só no `createInvoice` | Pedido `PENDING` por 3 s no status, até o timeout da fatura levar a `RECONCILING` |
 | `invoice-down` | Falha só no `createInvoice` | `RECONCILING` por erro do ERP |
 | `invoice-lost-response` | O ERP emite a nota e a resposta se perde | `RECONCILING`: a nota existe e a loja não sabe; a reconciliação acha a nota (`found_invoice`) |
 | `lookup-down` | Falha só na consulta da nota | A reconciliação sem resposta do ERP: nada muda, nova tentativa depois |
+| `sync-down` | Falha só na leitura dos produtos alterados | O espelho parado: `products.sync_failed` a cada ciclo e, passada a tolerância, checkout `503` e `products.sync_stalled` |
 | `manual-invoicing` | Todo `createInvoice` fica preso até um desfecho manual | O ERP terminando a chamada antes ou depois do timeout, quando se quer (abaixo) |
 
 Para uma combinação própria, `PUT /devtools/erp/faults` com `latencyMs`, `latencyJitterMs`, `failureRate`,
 `hangRate`, `lostResponseRate`, `holdRate` (frações de 0 a 1, soma até 1) e `operations` (`listProducts`,
-`getProductsByIds`, `createInvoice`, `findInvoiceByOrderId`); campo ausente fica saudável. O log `erp.faults_changed` registra cada
+`getProductsByIds`, `listProductsUpdatedSince`, `createInvoice`, `findInvoiceByOrderId`); campo ausente fica saudável. O log `erp.faults_changed` registra cada
 mudança, e `erp.fault_injected` (`debug`) registra cada falha sorteada.
 
 - **Só nesta instância:** a configuração fica em memória, então com várias instâncias cada uma tem a sua.

@@ -54,7 +54,7 @@ Com a API de pé em `http://localhost:3000`:
 | Rota | Descrição |
 |---|---|
 | `GET /products?page=1&limit=20` | Vitrine: catálogo e preço do ERP com a disponibilidade da loja |
-| `POST /checkout` | Inicia a compra: confirma preços, reserva o estoque e responde `202` com o pedido `PENDING` |
+| `POST /checkout` | Inicia a compra: confere o preço no espelho do ERP, reserva o estoque e responde `202` com o pedido `PENDING` |
 | `GET /orders/{orderId}/status` | Acompanha o pedido (destino do `Location` do checkout) |
 
 ### Infraestrutura
@@ -78,12 +78,22 @@ durante o desenvolvimento, e aparecem no `/docs` com a tag `devtools`.
 | `GET`/`PUT`/`DELETE /devtools/erp/faults` | Liga e desliga falhas simuladas do ERP com a API no ar (ver [ERP instável](fila-e-worker.md#erp-instável)) |
 | `GET /devtools/erp/held-calls` e `POST .../{callId}/release` | Lista as chamadas presas no ERP simulado e escolhe o desfecho de cada uma |
 | `POST /devtools/reconciliation/run` | Roda um ciclo de reconciliação na hora |
+| `PATCH /devtools/erp/products/{productId}` | Muda `priceCents` e/ou `stockOnHand` de um produto no ERP simulado; a loja só enxerga depois de um sync |
+| `POST /devtools/products/sync/run` | Roda um ciclo do sync de produtos na hora e devolve `applied` e `pages`; só existe no processo que roda o worker |
 | `/devtools/ops/dead-letters` | Lista, reprocessa (uma ou em lote) e descarta mensagens da DLQ (ver [Operação](operacao.md#operação)) |
 | `/devtools/ops/orders` | Lista os pedidos sem desfecho, devolve à reconciliação e resolve à mão (ver [Operação](operacao.md#operação)) |
 
 As falhas do ERP valem para o processo que faz a chamada. Com RabbitMQ (`make up-queue`, `make up-all`),
 quem fatura é o worker: os cenários de faturamento se ligam nas rotas `/devtools/erp` do worker
 (porta `3002`, ver [RabbitMQ e worker em processo próprio](fila-e-worker.md#rabbitmq-e-worker-em-processo-próprio)).
+
+**ERP simulado por processo:** o ERP fake vive na memória de cada processo e volta à seed a cada restart.
+Com RabbitMQ, a API e o worker têm cada um o seu: o `PATCH /devtools/erp/products` e o
+`POST /devtools/products/sync/run` vão na porta do worker, que é quem roda o sync e o faturamento (a
+vitrine continua lendo o catálogo do ERP da API). Pelo mesmo motivo, dois processos com worker no mesmo
+banco (por exemplo `make dev` na máquina e `make up-all` no Docker) faturam em ERPs diferentes, e um
+rejeita por saldo o que o outro vendeu. Um banco local com pedidos em aberto de antes do espelho precisa de
+`make clean`: a reserva deles foi feita na coluna antiga.
 
 ## Comandos
 
