@@ -105,7 +105,7 @@ rejeita por saldo o que o outro vendeu. Um banco local com pedidos em aberto de 
 | `make studio` | Drizzle Studio no PostgreSQL do compose |
 | `make up-lite` | Sobe só API e PostgreSQL (Redis fica de fora; cache e fila em memória), espera os containers ficarem healthy e aplica a seed |
 | `make up` / `make up-obs` | Sobe os containers (com ou sem a stack de observabilidade) |
-| `make up-queue` | Sobe também o RabbitMQ e o worker em container próprio (`--scale worker=2` para duas réplicas) |
+| `make up-queue` | Sobe também o RabbitMQ e o worker em container próprio (porta `3002` na máquina; para duas réplicas, `WORKER_HOST_PORT=3002-3005` e `--scale worker=2`) |
 | `make up-all` | Sobe tudo (`--profile full`: API, worker, PostgreSQL, Redis, RabbitMQ e Grafana), espera os containers ficarem healthy e aplica a seed (idempotente) |
 | `make rabbitmq` | Sobe só o RabbitMQ, para rodar `pnpm dev` e `pnpm worker` na máquina com `RABBITMQ_URL` no `.env` |
 | `make db` | Sobe PostgreSQL e Redis, para a API rodando na máquina |

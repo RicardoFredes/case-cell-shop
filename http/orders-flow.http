@@ -9,18 +9,15 @@
 # abaixo para repor o saldo antes de começar.
 
 @baseUrl = http://localhost:3000
-# Processo que roda o worker. Com `make dev` ou `make up-lite` é a própria API. Com RabbitMQ no Docker
-# (`make up-queue`, `make up-all`) o worker fica em outro container, sem porta publicada: pule 0.1 e 0.2 e
-# rode os dois comandos do comentário logo abaixo.
+# Processo que roda o worker (ERP simulado e sync). Com `make dev` ou `make up-lite` é a própria API. Com
+# RabbitMQ (`make up-queue`, `make up-all`, `pnpm worker`) o worker é outro processo: troque para
+# http://localhost:3002, senão 0.2 responde 404 e 0.1 muda o ERP da API, que não é o que fatura.
 @workerUrl = {{baseUrl}}
 @productId = produto_estoque_alto
 @priceCents = 4990
 
 ##############################################################################################################
 # PREPARAÇÃO: repor o saldo do produto
-# Com o worker em container próprio, no lugar de 0.1 e 0.2:
-#   docker compose exec worker node -e "fetch('http://127.0.0.1:3002/devtools/erp/products/produto_estoque_alto',{method:'PATCH',headers:{'content-type':'application/json'},body:'{\"stockOnHand\":1000}'})"
-#   docker compose exec worker node -e "fetch('http://127.0.0.1:3002/devtools/products/sync/run',{method:'POST'})"
 ##############################################################################################################
 
 ### 0.1 ERP: saldo de volta a 1000

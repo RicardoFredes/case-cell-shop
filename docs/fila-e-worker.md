@@ -93,17 +93,17 @@ reentrega, nunca perda; o consumer é idempotente, então reentrega não fatura 
   (`http://localhost:15672`, fila `case-cell-shop.worker.parking`, destino `case-cell-shop.worker`). A
   mensagem volta com o attempt em que parou: se falhar de novo, vai direto para a DLQ do banco.
 - **Várias réplicas:** cada worker é um consumer da mesma fila, e o broker entrega cada mensagem a um por
-  vez (`docker compose --profile queue up -d --scale worker=2`). Relay e reconciliação já usam
+  vez (`WORKER_HOST_PORT=3002-3005 docker compose --profile queue up -d --scale worker=2`; a faixa evita
+  que as réplicas disputem a porta 3002 da máquina). Relay e reconciliação já usam
   `FOR UPDATE SKIP LOCKED`.
 - **Worker:** `src/worker.ts` exige `RABBITMQ_URL` e `DATABASE_URL` (a fila em memória e o PGlite não
   atravessam processos), não aplica migrations (só a API migra) e não publica os gauges do banco (só a API,
-  para não dobrar as séries). Tem HTTP próprio na `WORKER_PORT` (`3002`): `/health`, `/ready`, `/metrics` e,
+  para não dobrar as séries). Tem HTTP próprio na `WORKER_PORT` (`3002`, publicada na máquina pelo compose): `/health`, `/ready`, `/metrics` e,
   fora de produção, os devtools do ERP. As falhas simuladas do ERP valem para o processo que faz a chamada,
   então os cenários de faturamento se ligam no worker:
 
   ```bash
-  docker compose exec worker node -e \
-    "fetch('http://127.0.0.1:3002/devtools/erp/faults/scenarios/slow-invoicing',{method:'PUT'})"
+  curl -X PUT http://localhost:3002/devtools/erp/faults/scenarios/slow-invoicing
   ```
 - **Broker no compose:** `hostname` fixo, porque o RabbitMQ guarda os dados numa pasta com o nome do nó e,
   sem ele, um container recriado sobe vazio. Os plugins ficam em `rabbitmq/enabled_plugins` (management,

@@ -99,13 +99,16 @@ services:
   # QUEUE (optional: --profile queue, or make up-queue)
   # ==========================================
   # Same image as the API, another entrypoint: relay, consumer and reconciliation. Several replicas share the
-  # queue (docker compose up --scale worker=2). No host port: two replicas would clash on it.
+  # queue. Host port 3002 reaches the devtools routes of the worker (fake ERP, product sync). Two replicas
+  # would clash on it: scale with a range, WORKER_HOST_PORT=3002-3005 docker compose up --scale worker=2.
   worker:
     build:
       context: .
       dockerfile: Dockerfile
     command: ["node", "dist/worker.js"]
     profiles: ["full", "queue"]
+    ports:
+      - "${WORKER_HOST_PORT:-3002}:3002"
     restart: unless-stopped
     environment:
       NODE_ENV: development
