@@ -6,10 +6,13 @@ RABBITMQ_URL_COMPOSE := amqp://guest:guest@rabbitmq:5672
 # uses this database and keeps cache and queue in memory whatever the .env says.
 DATABASE_URL_LOCAL := postgres://postgres:postgres@localhost:5432/app_db
 DEV_ENV := DATABASE_URL=$(DATABASE_URL_LOCAL) REDIS_URL= RABBITMQ_URL=
+# Longer intervals so each state of an order lasts long enough to be watched: PENDING until the relay
+# publishes, RECONCILING until the reconciliation asks the ERP. Debug logs show every worker cycle.
+SLOW_ENV := OUTBOX_POLL_INTERVAL_MS=10000 RECONCILIATION_INTERVAL_MS=15000 PRODUCT_SYNC_INTERVAL_MS=30000 LOG_LEVEL=debug
 PNPM_VERSION := $(shell node -p "require('./package.json').packageManager.split('@')[1]" 2>/dev/null)
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev studio up up-lite up-obs up-queue up-all rabbitmq db seed down clean logs ps psql redis redis-cli redis-keys redis-flush redis-get
+.PHONY: help install dev dev-slow studio up up-lite up-obs up-queue up-all rabbitmq db seed down clean logs ps psql redis redis-cli redis-keys redis-flush redis-get
 
 help: ## Lista os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-11s\033[0m %s\n", $$1, $$2}'
@@ -26,6 +29,11 @@ dev: install ## Sobe o PostgreSQL no Docker, aplica a seed e roda a API na máqu
 	$(COMPOSE) up -d --wait postgres
 	$(DEV_ENV) pnpm db:seed
 	$(DEV_ENV) pnpm dev
+
+dev-slow: install ## Como o `make dev`, com relay, reconciliação e sync mais lentos e log em debug, para acompanhar cada status
+	$(COMPOSE) up -d --wait postgres
+	$(DEV_ENV) pnpm db:seed
+	$(DEV_ENV) $(SLOW_ENV) pnpm dev
 
 studio: ## Abre o Drizzle Studio no PostgreSQL do compose (https://local.drizzle.studio)
 	DATABASE_URL=$(DATABASE_URL_LOCAL) pnpm db:studio

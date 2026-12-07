@@ -102,6 +102,7 @@ rejeita por saldo o que o outro vendeu. Um banco local com pedidos em aberto de 
 | `make` | Lista os atalhos do Makefile |
 | `make install` | Prepara o ambiente local |
 | `make dev` | Prepara o ambiente, sobe o PostgreSQL no Docker, aplica a seed e roda a API em modo watch, com cache e fila em memória e os logs formatados no terminal (`pino-pretty`, opções em `.pino-prettyrc`) |
+| `make dev-slow` | O mesmo `make dev`, com o relay do outbox a cada 10 s, a reconciliação a cada 15 s, o sync de produtos a cada 30 s e `LOG_LEVEL=debug`: o pedido fica `PENDING` (com `Retry-After`) por até 10 s, e dá para acompanhar cada status pelo log |
 | `make studio` | Drizzle Studio no PostgreSQL do compose |
 | `make up-lite` | Sobe só API e PostgreSQL (Redis fica de fora; cache e fila em memória), espera os containers ficarem healthy e aplica a seed |
 | `make up` / `make up-obs` | Sobe os containers (com ou sem a stack de observabilidade) |
