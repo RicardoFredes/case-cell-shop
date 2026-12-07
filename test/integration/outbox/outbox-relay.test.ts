@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createTestDatabase } from '@test/helpers/database.js';
 import { createTestLogger } from '@test/helpers/logger.js';
-import { asc, isNull } from 'drizzle-orm';
+import { asc, inArray, isNull } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
 import { OutboxRelay } from '@/infra/database/outbox-relay.js';
@@ -9,6 +9,9 @@ import { outboxEvents } from '@/infra/database/schema.js';
 import type { Queue, QueueMessage } from '@/infra/queue/index.js';
 
 const BATCH_SIZE = 3;
+const PUBLISH_TIMEOUT_MS = 100;
+/** The relay's lease: one publish deadline per event of the batch, plus one. */
+const CLAIM_LEASE_MS = (BATCH_SIZE + 1) * PUBLISH_TIMEOUT_MS;
 
 /** Queue double that records what was published; `failOn` makes the publish of that event id fail. */
 const makeRecordingQueue = ({ failOn }: { failOn?: string } = {}) => {
@@ -55,6 +58,9 @@ describe('OutboxRelay', () => {
         .orderBy(asc(outboxEvents.createdAt))
     ).map((row) => row.id);
 
+  const claimAt = (ids: string[], claimedAt: Date) =>
+    database.db.update(outboxEvents).set({ claimedAt }).where(inArray(outboxEvents.id, ids));
+
   const makeSut = (queue: Pick<Queue, 'publish'>) => {
     const { logger, lines } = createTestLogger();
     const sut = new OutboxRelay({
@@ -63,27 +69,45 @@ describe('OutboxRelay', () => {
       logger,
       batchSize: BATCH_SIZE,
       pollIntervalMs: 10,
-      publishTimeoutMs: 100,
+      publishTimeoutMs: PUBLISH_TIMEOUT_MS,
     });
     return { sut, lines };
   };
 
   describe('dependency failures', () => {
-    it('marks nothing when the queue fails, leaving the batch pending for the next cycle', async () => {
+    it('marks the events the queue confirmed before a failure and leaves the rest for the next cycle', async () => {
       // Arrange
-      const ids = await seedEvents(2);
-      const { queue } = makeRecordingQueue({ failOn: ids[1] });
+      const ids = await seedEvents(3);
+      const { queue, published } = makeRecordingQueue({ failOn: ids[1] });
       const { sut, lines } = makeSut(queue);
 
       // Act
-      const published = await sut.runOnce();
+      const count = await sut.runOnce();
+
+      // Assert: nothing after the failed event was tried.
+      expect(count).toBe(1);
+      expect(published.map((message) => message.id)).toEqual([ids[0]]);
+      expect(await pendingIds()).toEqual([ids[1], ids[2]]);
+      expect(lines).toContainEqual(
+        expect.objectContaining({ level: 'error', event: 'outbox.publish_failed', pending: 2 }),
+      );
+    });
+
+    it('publishes on the next cycle only the events a failed cycle left pending', async () => {
+      // Arrange
+      const ids = await seedEvents(3);
+      const failing = makeRecordingQueue({ failOn: ids[1] });
+      await makeSut(failing.queue).sut.runOnce();
+      const { queue, published } = makeRecordingQueue();
+      const { sut } = makeSut(queue);
+
+      // Act
+      const count = await sut.runOnce();
 
       // Assert
-      expect(published).toBe(0);
-      expect(await pendingIds()).toEqual(ids);
-      expect(lines).toContainEqual(
-        expect.objectContaining({ level: 'error', event: 'outbox.publish_failed' }),
-      );
+      expect(count).toBe(2);
+      expect(published.map((message) => message.id)).toEqual([ids[1], ids[2]]);
+      expect(await pendingIds()).toEqual([]);
     });
 
     it('gives up on a publish that exceeds the deadline and keeps the event pending', async () => {
@@ -97,6 +121,58 @@ describe('OutboxRelay', () => {
       // Assert
       expect(published).toBe(0);
       expect(await pendingIds()).toEqual(ids);
+    });
+  });
+
+  describe('claim', () => {
+    it('skips an event another relay claimed within the lease', async () => {
+      // Arrange
+      const ids = await seedEvents(1);
+      await claimAt(ids, new Date());
+      const { queue, published } = makeRecordingQueue();
+      const { sut } = makeSut(queue);
+
+      // Act
+      const count = await sut.runOnce();
+
+      // Assert
+      expect(count).toBe(0);
+      expect(published).toEqual([]);
+      expect(await pendingIds()).toEqual(ids);
+    });
+
+    it('publishes an event whose claim expired: the relay that took it is gone', async () => {
+      // Arrange
+      const ids = await seedEvents(1);
+      await claimAt(ids, new Date(Date.now() - CLAIM_LEASE_MS - 1_000));
+      const { queue, published } = makeRecordingQueue();
+      const { sut } = makeSut(queue);
+
+      // Act
+      const count = await sut.runOnce();
+
+      // Assert
+      expect(count).toBe(1);
+      expect(published.map((message) => message.id)).toEqual(ids);
+      expect(await pendingIds()).toEqual([]);
+    });
+
+    it('holds no transaction while publishing: the database answers during a publish', async () => {
+      // Arrange: PGlite serves one connection, so a query made inside a relay transaction would never return.
+      await seedEvents(1);
+      const pendingDuringPublish: string[][] = [];
+      const { sut } = makeSut({
+        publish: async () => {
+          pendingDuringPublish.push(await pendingIds());
+        },
+      });
+
+      // Act
+      const count = await sut.runOnce();
+
+      // Assert
+      expect(count).toBe(1);
+      expect(pendingDuringPublish).toHaveLength(1);
     });
   });
 

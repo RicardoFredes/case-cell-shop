@@ -78,6 +78,13 @@
       "when": 1796664139301,
       "tag": "0010_product_mirror",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796678105719,
+      "tag": "0011_outbox_claim",
+      "breakpoints": true
     }
   ]
 }
