@@ -7,7 +7,11 @@ import type { ErpFaultSettings, ErpHeldCalls } from './infra/erp/index.js';
 import type { Logger } from './infra/telemetry/logger.js';
 import type { Telemetry } from './infra/telemetry/telemetry.js';
 import { registerOperationsRoutes } from './modules/operations/index.js';
-import { registerOrderDevtoolsRoutes, registerOrderRoutes } from './modules/orders/index.js';
+import {
+  registerOrderDevtoolsRoutes,
+  registerOrderOpsRoutes,
+  registerOrderRoutes,
+} from './modules/orders/index.js';
 import { registerProductRoutes } from './modules/products/index.js';
 import { type HealthDeps, registerHealthRoutes } from './shared/http/health.routes.js';
 import { METRICS_PATH, registerMetricsRoutes } from './shared/http/metrics.routes.js';
@@ -80,6 +84,7 @@ export function createApp({
     if (erpFaults) registerErpDevtoolsRoutes(app, { faults: erpFaults });
     if (erpHeldCalls) registerErpHeldCallsRoutes(app, { heldCalls: erpHeldCalls });
     registerOperationsRoutes(app, useCases.operations);
+    registerOrderOpsRoutes(app, useCases.orderOps);
   }
 
   app.doc31('/openapi.json', {

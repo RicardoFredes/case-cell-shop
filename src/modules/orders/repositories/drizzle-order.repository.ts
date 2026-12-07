@@ -17,6 +17,7 @@ import type {
   ReconciliationCandidate,
   ReconciliationClaim,
   StoredOrder,
+  StuckOrder,
 } from './order.repository.js';
 
 /**
@@ -154,11 +155,11 @@ export class DrizzleOrderRepository implements OrderRepository {
     return this.transitionFromUncertain(this.db, orderId, { invoicingStartedAt: sql`now()` });
   }
 
-  async resolveInvoiced(orderId: string, invoiceId: string): Promise<boolean> {
+  async resolveInvoiced(orderId: string, invoiceId: string, reason?: string): Promise<boolean> {
     return this.transitionFromUncertain(this.db, orderId, {
       status: 'INVOICED',
       invoiceId,
-      statusReason: null,
+      statusReason: reason ?? null,
       nextReconciliationAt: null,
     });
   }
@@ -186,6 +187,53 @@ export class DrizzleOrderRepository implements OrderRepository {
       reconciliationAttempts: attempts,
       nextReconciliationAt: sql`now() + ${millis(delayMs)}`,
       statusReason: reason,
+    });
+  }
+
+  async findStuck({
+    maxAttempts,
+    page,
+    limit,
+  }: {
+    maxAttempts: number;
+    page: number;
+    limit: number;
+  }): Promise<{ items: StuckOrder[]; totalItems: number }> {
+    const where = and(isUncertain, gte(orders.reconciliationAttempts, maxAttempts));
+    const [rows, [total]] = await Promise.all([
+      this.db
+        .select({
+          orderId: orders.id,
+          status: orders.status,
+          statusReason: orders.statusReason,
+          attempts: orders.reconciliationAttempts,
+          totalCents: orders.totalCents,
+          currency: orders.currency,
+          invoicingStartedAt: orders.invoicingStartedAt,
+          createdAt: orders.createdAt,
+        })
+        .from(orders)
+        .where(where)
+        .orderBy(asc(orders.createdAt), asc(orders.id))
+        .limit(limit)
+        .offset((page - 1) * limit),
+      this.db.select({ count: sql<number>`count(*)::int` }).from(orders).where(where),
+    ]);
+    return {
+      items: rows.map((row) => ({
+        ...row,
+        status: row.status === 'RECONCILING' ? 'RECONCILING' : 'PENDING',
+        invoicingStartedAt: row.invoicingStartedAt?.toISOString() ?? null,
+        createdAt: row.createdAt.toISOString(),
+      })),
+      totalItems: total?.count ?? 0,
+    };
+  }
+
+  async restartReconciliation(orderId: string): Promise<boolean> {
+    return this.transitionFromUncertain(this.db, orderId, {
+      reconciliationAttempts: 0,
+      nextReconciliationAt: null,
     });
   }
 

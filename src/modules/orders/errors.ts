@@ -131,3 +131,13 @@ export class OrderNotPendingError extends ConflictError {
     });
   }
 }
+
+/** Operator actions only change an order whose invoice outcome is unknown; this one already has a final one. */
+export class OrderNotUncertainError extends ConflictError {
+  constructor() {
+    super('O pedido não está sem desfecho (RECONCILING ou faturamento em andamento); nada foi alterado.', {
+      code: 'ORDER_NOT_UNCERTAIN',
+      title: 'Order Not Uncertain',
+    });
+  }
+}

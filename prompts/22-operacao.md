@@ -88,7 +88,8 @@ negócio), com `http/`, `use-cases/` e `repositories/`.
     `manual`. Mesmos `404` e `409`.
 - Um pedido `RECONCILING` ainda no job (tentativas abaixo do limite) também pode ser resolvido à mão: as
   transições condicionais garantem que só um dos dois muda o pedido.
-- Os use cases novos recebem `meter` e `tracer` opcionais, como os outros de `orders`.
+- Os use cases de ação recebem `tracer` opcional (um span por ação), como os outros de `orders`. Sem
+  métrica nova: ação de operação é rara, e o log `ops.action` já a conta.
 
 ### 3. Log de cada ação e alertas
 - Toda ação loga `ops.action` (`warn`) com `action`, `targetType` (`dead_letter` ou `order`), `targetId` e

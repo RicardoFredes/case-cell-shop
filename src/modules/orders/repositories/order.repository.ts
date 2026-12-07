@@ -51,6 +51,20 @@ export type ReconciliationClaim = {
   ignoreSchedule?: boolean;
 };
 
+/** An uncertain order that ran out of reconciliation attempts: only an operator moves it now. */
+export type StuckOrder = {
+  orderId: string;
+  status: 'PENDING' | 'RECONCILING';
+  statusReason: string | null;
+  attempts: number;
+  totalCents: number;
+  currency: Currency;
+  /** ISO 8601; when the last ERP invoicing call started, `null` if none did. */
+  invoicingStartedAt: string | null;
+  /** ISO 8601. */
+  createdAt: string;
+};
+
 /**
  * `replayed`: the key already had an order with the same body, which is returned instead of a new one.
  * Only a new order has an `eventId`: a replay writes no event.
@@ -105,8 +119,8 @@ export interface OrderRepository {
   /** Renews the invoicing claim, committed before the ERP is called again. */
   reclaimInvoicing(orderId: string): Promise<boolean>;
 
-  /** Uncertain → `INVOICED`. */
-  resolveInvoiced(orderId: string, invoiceId: string): Promise<boolean>;
+  /** Uncertain → `INVOICED`; `reason` stays as the status reason (e.g. `manual`), cleared by default. */
+  resolveInvoiced(orderId: string, invoiceId: string, reason?: string): Promise<boolean>;
 
   /** Uncertain → `FAILED`, returning the reserved stock in the same transaction, once. */
   resolveFailed(orderId: string, reason: string): Promise<boolean>;
@@ -119,4 +133,14 @@ export interface OrderRepository {
     orderId: string,
     schedule: { attempts: number; delayMs: number; reason: string },
   ): Promise<boolean>;
+
+  /** Uncertain orders with `attempts >= maxAttempts`, oldest first. */
+  findStuck(query: {
+    maxAttempts: number;
+    page: number;
+    limit: number;
+  }): Promise<{ items: StuckOrder[]; totalItems: number }>;
+
+  /** Gives an uncertain order back to the job: no attempts spent, due at once. */
+  restartReconciliation(orderId: string): Promise<boolean>;
 }

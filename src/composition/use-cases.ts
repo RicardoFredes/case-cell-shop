@@ -20,8 +20,11 @@ import {
   ForceOrderStatusUseCase,
   GetOrderStatusUseCase,
   HandleOrderPlacedUseCase,
+  ListStuckOrdersUseCase,
   PlaceOrderUseCase,
   ReconcileOrdersUseCase,
+  ResolveOrderUseCase,
+  RestartReconciliationUseCase,
 } from '@/modules/orders/index.js';
 import { ListProductsUseCase } from '@/modules/products/index.js';
 
@@ -158,6 +161,13 @@ export function createUseCases(deps: UseCasesDeps) {
   // Devtools: forces a worker outcome; the app exposes it only outside production.
   const forceOrderStatus = new ForceOrderStatusUseCase({ orders });
 
+  // Operations (devtools for now): settle orders the reconciliation gave up on.
+  const orderOps = {
+    listStuckOrders: new ListStuckOrdersUseCase({ orders, maxAttempts: deps.reconciliation.maxAttempts }),
+    restartReconciliation: new RestartReconciliationUseCase({ orders, logger, tracer }),
+    resolveOrder: new ResolveOrderUseCase({ orders, logger, tracer }),
+  };
+
   // Operations (devtools for now): act on the DLQ.
   const deadLetters = new DrizzleDeadLetterAdminRepository(db);
   const reprocessDeadLetter = new ReprocessDeadLetterUseCase({
@@ -185,6 +195,7 @@ export function createUseCases(deps: UseCasesDeps) {
     reconcileOrders,
     forceOrderStatus,
     operations,
+    orderOps,
   };
 }
 

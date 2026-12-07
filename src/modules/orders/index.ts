@@ -8,6 +8,7 @@ export {
   type OrderItemRef,
   OrderNotFoundError,
   OrderNotPendingError,
+  OrderNotUncertainError,
   OutOfStockError,
   type PriceChange,
   PriceChangedError,
@@ -25,6 +26,7 @@ export {
   registerOrderDevtoolsRoutes,
   registerOrderRoutes,
 } from './http/orders.routes.js';
+export { type OrderOpsRoutesDeps, registerOrderOpsRoutes } from './http/orders-ops.routes.js';
 export { isFinalStatus, ORDER_STATUSES, type OrderStatus } from './order-status.js';
 export { DrizzleOrderRepository } from './repositories/drizzle-order.repository.js';
 export type {
@@ -36,6 +38,7 @@ export type {
   ReconciliationCandidate,
   ReconciliationClaim,
   StoredOrder,
+  StuckOrder,
 } from './repositories/order.repository.js';
 export {
   type ForcedOrderStatus,
@@ -47,6 +50,7 @@ export {
   GetOrderStatusUseCase,
 } from './use-cases/get-order-status.use-case.js';
 export { HandleOrderPlacedUseCase } from './use-cases/handle-order-placed.use-case.js';
+export { ListStuckOrdersUseCase } from './use-cases/list-stuck-orders.use-case.js';
 export {
   type PlaceOrderInput,
   type PlaceOrderItemInput,
@@ -56,3 +60,5 @@ export {
   ReconcileOrdersUseCase,
   type ReconciliationSummary,
 } from './use-cases/reconcile-orders.use-case.js';
+export { type ResolveOrderInput, ResolveOrderUseCase } from './use-cases/resolve-order.use-case.js';
+export { RestartReconciliationUseCase } from './use-cases/restart-reconciliation.use-case.js';
