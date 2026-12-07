@@ -111,8 +111,29 @@ Seguindo a skill `testing`.
 
 - **Autocontido:** sem citar o PDF do desafio, conversas, sessões, quem faz o quê ou coordenação entre
   agentes. Referência a outro passo é pelo número e nome ("passo 16, Faturamento").
-- **Português com termos técnicos em inglês** (queue, retry, claim, delivery, timeout, cache, fallback,
-  backoff, payload...). Ver o `AGENTS.md`.
+- **Português com termos técnicos em inglês:** o termo que os devs falam em inglês não é traduzido (regra
+  do `AGENTS.md`). Antes de mostrar o rascunho, procure no texto as traduções da coluna da esquerda e troque:
+
+  | Não escreva | Escreva |
+  |---|---|
+  | fila, consumidor, entrega, reentrega | queue, consumer, delivery, redelivery |
+  | tentativa, nova tentativa, retentar | attempt, retry |
+  | atraso, recuo, teto | delay, backoff, cap |
+  | prazo (de uma chamada), tempo esgotado | timeout |
+  | fresco, frescor, prazo de validade | fresh, TTL, max-age |
+  | vencido, velho, defasado (dado em cache) | stale |
+  | lote | batch |
+  | laço | loop |
+  | sobreposição (de leituras) | overlap |
+  | varredura completa, sincronização | full sync, sync |
+  | reivindicação, trava, arrendamento | claim, lock, lease |
+  | requisição, cabeçalho, carga | request, header, payload |
+  | agendador, encerramento | scheduler, shutdown |
+  | atualização em segundo plano | refresh em background |
+
+  Termos do domínio da loja ficam em português (pedido, estoque, saldo, reserva, nota, faturamento, vitrine,
+  desfecho), assim como palavras comuns que os docs já usam (linha, página, ciclo, réplica, rota). Na dúvida,
+  veja como `docs/` e os prompts anteriores escrevem o termo.
 - Identificadores, caminhos e nomes de teste em inglês dentro de crase.
 - Frases curtas e diretas. Sem "deve-se", sem justificativa longa: o porquê cabe em uma frase.
 - Não escreva o código. Assinatura, contrato e exemplo de payload sim; implementação não.
@@ -129,7 +150,7 @@ Seguindo a skill `testing`.
 - [ ] Testes na ordem da skill `testing`, sem cenário repetido de outro passo.
 - [ ] Critérios verificáveis rodando a API.
 - [ ] Sem referência a sessão, conversa ou ao PDF do desafio.
-- [ ] Termos técnicos em inglês; prosa em português.
+- [ ] Termos técnicos em inglês; prosa em português: texto conferido contra a tabela da seção 4.
 
 ## 6. Linha do `PROMPTS.md`
 
