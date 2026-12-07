@@ -39,7 +39,7 @@ Também há roteiros prontos para o REST Client do VS Code em [`http/`](http/).
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/arquitetura-dark.png">
     <img src="docs/img/arquitetura-light.png" width="880"
-         alt="Visão geral em 7 passos: o cliente compra pela API, que reserva o estoque no PostgreSQL; no worker, o relay publica o outbox no RabbitMQ e o faturamento emite a nota no ERP; reconciliação e sync do espelho falam com o ERP e o PostgreSQL">
+         alt="Visão geral em 7 passos: o cliente compra pela API, que reserva o estoque no PostgreSQL; no worker, o relay publica o outbox no RabbitMQ e o faturamento emite a nota no ERP; reconciliação e sync do espelho falam com o ERP e o PostgreSQL; a limpeza do outbox aparece como prevista">
   </picture>
 </p>
 
@@ -119,7 +119,7 @@ com rotas, use cases, tabelas e fluxos de retry e reconciliação. O fonte dos d
   linha como fora de venda.
 - **Limpeza do outbox:** hoje o evento publicado só ganha `published_at` e a linha fica para sempre, então
   a tabela cresce com cada pedido. Falta um worker que apague, em batches, os eventos publicados há mais
-  de um período de retenção.
+  de 7 dias (período de retenção); ele já aparece como previsto no diagrama de arquitetura.
 
 ## Dashboard, alerta e runbook
 
