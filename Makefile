@@ -12,10 +12,10 @@ SLOW_ENV := OUTBOX_POLL_INTERVAL_MS=10000 RECONCILIATION_INTERVAL_MS=15000 PRODU
 PNPM_VERSION := $(shell node -p "require('./package.json').packageManager.split('@')[1]" 2>/dev/null)
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev dev-slow studio up up-lite up-obs up-queue up-all rabbitmq db seed down clean logs ps psql redis redis-cli redis-keys redis-flush redis-get
+.PHONY: help install dev dev-slow studio up up-lite up-obs up-queue up-all up-all-slow rabbitmq db seed down clean logs ps psql redis redis-cli redis-keys redis-flush redis-get
 
 help: ## Lista os comandos disponíveis
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-11s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
 install: ## Confere Node/pnpm, instala as dependências e cria o .env a partir do .env.example
 	@command -v node >/dev/null || { echo "Node não encontrado. Instale o Node $$(cat .nvmrc) (ex.: nvm install)."; exit 1; }
@@ -56,6 +56,9 @@ up-queue: ## Sobe API + worker + Postgres + Redis + RabbitMQ (UI em http://local
 up-all: ## Sobe tudo (API, worker, Postgres, Redis, RabbitMQ e Grafana), espera ficar healthy e aplica a seed
 	OTEL_EXPORTER_OTLP_ENDPOINT=$(OTLP_COLLECTOR) RABBITMQ_URL=$(RABBITMQ_URL_COMPOSE) $(COMPOSE) --profile full up -d --build --wait
 	@$(MAKE) --no-print-directory seed
+
+up-all-slow: ## Como o `make up-all`, com relay, reconciliação e sync mais lentos e log em debug, para acompanhar cada status
+	$(SLOW_ENV) $(MAKE) --no-print-directory up-all
 
 db: ## Sobe Postgres e Redis, para rodar `pnpm dev` na máquina
 	$(COMPOSE) up -d postgres redis

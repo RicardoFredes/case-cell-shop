@@ -15,6 +15,8 @@ Precisa só de Docker.
 make up-lite      # API + PostgreSQL; cache e fila em memória
 # ou
 make up-all       # tudo: API, worker, PostgreSQL, Redis, RabbitMQ e Grafana
+# ou
+make up-all-slow  # o up-all com os jobs mais lentos e log em debug, para acompanhar cada status
 
 make down         # derruba os containers quando terminar
 ```
@@ -34,10 +36,9 @@ curl -i -X POST localhost:3000/checkout -H 'content-type: application/json' \
 curl localhost:3000/orders/<orderId>/status
 ```
 
-Para acompanhar cada status com calma, `make dev-slow` roda a API na máquina (Node 26) com o relay do
-outbox a cada 10 s e o log em debug: o pedido fica `PENDING`, com `Retry-After`, por até 10 s antes de
-virar `INVOICED`. Rode com os containers do passo anterior derrubados (`make down`). Os cenários de
-teste manual, com ERP lento, fora do ar e reconciliação, estão em [`http/orders-flow.http`](http/orders-flow.http).
+Com o `make up-all-slow`, o relay do outbox roda a cada 10 s: o pedido fica `PENDING`, com `Retry-After`,
+por até 10 s antes de virar `INVOICED`. Os cenários de teste manual, com ERP lento, fora do ar e
+reconciliação, estão em [`http/orders-flow.http`](http/orders-flow.http).
 
 Testes: `pnpm test` (com Node 26); `pnpm test:coverage` mostra a cobertura.
 
