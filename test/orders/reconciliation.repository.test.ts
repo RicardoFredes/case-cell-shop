@@ -3,7 +3,7 @@ import { createPostgresTestDatabase, createTestDatabase } from '@test/helpers/da
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
-import { productStock, seedStock } from '@/modules/inventory/index.js';
+import { productStock, seedStock, sellableStock } from '@/modules/inventory/index.js';
 import { DrizzleOrderRepository, orders } from '@/modules/orders/index.js';
 
 const ITEMS = [
@@ -37,8 +37,8 @@ const placeUncertainOrder = async (sut: DrizzleOrderRepository) => {
 
 const seed = (database: Database) =>
   seedStock(database, [
-    { productId: 'a', available: 100 },
-    { productId: 'b', available: 100 },
+    { productId: 'a', onHand: 100 },
+    { productId: 'b', onHand: 100 },
   ]);
 
 describe('DrizzleOrderRepository reconciliation', () => {
@@ -254,6 +254,29 @@ describe('DrizzleOrderRepository reconciliation', () => {
         statusReason: null,
       });
     });
+
+    it('releases the reservation and leaves on_hand to the sync when resolving to INVOICED', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      const orderId = await placeUncertainOrder(sut);
+
+      // Act
+      await sut.resolveInvoiced(orderId, 'nf-encontrada');
+
+      // Assert
+      const rows = await database.db
+        .select({
+          productId: productStock.productId,
+          onHand: productStock.onHand,
+          reserved: productStock.reserved,
+        })
+        .from(productStock)
+        .orderBy(productStock.productId);
+      expect(rows).toEqual([
+        { productId: 'a', onHand: 100, reserved: 0 },
+        { productId: 'b', onHand: 100, reserved: 0 },
+      ]);
+    });
   });
 });
 
@@ -280,7 +303,7 @@ describe.each(backends)('reconciliation under concurrency ($name)', ({ url }) =>
 
   const availableOf = async (productId: string) => {
     const [row] = await database.db
-      .select({ available: productStock.available })
+      .select({ available: sellableStock })
       .from(productStock)
       .where(eq(productStock.productId, productId));
     return row?.available;

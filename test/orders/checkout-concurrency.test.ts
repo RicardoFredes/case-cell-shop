@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
 import { outboxEvents } from '@/infra/database/schema.js';
 import { FakeErpService } from '@/infra/erp/index.js';
-import { productStock, seedStock } from '@/modules/inventory/index.js';
+import { productStock, seedStock, sellableStock } from '@/modules/inventory/index.js';
 import { orders } from '@/modules/orders/index.js';
 
 const A = seedProduct(0);
@@ -50,7 +50,7 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
 
   const availableOf = async (productId: string) => {
     const [row] = await database.db
-      .select({ available: productStock.available })
+      .select({ available: sellableStock })
       .from(productStock)
       .where(eq(productStock.productId, productId));
     return row?.available;
@@ -63,7 +63,7 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
 
   it('never sells beyond the stock: 50 simultaneous checkouts for 5 units', async () => {
     // Arrange
-    await seedStock(database, [{ productId: A.id, available: 5 }]);
+    await seedStock(database, [{ productId: A.id, onHand: 5 }]);
     const { client } = makeSut();
 
     // Act
@@ -83,8 +83,8 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
   it('handles (A, B) and (B, A) at the same time without deadlock or negative stock', async () => {
     // Arrange
     await seedStock(database, [
-      { productId: A.id, available: 1 },
-      { productId: B.id, available: 1 },
+      { productId: A.id, onHand: 1 },
+      { productId: B.id, onHand: 1 },
     ]);
     const { client } = makeSut();
 
@@ -100,7 +100,7 @@ describe.each(backends)('POST /checkout under concurrency ($name)', ({ url }) =>
 
   it('creates one order for 20 simultaneous retries with the same Idempotency-Key', async () => {
     // Arrange
-    await seedStock(database, [{ productId: A.id, available: 5 }]);
+    await seedStock(database, [{ productId: A.id, onHand: 5 }]);
     const { client } = makeSut();
 
     // Act

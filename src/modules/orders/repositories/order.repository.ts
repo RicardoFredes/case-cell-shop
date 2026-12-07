@@ -97,15 +97,18 @@ export interface OrderRepository {
 
   // Transitions below only change a `PENDING` order and return whether they did.
 
-  /** `PENDING → INVOICED`. */
+  /**
+   * `PENDING → INVOICED`, right after the ERP issued the invoice: in the same transaction, releases the
+   * reservation and lowers the stock on hand by the invoiced units, once.
+   */
   markInvoiced(orderId: string, invoiceId: string): Promise<boolean>;
 
   /** `PENDING → RECONCILING`: the outcome is unknown, so the stock stays reserved. */
   markReconciling(orderId: string, reason: string): Promise<boolean>;
 
   /**
-   * `PENDING → FAILED`, returning the reserved stock in the same transaction. Concurrent calls return the
-   * stock once: only the call that changed the row does it.
+   * `PENDING → FAILED`, releasing the reservation in the same transaction. Concurrent calls release it
+   * once: only the call that changed the row does it.
    */
   markFailed(orderId: string, reason: string): Promise<boolean>;
 
@@ -128,10 +131,13 @@ export interface OrderRepository {
   /** Renews the invoicing claim, committed before the ERP is called again. */
   reclaimInvoicing(orderId: string): Promise<boolean>;
 
-  /** Uncertain → `INVOICED`; `reason` stays as the status reason (e.g. `manual`), cleared by default. */
+  /**
+   * Uncertain → `INVOICED`, releasing the reservation in the same transaction, once. The stock on hand is
+   * left to the sync. `reason` stays as the status reason (e.g. `manual`), cleared by default.
+   */
   resolveInvoiced(orderId: string, invoiceId: string, reason?: string): Promise<boolean>;
 
-  /** Uncertain → `FAILED`, returning the reserved stock in the same transaction, once. */
+  /** Uncertain → `FAILED`, releasing the reservation in the same transaction, once. */
   resolveFailed(orderId: string, reason: string): Promise<boolean>;
 
   /**

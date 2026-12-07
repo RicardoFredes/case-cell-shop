@@ -27,7 +27,7 @@ describe('reconciliation and ERP stock: overlapping cycles', () => {
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [{ productId: PRODUCT.id, available: ERP_STOCK }]);
+    await seedStock(database, [{ productId: PRODUCT.id, onHand: ERP_STOCK }]);
   });
   afterEach(() => database.close());
 

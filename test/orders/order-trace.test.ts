@@ -20,7 +20,7 @@ describe('order trace: checkout → outbox → queue → worker → ERP', () => 
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [{ productId: PRODUCT.id, available: 5 }]);
+    await seedStock(database, [{ productId: PRODUCT.id, onHand: 5 }]);
   });
   afterEach(() => database.close());
 

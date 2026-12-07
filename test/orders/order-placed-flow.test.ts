@@ -9,7 +9,7 @@ import { DrizzleDeadLetterStore } from '@/infra/database/dead-letter.store.js';
 import { OutboxRelay } from '@/infra/database/outbox-relay.js';
 import { ErpInvoiceRejectedError, FakeErpService } from '@/infra/erp/index.js';
 import { MemoryQueue } from '@/infra/queue/index.js';
-import { productStock, seedStock } from '@/modules/inventory/index.js';
+import { productStock, seedStock, sellableStock } from '@/modules/inventory/index.js';
 
 const PRODUCT = seedProduct(2);
 const INITIAL_STOCK = 5;
@@ -19,7 +19,7 @@ describe('order.placed flow: checkout → outbox → relay → queue → worker'
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [{ productId: PRODUCT.id, available: INITIAL_STOCK }]);
+    await seedStock(database, [{ productId: PRODUCT.id, onHand: INITIAL_STOCK }]);
   });
   afterEach(() => database.close());
 
@@ -56,7 +56,7 @@ describe('order.placed flow: checkout → outbox → relay → queue → worker'
 
   const availableOf = async (productId: string) => {
     const [row] = await database.db
-      .select({ available: productStock.available })
+      .select({ available: sellableStock })
       .from(productStock)
       .where(eq(productStock.productId, productId));
     return row?.available;

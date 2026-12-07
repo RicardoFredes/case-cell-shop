@@ -5,7 +5,7 @@ import { seedProduct } from '@test/helpers/erp.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
-import { productStock, seedStock } from '@/modules/inventory/index.js';
+import { productStock, seedStock, sellableStock } from '@/modules/inventory/index.js';
 import { DrizzleOrderRepository, orders, type StuckOrder } from '@/modules/orders/index.js';
 
 const PRODUCT = seedProduct(2);
@@ -20,7 +20,7 @@ describe('stuck order operations routes', () => {
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [{ productId: PRODUCT.id, available: INITIAL_STOCK }]);
+    await seedStock(database, [{ productId: PRODUCT.id, onHand: INITIAL_STOCK }]);
   });
   afterEach(() => database.close());
 
@@ -64,9 +64,17 @@ describe('stuck order operations routes', () => {
     return row;
   };
 
+  const stockRow = async (productId: string) => {
+    const [row] = await database.db
+      .select({ onHand: productStock.onHand, reserved: productStock.reserved })
+      .from(productStock)
+      .where(eq(productStock.productId, productId));
+    return row;
+  };
+
   const availableOf = async (productId: string) => {
     const [row] = await database.db
-      .select({ available: productStock.available })
+      .select({ available: sellableStock })
       .from(productStock)
       .where(eq(productStock.productId, productId));
     return row?.available;
@@ -133,7 +141,8 @@ describe('stuck order operations routes', () => {
       expect(res.status).toBe(409);
       expect(res.body).toMatchObject({ code: 'ORDER_NOT_UNCERTAIN' });
       expect(await orderRow(orderId)).toMatchObject({ status: 'INVOICED', invoiceId: 'NF-1' });
-      expect(await availableOf(PRODUCT.id)).toBe(INITIAL_STOCK - 2);
+      // Resolved by hand as INVOICED: the reservation is released and on_hand is left to the sync.
+      expect(await stockRow(PRODUCT.id)).toEqual({ onHand: INITIAL_STOCK, reserved: 0 });
     });
   });
 

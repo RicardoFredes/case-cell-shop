@@ -18,7 +18,7 @@ describe('GET /products with Redis', () => {
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [{ productId: seedProduct(0).id, available: 5 }]);
+    await seedStock(database, [{ productId: seedProduct(0).id, onHand: 5 }]);
   });
   afterEach(async () => {
     await Promise.all(closers.splice(0).map((close) => close()));

@@ -22,7 +22,7 @@ describe('reconciliation flow: uncertain invoice → devtools cycle → final st
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [{ productId: PRODUCT.id, available: INITIAL_STOCK }]);
+    await seedStock(database, [{ productId: PRODUCT.id, onHand: INITIAL_STOCK }]);
   });
   afterEach(() => database.close());
 
@@ -59,12 +59,12 @@ describe('reconciliation flow: uncertain invoice → devtools cycle → final st
     return orderId;
   };
 
-  const availableOf = async (productId: string) => {
+  const stockRow = async (productId: string) => {
     const [row] = await database.db
-      .select({ available: productStock.available })
+      .select({ onHand: productStock.onHand, reserved: productStock.reserved })
       .from(productStock)
       .where(eq(productStock.productId, productId));
-    return row?.available;
+    return row;
   };
 
   describe('dependency failures', () => {
@@ -151,7 +151,7 @@ describe('reconciliation flow: uncertain invoice → devtools cycle → final st
       );
     });
 
-    it('invoices again when the ERP failed before issuing, and keeps the stock reserved', async () => {
+    it('invoices again when the ERP failed before issuing, releasing the reservation and leaving on_hand to the sync', async () => {
       // Arrange
       const sut = makeSut();
       await sut.client.put('/devtools/erp/faults/scenarios/invoice-down', {});
@@ -166,7 +166,7 @@ describe('reconciliation flow: uncertain invoice → devtools cycle → final st
       const status = await sut.client.get<StatusBody>(`/orders/${orderId}/status`);
       expect(status.body.data.status).toBe('INVOICED');
       expect(sut.fake.issuedInvoices()).toHaveLength(1);
-      expect(await availableOf(PRODUCT.id)).toBe(INITIAL_STOCK - 2);
+      expect(await stockRow(PRODUCT.id)).toEqual({ onHand: INITIAL_STOCK, reserved: 0 });
     });
   });
 });

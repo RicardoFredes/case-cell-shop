@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
 import { outboxEvents } from '@/infra/database/schema.js';
-import { productStock, seedStock } from '@/modules/inventory/index.js';
+import { productStock, seedStock, sellableStock } from '@/modules/inventory/index.js';
 import {
   DrizzleOrderRepository,
   IdempotencyKeyReusedError,
@@ -38,8 +38,8 @@ describe('DrizzleOrderRepository', () => {
   beforeEach(async () => {
     database = await createTestDatabase();
     await seedStock(database, [
-      { productId: 'a', available: 10 },
-      { productId: 'b', available: 1 },
+      { productId: 'a', onHand: 10 },
+      { productId: 'b', onHand: 1 },
     ]);
   });
   afterEach(() => database.close());
@@ -48,7 +48,7 @@ describe('DrizzleOrderRepository', () => {
 
   const availableOf = async (productId: string) => {
     const [row] = await database.db
-      .select({ available: productStock.available })
+      .select({ available: sellableStock })
       .from(productStock)
       .where(eq(productStock.productId, productId));
     return row?.available;

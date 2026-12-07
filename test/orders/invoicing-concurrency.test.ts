@@ -49,19 +49,37 @@ describe.each(backends)('order invoicing under concurrency ($name)', ({ url }) =
     return orderId;
   };
 
-  const availableOf = async (productId: string) => {
+  const stockRow = async (productId: string) => {
     const [row] = await database.db
-      .select({ available: productStock.available })
+      .select({ onHand: productStock.onHand, reserved: productStock.reserved })
       .from(productStock)
       .where(eq(productStock.productId, productId));
-    return row?.available;
+    return row;
   };
+
+  it('lowers on_hand and releases the reservation once for two simultaneous markInvoiced calls', async () => {
+    // Arrange
+    await seedStock(database, [
+      { productId: 'a', onHand: 5 },
+      { productId: 'b', onHand: 5 },
+    ]);
+    const { sut } = makeSut();
+    const orderId = await placeOrder(sut);
+
+    // Act
+    const results = await Promise.all([sut.markInvoiced(orderId, 'nf-1'), sut.markInvoiced(orderId, 'nf-1')]);
+
+    // Assert
+    expect(results.sort()).toEqual([false, true]);
+    expect(await stockRow('a')).toEqual({ onHand: 3, reserved: 0 });
+    expect(await stockRow('b')).toEqual({ onHand: 4, reserved: 0 });
+  });
 
   it('returns the stock once for two simultaneous markFailed calls', async () => {
     // Arrange
     await seedStock(database, [
-      { productId: 'a', available: 5 },
-      { productId: 'b', available: 5 },
+      { productId: 'a', onHand: 5 },
+      { productId: 'b', onHand: 5 },
     ]);
     const { sut } = makeSut();
     const orderId = await placeOrder(sut);
@@ -74,15 +92,15 @@ describe.each(backends)('order invoicing under concurrency ($name)', ({ url }) =
 
     // Assert
     expect(results.sort()).toEqual([false, true]);
-    expect(await availableOf('a')).toBe(5);
-    expect(await availableOf('b')).toBe(5);
+    expect(await stockRow('a')).toEqual({ onHand: 5, reserved: 0 });
+    expect(await stockRow('b')).toEqual({ onHand: 5, reserved: 0 });
   });
 
   it('lets only one of five simultaneous claims through', async () => {
     // Arrange
     await seedStock(database, [
-      { productId: 'a', available: 5 },
-      { productId: 'b', available: 5 },
+      { productId: 'a', onHand: 5 },
+      { productId: 'b', onHand: 5 },
     ]);
     const { sut } = makeSut();
     const orderId = await placeOrder(sut);
@@ -96,7 +114,7 @@ describe.each(backends)('order invoicing under concurrency ($name)', ({ url }) =
 
   it('calls the ERP once when five deliveries of the same event run at the same time', async () => {
     // Arrange
-    await seedStock(database, [{ productId: PRODUCT.id, available: 5 }]);
+    await seedStock(database, [{ productId: PRODUCT.id, onHand: 5 }]);
     const repository = new DrizzleOrderRepository(database.db);
     const erp = new FakeErpService();
     const { logger, lines } = createTestLogger();

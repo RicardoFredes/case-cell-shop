@@ -1,7 +1,14 @@
 import type { Database } from '@/infra/database/client.js';
+import type { ErpProduct } from '@/infra/erp/index.js';
 import { productStock } from './stock.schema.js';
 
-export type StockSeedEntry = { productId: string; available: number };
+export type StockSeedEntry = {
+  productId: string;
+  onHand: number;
+  unitPriceCents?: number;
+  /** The ERP `updatedAt` this entry was copied from (ISO 8601). */
+  erpUpdatedAt?: string;
+};
 
 /**
  * Never overwrites existing rows: running it again neither duplicates rows nor restocks what was sold.
@@ -11,28 +18,32 @@ export async function seedStock(database: Pick<Database, 'db'>, entries: StockSe
   if (entries.length === 0) return 0;
   const inserted = await database.db
     .insert(productStock)
-    .values(entries)
+    .values(
+      entries.map(({ productId, onHand, unitPriceCents, erpUpdatedAt }) => ({
+        productId,
+        onHand,
+        unitPriceCents,
+        erpUpdatedAt: erpUpdatedAt ? new Date(erpUpdatedAt) : undefined,
+      })),
+    )
     .onConflictDoNothing({ target: productStock.productId })
     .returning({ productId: productStock.productId });
   return inserted.length;
 }
 
-const DEFAULT_AVAILABLE = 50;
+/** Scenario product left without a row, so the first sync is what creates it. */
+const NO_ROW_SCENARIO = 'produto_sem_linha_estoque';
 
-/** Stock of the ERP seed's scenario products, by id; `null` means no stock row at all. */
-const SCENARIO_STOCK: Readonly<Record<string, number | null>> = {
-  produto_sem_estoque: 0,
-  produto_uma_unidade: 1,
-  produto_estoque_baixo: 3,
-  produto_estoque_alto: 1000,
-  produto_sem_linha_estoque: null,
-};
-
-/** Demo stock: the scenario products get their own quantity and every other product gets 50. */
-export function buildStockSeed(products: readonly { id: string }[]): StockSeedEntry[] {
-  return products.flatMap((product) => {
-    const available = SCENARIO_STOCK[product.id];
-    if (available === null) return [];
-    return [{ productId: product.id, available: available ?? DEFAULT_AVAILABLE }];
-  });
+/** Demo mirror: a copy of the ERP catalog as it is when the store first boots. */
+export function buildStockSeed(
+  products: readonly Pick<ErpProduct, 'id' | 'stockOnHand' | 'priceCents' | 'updatedAt'>[],
+): StockSeedEntry[] {
+  return products
+    .filter((product) => product.id !== NO_ROW_SCENARIO)
+    .map((product) => ({
+      productId: product.id,
+      onHand: product.stockOnHand,
+      unitPriceCents: product.priceCents,
+      erpUpdatedAt: product.updatedAt,
+    }));
 }

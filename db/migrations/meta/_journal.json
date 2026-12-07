@@ -71,6 +71,13 @@
       "when": 1796604144089,
       "tag": "0009_dead_letter_resolution",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796664139301,
+      "tag": "0010_product_mirror",
+      "breakpoints": true
     }
   ]
 }

@@ -22,7 +22,7 @@ describe('DLQ operations routes', () => {
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [{ productId: PRODUCT.id, available: 10 }]);
+    await seedStock(database, [{ productId: PRODUCT.id, onHand: 10 }]);
   });
   afterEach(() => database.close());
 

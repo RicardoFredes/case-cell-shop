@@ -3,7 +3,7 @@ import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, type SQL, s
 import type { AppDatabase } from '@/infra/database/client.js';
 import { isUniqueViolation } from '@/infra/database/errors.js';
 import { outboxEvents } from '@/infra/database/outbox.schema.js';
-import { productStock } from '@/modules/inventory/index.js';
+import { productStock, sellableStock } from '@/modules/inventory/index.js';
 import { orderItems, orders } from '@/modules/orders/database/orders.schema.js';
 import { IdempotencyKeyReusedError, type OrderItemRef, OutOfStockError } from '@/modules/orders/errors.js';
 import { ORDER_PLACED, type OrderPlacedEvent } from '@/modules/orders/events/order-placed.event.js';
@@ -65,7 +65,15 @@ export class DrizzleOrderRepository implements OrderRepository {
   }
 
   async markInvoiced(orderId: string, invoiceId: string): Promise<boolean> {
-    return this.transitionFromPending(this.db, orderId, { status: 'INVOICED', invoiceId });
+    return this.db.transaction(async (tx) => {
+      // The conditional update locks the order row, so concurrent calls settle the stock once.
+      const changed = await this.transitionFromPending(tx, orderId, { status: 'INVOICED', invoiceId });
+      if (!changed) return false;
+      // The ERP has just lowered its stock: lowering `on_hand` here keeps the unit from being sellable
+      // again until the next sync.
+      await this.settleReservation(tx, orderId, { shipped: true });
+      return true;
+    });
   }
 
   async markReconciling(orderId: string, reason: string): Promise<boolean> {
@@ -75,13 +83,13 @@ export class DrizzleOrderRepository implements OrderRepository {
   async markFailed(orderId: string, reason: string): Promise<boolean> {
     return this.db.transaction(async (tx) => {
       // The conditional update locks the order row: a concurrent call waits, then sees FAILED and changes
-      // nothing, so the stock goes back once.
+      // nothing, so the reservation is released once.
       const changed = await this.transitionFromPending(tx, orderId, {
         status: 'FAILED',
         statusReason: reason,
       });
       if (!changed) return false;
-      await this.returnStock(tx, orderId);
+      await this.settleReservation(tx, orderId, { shipped: false });
       return true;
     });
   }
@@ -174,24 +182,31 @@ export class DrizzleOrderRepository implements OrderRepository {
   }
 
   async resolveInvoiced(orderId: string, invoiceId: string, reason?: string): Promise<boolean> {
-    return this.transitionFromUncertain(this.db, orderId, {
-      status: 'INVOICED',
-      invoiceId,
-      statusReason: reason ?? null,
-      nextReconciliationAt: null,
+    return this.db.transaction(async (tx) => {
+      const changed = await this.transitionFromUncertain(tx, orderId, {
+        status: 'INVOICED',
+        invoiceId,
+        statusReason: reason ?? null,
+        nextReconciliationAt: null,
+      });
+      if (!changed) return false;
+      // The invoice may be old enough for the sync to have already mirrored the lowered stock, so
+      // `on_hand` is left to the sync: lowering it here could lower it twice, with nothing to undo it.
+      await this.settleReservation(tx, orderId, { shipped: false });
+      return true;
     });
   }
 
   async resolveFailed(orderId: string, reason: string): Promise<boolean> {
     return this.db.transaction(async (tx) => {
-      // The conditional update locks the order row, so concurrent calls return the stock once.
+      // The conditional update locks the order row, so concurrent calls release the reservation once.
       const changed = await this.transitionFromUncertain(tx, orderId, {
         status: 'FAILED',
         statusReason: reason,
         nextReconciliationAt: null,
       });
       if (!changed) return false;
-      await this.returnStock(tx, orderId);
+      await this.settleReservation(tx, orderId, { shipped: false });
       return true;
     });
   }
@@ -268,7 +283,15 @@ export class DrizzleOrderRepository implements OrderRepository {
     return changed.length > 0;
   }
 
-  private async returnStock(tx: Pick<AppDatabase, 'select' | 'update'>, orderId: string): Promise<void> {
+  /**
+   * Ends the reservation of every item of the order. `shipped` also lowers `on_hand`, for units that have
+   * just left the ERP stock.
+   */
+  private async settleReservation(
+    tx: Pick<AppDatabase, 'select' | 'update'>,
+    orderId: string,
+    { shipped }: { shipped: boolean },
+  ): Promise<void> {
     // Same lock order as the reservation (by productId), so it cannot deadlock with a checkout.
     const items = await tx
       .select({ productId: orderItems.productId, quantity: orderItems.quantity })
@@ -278,7 +301,11 @@ export class DrizzleOrderRepository implements OrderRepository {
     for (const item of items) {
       await tx
         .update(productStock)
-        .set({ available: sql`${productStock.available} + ${item.quantity}`, updatedAt: sql`now()` })
+        .set({
+          reserved: sql`${productStock.reserved} - ${item.quantity}`,
+          ...(shipped && { onHand: sql`greatest(${productStock.onHand} - ${item.quantity}, 0)` }),
+          updatedAt: sql`now()`,
+        })
         .where(eq(productStock.productId, item.productId));
     }
   }
@@ -322,8 +349,8 @@ export class DrizzleOrderRepository implements OrderRepository {
         // balance and then write (check-then-act). No affected row = not enough stock or no stock row.
         const reserved = await tx
           .update(productStock)
-          .set({ available: sql`${productStock.available} - ${item.quantity}`, updatedAt: sql`now()` })
-          .where(and(eq(productStock.productId, item.productId), gte(productStock.available, item.quantity)))
+          .set({ reserved: sql`${productStock.reserved} + ${item.quantity}`, updatedAt: sql`now()` })
+          .where(and(eq(productStock.productId, item.productId), gte(sellableStock, item.quantity)))
           .returning({ productId: productStock.productId });
         if (reserved.length === 0) unavailable.push({ index, productId: item.productId });
       }

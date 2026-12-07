@@ -6,7 +6,7 @@ import { seedProduct } from '@test/helpers/erp.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
-import { productStock, seedStock } from '@/modules/inventory/index.js';
+import { productStock, seedStock, sellableStock } from '@/modules/inventory/index.js';
 import { orders } from '@/modules/orders/index.js';
 
 const PRODUCT = seedProduct(2);
@@ -17,7 +17,7 @@ describe('PUT /devtools/orders/{orderId}/status', () => {
 
   beforeEach(async () => {
     database = await createTestDatabase();
-    await seedStock(database, [{ productId: PRODUCT.id, available: INITIAL_STOCK }]);
+    await seedStock(database, [{ productId: PRODUCT.id, onHand: INITIAL_STOCK }]);
   });
   afterEach(() => database.close());
 
@@ -41,7 +41,7 @@ describe('PUT /devtools/orders/{orderId}/status', () => {
 
   const availableOf = async (productId: string) => {
     const [row] = await database.db
-      .select({ available: productStock.available })
+      .select({ available: sellableStock })
       .from(productStock)
       .where(eq(productStock.productId, productId));
     return row?.available;

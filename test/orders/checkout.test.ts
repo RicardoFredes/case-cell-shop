@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
 import { outboxEvents } from '@/infra/database/schema.js';
 import { type ErpService, FakeErpService } from '@/infra/erp/index.js';
-import { productStock, seedStock } from '@/modules/inventory/index.js';
+import { productStock, seedStock, sellableStock } from '@/modules/inventory/index.js';
 
 const IN_STOCK = seedProduct(0);
 const SOLD_OUT = seedProduct(1);
@@ -34,8 +34,8 @@ describe('POST /checkout', () => {
   beforeEach(async () => {
     database = await createTestDatabase();
     await seedStock(database, [
-      { productId: IN_STOCK.id, available: 5 },
-      { productId: SOLD_OUT.id, available: 0 },
+      { productId: IN_STOCK.id, onHand: 5 },
+      { productId: SOLD_OUT.id, onHand: 0 },
     ]);
   });
   afterEach(() => database.close());
@@ -55,7 +55,7 @@ describe('POST /checkout', () => {
 
   const availableOf = async (productId: string) => {
     const [row] = await database.db
-      .select({ available: productStock.available })
+      .select({ available: sellableStock })
       .from(productStock)
       .where(eq(productStock.productId, productId));
     return row?.available;
@@ -216,7 +216,7 @@ describe('POST /checkout', () => {
       const refused = await postCheckout(client, body, { idempotencyKey: 'key-1' });
       await database.db
         .update(productStock)
-        .set({ available: 10 })
+        .set({ onHand: 10 })
         .where(eq(productStock.productId, IN_STOCK.id));
 
       // Act

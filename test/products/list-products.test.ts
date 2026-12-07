@@ -33,8 +33,8 @@ describe('GET /products', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     database = await createTestDatabase();
     await seedStock(database, [
-      { productId: FIRST.id, available: 12 },
-      { productId: SECOND.id, available: 0 },
+      { productId: FIRST.id, onHand: 12 },
+      { productId: SECOND.id, onHand: 0 },
     ]);
   });
   afterEach(async () => {
@@ -243,10 +243,7 @@ describe('GET /products', () => {
       // Arrange
       const { client } = makeSut();
       await client.get('/products');
-      await database.db
-        .update(productStock)
-        .set({ available: 3 })
-        .where(eq(productStock.productId, FIRST.id));
+      await database.db.update(productStock).set({ onHand: 3 }).where(eq(productStock.productId, FIRST.id));
 
       // Act
       const { body } = await client.get<ProductsBody>('/products');
