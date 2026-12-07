@@ -45,7 +45,7 @@ trocar Prometheus por Datadog ou por um Collector muda só a montagem, não os m
   shutdown }`:
   - `MeterProvider` com `PrometheusExporter` em modo `preventServerStart`: o Hono serve o `/metrics`, sem o
     servidor HTTP próprio do exporter;
-  - `NodeTracerProvider` com `BatchSpanProcessor` + `OTLPTraceExporter` (HTTP) só quando `otlpEndpoint`
+  - `TracerProvider` com `BatchSpanProcessor` + `OTLPTraceExporter` (HTTP) só quando `otlpEndpoint`
     existir; sem ele, nenhum span sai do processo;
   - propagador W3C Trace Context e context manager com `AsyncLocalStorage`.
 - **Sem provider global de métricas:** o `Meter` é injetado. Cada app de teste tem o seu, sem vazar
@@ -59,7 +59,9 @@ trocar Prometheus por Datadog ou por um Collector muda só a montagem, não os m
   - `@opentelemetry/api`;
   - `@opentelemetry/sdk-metrics`;
   - `@opentelemetry/exporter-prometheus`;
-  - `@opentelemetry/sdk-trace-node`;
+  - `@opentelemetry/sdk-trace` (o `sdk-trace-node` e o `sdk-trace-base` foram descontinuados na versão 3);
+  - `@opentelemetry/context-async-hooks` e `@opentelemetry/core` (context manager e propagador W3C, que o
+    `sdk-trace-node` registrava);
   - `@opentelemetry/exporter-trace-otlp-http`;
   - `@opentelemetry/resources`;
   - `@opentelemetry/semantic-conventions`;
@@ -81,6 +83,8 @@ trocar Prometheus por Datadog ou por um Collector muda só a montagem, não os m
 - `http.route` é o **template** (`/orders/:orderId/status`), nunca o caminho real. Rota inexistente não pode
   criar uma série por caminho.
 - O `/metrics` não mede a si mesmo.
+- O `@hono/otel` fica num middleware fino em `src/shared/http/middlewares/telemetry.ts`, que pula o `/metrics`
+  e troca o padrão catch-all (`/*`) das rotas inexistentes por `http.route="unmatched"`.
 - **Primeira fatia do passo, antes de qualquer outra:** confirmar com um teste que o `@hono/otel`
   1. usa o `meterProvider` injetado (dois apps não compartilham métricas);
   2. grava o template em `http.route`;
@@ -184,7 +188,7 @@ relay e worker → os spans `checkout.place_order`, `queue.process order.placed`
 ## Critérios de Conclusão
 1. `pnpm typecheck`, `pnpm lint` e `pnpm test` passam, também com `TEST_DATABASE_URL`.
 2. Com `make dev`, depois de um checkout, `curl localhost:3000/metrics` mostra:
-   - `http_server_request_duration_seconds` com `http_route="/checkout"`;
+   - `http_server_request_duration_count` com `http_route="/checkout"` (o exporter não acrescenta a unidade ao nome);
    - `checkout_results_total{outcome="placed"}`;
    - `orders_invoicing_outcomes_total{outcome="invoiced"}`;
    - depois de um pedido em `RECONCILING` resolvido por `POST /devtools/reconciliation/run`,

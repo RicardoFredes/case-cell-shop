@@ -3,10 +3,12 @@ import { createUseCases, type UseCasesDeps } from '@/composition/use-cases.js';
 import { MemoryCache } from '@/infra/cache/index.js';
 import type { AppDatabase } from '@/infra/database/client.js';
 import { type ErpFaultSettings, type ErpHeldCalls, FakeErpService } from '@/infra/erp/index.js';
+import type { Telemetry } from '@/infra/telemetry/telemetry.js';
 import type { HealthDeps } from '@/shared/http/health.routes.js';
 import { createTestClient } from './client.js';
 import { healthyDatabase } from './database.js';
 import { createTestLogger } from './logger.js';
+import { createTestTelemetry } from './telemetry.js';
 
 /** What `createApp` and `createUseCases` need, with the database carrying both `ping` and `db`. */
 type AppDeps = Omit<UseCasesDeps, 'db'> & {
@@ -18,6 +20,7 @@ type AppDeps = Omit<UseCasesDeps, 'db'> & {
   erpFaults?: ErpFaultSettings;
   /** Only tests of the held-calls route pass it; the ERP must be an `UnstableErpService` sharing it. */
   erpHeldCalls?: ErpHeldCalls;
+  telemetry: Telemetry;
 };
 
 type DefaultDeps = Omit<AppDeps, 'erp'> & { erp: FakeErpService };
@@ -58,13 +61,16 @@ export type TestAppDeps<TOverrides extends TestAppOverrides> = Omit<DefaultDeps,
  * Builds the app with the default integration-test dependencies; each test overrides only what matters
  * to it. A new `createUseCases` or `createApp` dependency changes only this helper. `client` sends the requests
  * (`client.get`, `client.post`); `app` is for tests that register a test route. `lines` holds the test
- * logger output (empty if the test passes its own `logger`). `useCases` serves tests that drive the
+ * logger output (empty if the test passes its own `logger`); `spans` and `metric` read what the default
+ * telemetry recorded. `useCases` serves tests that drive the
  * worker side (e.g. the order.placed consumer).
  */
 export function createTestApp<TOverrides extends TestAppOverrides = Record<never, never>>(
   overrides?: TOverrides,
 ) {
   const { logger, lines } = createTestLogger();
+  // A fresh meter provider per app: no test sees series recorded by another.
+  const { telemetry, spans, metric } = createTestTelemetry();
   const defaults: DefaultDeps = {
     logger,
     database: databaseWithoutData,
@@ -81,6 +87,7 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     cacheHealth: { driver: 'memory' },
     corsOrigins: ['*'],
     devtools: true,
+    telemetry,
   };
   const database: AppDeps['database'] = { ...databaseWithoutData, ...overrides?.database };
   const merged = { ...defaults, ...overrides, database };
@@ -93,12 +100,15 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     devtools: merged.devtools,
     erpFaults: merged.erpFaults,
     erpHeldCalls: merged.erpHeldCalls,
+    telemetry: merged.telemetry,
     useCases,
   });
   return {
     app,
     client: createTestClient(app),
     lines,
+    spans,
+    metric,
     useCases,
     deps: merged as unknown as TestAppDeps<TOverrides>,
   };

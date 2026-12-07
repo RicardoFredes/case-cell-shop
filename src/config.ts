@@ -7,6 +7,8 @@ const envSchema = z.object({
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   OTEL_SERVICE_NAME: z.string().default('case-cell-shop'),
+  // Base OTLP/HTTP URL for traces (the exporter appends /v1/traces); unset keeps traces off.
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.url({ protocol: /^https?$/ }).optional(),
   // Origins allowed to call the API from a browser, comma-separated; `*` allows any.
   CORS_ORIGINS: z
     .string()

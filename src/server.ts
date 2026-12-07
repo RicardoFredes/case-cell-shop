@@ -28,6 +28,7 @@ const app = createApp({
   devtools: config.NODE_ENV !== 'production',
   erpFaults: infra.erpFaults,
   erpHeldCalls: infra.erpHeldCalls,
+  telemetry: infra.telemetry,
   useCases,
 });
 

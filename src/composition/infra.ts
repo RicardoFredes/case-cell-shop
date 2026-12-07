@@ -12,11 +12,14 @@ import {
 } from '@/infra/erp/index.js';
 import { MemoryQueue, type Queue } from '@/infra/queue/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
+import { createTelemetry, type Telemetry } from '@/infra/telemetry/telemetry.js';
 import type { HealthDeps } from '@/shared/http/health.routes.js';
 
 type Resource = { name: string; close(): Promise<void> };
 
 export type Infra = {
+  /** Created first and closed last, so every other resource can record until it closes. */
+  telemetry: Telemetry;
   database: Database;
   catalogCache: Cache;
   /** What readiness reports about the cache; only Redis has a `ping` (the in-memory cache cannot be down). */
@@ -38,6 +41,13 @@ export type Infra = {
 /** Rejects if the database cannot be connected or migrated: the caller decides to exit (fail fast). */
 export async function createInfra(config: Config, logger: Logger): Promise<Infra> {
   const resources: Resource[] = [];
+
+  const telemetry = createTelemetry({
+    serviceName: config.OTEL_SERVICE_NAME,
+    otlpEndpoint: config.OTEL_EXPORTER_OTLP_ENDPOINT,
+    logger,
+  });
+  resources.push({ name: 'telemetry', close: () => telemetry.shutdown() });
 
   const database = await createDatabase({
     logger,
@@ -71,6 +81,7 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
   resources.push({ name: 'queue', close: () => queue.close() });
 
   return {
+    telemetry,
     database,
     catalogCache,
     cacheHealth,

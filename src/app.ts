@@ -5,13 +5,16 @@ import { registerErpDevtoolsRoutes } from './infra/erp/http/erp-faults.routes.js
 import { registerErpHeldCallsRoutes } from './infra/erp/http/erp-held-calls.routes.js';
 import type { ErpFaultSettings, ErpHeldCalls } from './infra/erp/index.js';
 import type { Logger } from './infra/telemetry/logger.js';
+import type { Telemetry } from './infra/telemetry/telemetry.js';
 import { registerOrderDevtoolsRoutes, registerOrderRoutes } from './modules/orders/index.js';
 import { registerProductRoutes } from './modules/products/index.js';
 import { type HealthDeps, registerHealthRoutes } from './shared/http/health.routes.js';
+import { METRICS_PATH, registerMetricsRoutes } from './shared/http/metrics.routes.js';
 import { cors } from './shared/http/middlewares/cors.js';
 import { globalErrorHandler, notFoundHandler } from './shared/http/middlewares/error-handler.js';
 import { requestContext } from './shared/http/middlewares/request-context.js';
 import { requestLogger } from './shared/http/middlewares/request-logger.js';
+import { httpTelemetry } from './shared/http/middlewares/telemetry.js';
 import { ProblemDetailsSchema } from './shared/http/schemas/problem-details.schema.js';
 import { validationHook } from './shared/http/validation-hook.js';
 
@@ -28,6 +31,8 @@ export type AppDeps = {
   erpFaults?: ErpFaultSettings;
   /** ERP calls held for a manual outcome, controlled by a devtools route; absent like `erpFaults`. */
   erpHeldCalls?: ErpHeldCalls;
+  /** HTTP spans and metrics, and the `/metrics` scrape. */
+  telemetry: Pick<Telemetry, 'serviceName' | 'meterProvider' | 'tracerProvider' | 'collectMetrics'>;
   useCases: UseCases;
 };
 
@@ -39,6 +44,7 @@ export function createApp({
   devtools,
   erpFaults,
   erpHeldCalls,
+  telemetry,
   useCases,
 }: AppDeps) {
   const app = new OpenAPIHono({
@@ -46,7 +52,9 @@ export function createApp({
     defaultHook: validationHook,
   });
 
-  // First, so a preflight is answered before anything else and every response (errors too) carries CORS.
+  // First, so the server span covers the whole request and the logs below carry its trace.
+  app.use(httpTelemetry({ ...telemetry, ignorePaths: [METRICS_PATH] }));
+  // Before the rest, so a preflight is answered at once and every response (errors too) carries CORS.
   app.use(cors(corsOrigins));
   // Order matters: the context wraps the logger so every log line carries requestId/correlationId.
   app.use(requestContext());
@@ -57,6 +65,7 @@ export function createApp({
   app.openAPIRegistry.register('ProblemDetails', ProblemDetailsSchema);
 
   registerHealthRoutes(app, { logger, database, cache: cacheHealth });
+  registerMetricsRoutes(app, { collectMetrics: telemetry.collectMetrics });
 
   registerProductRoutes(app, { listProducts: useCases.listProducts });
   registerOrderRoutes(app, { placeOrder: useCases.placeOrder, getOrderStatus: useCases.getOrderStatus });
