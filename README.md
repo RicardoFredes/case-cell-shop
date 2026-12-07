@@ -65,6 +65,40 @@ Também há roteiros prontos para o REST Client do VS Code em [`http/`](http/).
 **Simplificações:** o ERP é um fake em memória, com falhas simuláveis pelas rotas `/devtools`. Não há
 autenticação, pagamento nem front-end.
 
+## Dashboard, alerta e runbook
+
+O Grafana local faz o papel do Datadog. Com `make up-all`, o painel **CaseCellShop** (http://localhost:3001)
+mostra HTTP, checkout, hit ratio do cache, ERP, fila e reconciliação, e 8 alertas já vêm configurados.
+Abaixo, um deles completo; os outros estão em [operação](docs/operacao.md#alertas-sugeridos).
+
+**Alerta "Pedido sem desfecho"** (Log Monitor do Datadog):
+
+```
+logs("@event:order.reconciliation_exhausted").index("*").rollup("count").last("5m") > 0
+```
+
+A reconciliação automática resolve sozinha os pedidos incertos: consulta a nota no ERP e fatura ou devolve
+o estoque. Este alerta só dispara no que sobra: o ERP não respondeu nem à consulta em 5 tentativas, e o
+sistema não decide sozinho para não gerar nota duplicada nem cancelar uma venda faturada. O pedido fica
+`RECONCILING`, com o estoque reservado, até alguém conferir no ERP.
+
+**Runbook:**
+
+1. **Confirmar:** `GET /devtools/ops/orders/stuck` lista os pedidos parados.
+2. **Investigar:** no Grafana, Explore > Loki com `{service_name="case-cell-shop"} | orderId="<id>"`.
+   O link **Trace** de uma linha abre o caminho inteiro, do checkout ao ERP.
+3. **Decidir, conforme o ERP:**
+   - o ERP voltou: `POST /devtools/ops/orders/<id>/reconciliation/restart`. O job consulta a nota antes
+     de faturar, então não fatura duas vezes;
+   - a nota existe no ERP: `POST /devtools/ops/orders/<id>/resolve` com
+     `{"status":"INVOICED","invoiceId":"..."}`;
+   - a nota não existe e o pedido não deve seguir: o mesmo `resolve`, com `{"status":"FAILED","note":"..."}`.
+     Isso devolve o estoque.
+4. **Verificar:** o status do pedido é final, e `orders_reconciling` volta a 0 no painel.
+
+Toda ação loga `ops.action` (`warn`) com a ação, o alvo e a nota. Os exemplos prontos estão em
+[`http/ops.http`](http/ops.http).
+
 ## Uso de IA
 
 Construí o projeto com o Claude Code, em passos pequenos, e a decisão final sempre foi minha:
