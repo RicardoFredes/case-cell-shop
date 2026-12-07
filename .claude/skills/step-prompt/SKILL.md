@@ -55,7 +55,7 @@ Seguindo a skill `testing`.
 **<Peça>, unit test** (`src/.../x.spec.ts`):
 - Invalid input / Business rules / Dependency failures / Edge cases / Happy path.
 
-**<Rota>, integration test** (`test/<área>/x.test.ts`):
+**<Rota>, integration test** (`test/integration/<área>/x.test.ts`):
 - ...
 
 ## Restrições
