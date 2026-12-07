@@ -13,6 +13,7 @@ import {
 import fastq, { type queueAsPromised } from 'fastq';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import { backoffDelayMs } from '@/shared/async/backoff.js';
+import { DURATION_SECONDS_BUCKETS } from '@/shared/observability/buckets.js';
 import { ALERTABLE_LOG_EVENTS } from '@/shared/observability/log-events.js';
 import { noopMeter, noopTracer } from '@/shared/observability/noop.js';
 import { recordError } from '@/shared/observability/with-span.js';
@@ -86,6 +87,7 @@ export class MemoryQueue implements Queue {
     this.duration = meter.createHistogram('queue.message.duration', {
       description: 'Duração do handler por delivery',
       unit: 's',
+      advice: { explicitBucketBoundaries: DURATION_SECONDS_BUCKETS },
     });
     meter
       .createObservableGauge('queue.depth', { description: 'Mensagens na queue, prontas ou esperando retry' })

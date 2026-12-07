@@ -22,7 +22,7 @@ const makeSut = (overrides: Partial<ErpService> = {}) => {
   });
   const calls = (operation: string, outcome: string) =>
     metric('erp_client_duration_count', { erp_operation: operation, outcome });
-  return { sut, spans, calls };
+  return { sut, spans, calls, metric };
 };
 
 describe('ObservedErpService', () => {
@@ -89,6 +89,19 @@ describe('ObservedErpService', () => {
         'erp.operation': 'listProducts',
         outcome: 'success',
       });
+    });
+  });
+
+  describe('edge cases', () => {
+    it('buckets the duration in seconds, so a fast call lands in the first bucket', async () => {
+      // Arrange
+      const { sut, metric } = makeSut();
+
+      // Act
+      await sut.listProducts({ page: 1, limit: 10 });
+
+      // Assert
+      expect(await metric('erp_client_duration_bucket', { le: '0.005' })).toBe(1);
     });
   });
 });

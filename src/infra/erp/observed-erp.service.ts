@@ -6,6 +6,7 @@ import {
   SpanStatusCode,
   type Tracer,
 } from '@opentelemetry/api';
+import { DURATION_SECONDS_BUCKETS } from '@/shared/observability/buckets.js';
 import { recordError } from '@/shared/observability/with-span.js';
 import type { ErpCallOptions, ErpInvoice, ErpInvoiceRequest, ErpService } from './erp.service.js';
 import { ErpInvoiceRejectedError } from './errors.js';
@@ -31,6 +32,7 @@ export class ObservedErpService implements ErpService {
     this.duration = meter.createHistogram('erp.client.duration', {
       description: 'Duração das chamadas ao ERP',
       unit: 's',
+      advice: { explicitBucketBoundaries: DURATION_SECONDS_BUCKETS },
     });
   }
 
