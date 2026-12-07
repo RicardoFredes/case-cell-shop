@@ -6,13 +6,23 @@ O evento gravado no outbox chega a um worker assíncrono:
 POST /checkout ──(mesma transação)──▶ outbox_events ──relay──▶ fila ──▶ worker (order.placed)
 ```
 
-- **Relay** (`OutboxRelay`): a cada `OUTBOX_POLL_INTERVAL_MS` (500 ms) lê até `OUTBOX_BATCH_SIZE` (50)
-  eventos pendentes, publica cada um na fila com timeout (`OUTBOX_PUBLISH_TIMEOUT_MS`) e marca
-  `published_at`, tudo numa transação. Lote cheio emenda no próximo sem esperar, para esvaziar um acúmulo.
-- **Várias réplicas:** a leitura usa `FOR UPDATE SKIP LOCKED`, então dois relays nunca pegam o mesmo
+- **Relay** (`OutboxRelay`): a cada `OUTBOX_POLL_INTERVAL_MS` (500 ms) faz três passos curtos:
+  1. **Claim:** um `UPDATE` marca `claimed_at` em até `OUTBOX_BATCH_SIZE` (50) eventos pendentes e os
+     devolve.
+  2. **Publish:** publica cada um na fila, em ordem, com timeout (`OUTBOX_PUBLISH_TIMEOUT_MS`), **fora de
+     qualquer transação**: fila lenta não segura conexão do banco.
+  3. **Marca:** grava `published_at` nos que a fila confirmou. Se um publish falha, o relay para ali, e os
+     que sobraram têm o claim desfeito para o ciclo seguinte tentar de novo.
+
+  Batch cheio emenda no próximo sem esperar, para esvaziar um acúmulo.
+- **Várias réplicas:** o claim usa `FOR UPDATE SKIP LOCKED`, então dois relays nunca pegam o mesmo
   evento. O teste com dois relays simultâneos em PostgreSQL publica cada um de 20 eventos exatamente uma vez.
-- **At-least-once:** o relay publica antes de marcar. Se cair entre as duas coisas, ou se a fila falhar no
-  meio do lote, o lote inteiro volta a ser publicado no ciclo seguinte. Duplicata é esperada; perda não.
+- **At-least-once:** o relay só marca depois do confirm. Se cair entre o publish e a marca, o claim expira
+  (o prazo é `(OUTBOX_BATCH_SIZE + 1) × OUTBOX_PUBLISH_TIMEOUT_MS`, cerca de 100 s com os padrões) e outro
+  relay publica o evento de novo. Duplicata é esperada; perda não.
+- **Limpeza** (`OutboxCleanup`): a cada `OUTBOX_CLEANUP_INTERVAL_MS` (1 h) apaga, em batches de
+  `OUTBOX_CLEANUP_BATCH_SIZE` (1000), os eventos publicados há mais de `OUTBOX_RETENTION_DAYS` (7 dias) e
+  loga `outbox.cleaned` com a contagem. Evento pendente nunca é apagado, qualquer que seja a idade.
 - **Consumidor idempotente:** o worker valida o evento com o schema versionado e só processa pedido
   `PENDING`. Evento repetido de pedido que já passou disso é ignorado (`order_event.duplicate`). Os logs do
   worker carregam o `correlationId` da requisição de checkout.
@@ -51,6 +61,7 @@ cada ciclo decidiu (pedido reconciliado, produto sincronizado) é log do use cas
 | Worker | Arquivo | Gatilho | Chama |
 |---|---|---|---|
 | Relay do outbox | `outbox-relay.worker.ts` | Polling (`OUTBOX_POLL_INTERVAL_MS`) | `OutboxRelay` (`src/infra/database/outbox-relay.ts`) |
+| Limpeza do outbox | `outbox-cleanup.worker.ts` | Timer (`OUTBOX_CLEANUP_INTERVAL_MS`) | `OutboxCleanup` (`src/infra/database/outbox-cleanup.ts`) |
 | Faturamento | `order-placed.worker.ts` | Mensagem `order.placed` na queue | `HandleOrderPlacedUseCase` (`orders`) |
 | Reconciliação | `reconciliation.worker.ts` | Timer (`RECONCILIATION_INTERVAL_MS`) | `ReconcileOrdersUseCase` (`orders`) |
 | Sync de produtos | `product-sync.worker.ts` | Timer (`PRODUCT_SYNC_INTERVAL_MS`) | `SyncProductsUseCase` (`inventory`) |
@@ -326,21 +337,20 @@ reservado. Nada se perde, e o alerta de outbox parado (ver [Operação](operacao
 
 O que acontece no relay do outbox com o broker lento para confirmar o publish:
 
+- **O banco não é afetado:** o relay publica fora de transação, então nenhuma conexão do pool fica presa
+  esperando o broker.
+- **O relay sempre avança:** cada evento confirmado é marcado, mesmo que o seguinte falhe. Um timeout
+  encerra o ciclo e devolve só os eventos que faltavam.
 - **Vazão limitada pelo confirm:** o relay publica um evento por vez e espera o confirm de cada um. Com
   confirm de 100 ms, são cerca de 10 eventos por segundo por relay.
-- **Batch tudo ou nada:** os eventos do batch (`OUTBOX_BATCH_SIZE=50`) só são marcados como publicados se
-  todos confirmarem dentro de `OUTBOX_PUBLISH_TIMEOUT_MS`. Um timeout desfaz a transação, e o ciclo seguinte
-  publica de novo os que já tinham sido confirmados. O worker ignora as repetidas pelo claim do pedido,
-  então o ERP não é chamado duas vezes.
-- **Conexão ocupada:** a transação fica aberta durante os publishes do batch e segura uma conexão do pool.
+- **Publish que estourou o timeout pode ter chegado:** o evento volta no ciclo seguinte e o worker ignora
+  a repetida pelo claim do pedido, então o ERP não é chamado duas vezes.
 
 Com muitos acessos, o mais comum é a queue acumular: o checkout aceita pedidos mais rápido do que o worker
 fatura, porque o worker é limitado pelo ERP (`RABBITMQ_PREFETCH` e `ERP_INVOICE_TIMEOUT_MS`). A queue
 principal não tem tamanho máximo.
 
 **Evolução:**
-- **Marcar o que já confirmou:** em caso de timeout, gravar como publicados os eventos confirmados antes de
-  propagar o erro, para o relay sempre avançar.
 - **Publicar o batch em paralelo:** só se a carga mostrar que a vazão do relay é o gargalo.
 - **Escalar o worker pelo tamanho da queue:** mais consumers quando a queue acumula, até o limite que o ERP
   aguenta.

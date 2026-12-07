@@ -88,6 +88,17 @@ com sucesso: é a idade do espelho inteiro, porque o sync só toca nos produtos 
 | Reconciliação ou operação resolvem como `INVOICED` | — | `- n` (o saldo vem no próximo sync) |
 | Sync | valor do ERP | não toca |
 
+**Fonte da verdade do estoque:** o ERP é a verdade do saldo físico e do preço; a loja é a verdade só das
+reservas dos pedidos que ela aceitou. A loja nunca escreve saldo no ERP: o saldo lá baixa quando o ERP
+emite a nota.
+
+| O que acontece fora da loja | Como chega aqui |
+|---|---|
+| Venda física, troca ou devolução, ajuste manual (item quebrado, inventário) | Mudam o saldo no ERP, que atualiza o `updatedAt` do produto; o sync seguinte copia o valor novo para `on_hand`, em até 1 min |
+| O saldo novo ficou abaixo do que a loja já reservou | O sync grava assim mesmo e loga `stock.oversold`; os pedidos a mais viram `FAILED` no faturamento e a reserva é liberada |
+| Mudança de preço | Chega no sync seguinte; quem viu o preço antigo recebe `409 PRICE_CHANGED` |
+| Produto removido do ERP | Não chega: o sync incremental só vê o que mudou. Full sync periódico é evolução |
+
 **Job de sync** (no worker, a cada `PRODUCT_SYNC_INTERVAL_MS`, 1 min):
 
 - Lê no ERP só os produtos com `updatedAt` a partir do mais recente já espelhado, menos um overlap
@@ -196,9 +207,11 @@ avisar esse worker sem perder nem inventar pedido:
   o pedido fica `PENDING` para sempre, com o estoque reservado e sem faturamento.
 
 Nenhum dos dois. O checkout grava o evento `order.placed` na tabela `outbox_events` **na mesma transação**
-que reserva o estoque e cria o pedido: os dois são gravados juntos ou nenhum é. Um relay separado lê os
-eventos pendentes e publica na fila, marcando `published_at`. Se cair no meio, publica de novo, por isso o
-consumidor deduplica pelo `eventId` e o faturamento é idempotente pelo `orderId`.
+que reserva o estoque e cria o pedido: os dois são gravados juntos ou nenhum é. Um relay separado faz o
+claim dos eventos pendentes, publica na fila fora de transação e marca `published_at` nos confirmados. Se
+cair no meio, publica de novo, por isso o consumidor deduplica pelo `eventId` e o faturamento é idempotente
+pelo `orderId`. Eventos publicados há mais de 7 dias são apagados por um job de limpeza
+(ver [Fila e worker](fila-e-worker.md)).
 
 ```json
 {
