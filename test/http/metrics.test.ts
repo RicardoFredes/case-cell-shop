@@ -1,12 +1,57 @@
+import { randomUUID } from 'node:crypto';
 import { createTestApp } from '@test/helpers/app.js';
-import { samplesOf } from '@test/helpers/telemetry.js';
+import { createTestDatabase } from '@test/helpers/database.js';
+import { metricValue, samplesOf } from '@test/helpers/telemetry.js';
 import { describe, expect, it } from 'vitest';
+import { outboxEvents } from '@/infra/database/outbox.schema.js';
 
 const REQUEST_COUNT = 'http_server_request_duration_count';
 
 const makeSut = () => createTestApp();
 
 describe('GET /metrics', () => {
+  it('leaves the database gauges out of the scrape, still answering 200, when the database fails', async () => {
+    // Arrange
+    const { client, lines } = makeSut();
+
+    // Act
+    const res = await client.get<string>('/metrics');
+
+    // Assert
+    expect(res.status).toBe(200);
+    expect(metricValue(res.body, 'outbox_events_pending')).toBeUndefined();
+    expect(lines).toContainEqual(
+      expect.objectContaining({ level: 'warn', event: 'telemetry.gauge_failed', source: 'outbox' }),
+    );
+  });
+
+  it('reports the pending outbox events and the age of the oldest one', async () => {
+    // Arrange
+    const database = await createTestDatabase();
+    const { client } = createTestApp({ database });
+    const minuteAgo = new Date(Date.now() - 60_000);
+    await database.db.insert(outboxEvents).values(
+      [minuteAgo, new Date()].map((createdAt) => ({
+        id: randomUUID(),
+        type: 'order.placed',
+        aggregateId: randomUUID(),
+        payload: {},
+        correlationId: 'corr-1',
+        createdAt,
+      })),
+    );
+
+    // Act
+    const res = await client.get<string>('/metrics');
+    await database.close();
+
+    // Assert
+    expect(metricValue(res.body, 'outbox_events_pending')).toBe(2);
+    expect(metricValue(res.body, 'outbox_oldest_pending_age')).toBeGreaterThanOrEqual(60);
+    expect(metricValue(res.body, 'dead_letter_messages')).toBe(0);
+    expect(metricValue(res.body, 'orders_reconciling')).toBe(0);
+  });
+
   it('keeps a path no route serves in a single unmatched series', async () => {
     // Arrange
     const { client } = makeSut();

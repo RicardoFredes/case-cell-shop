@@ -78,6 +78,8 @@ export async function createInfra(config: Config, logger: Logger): Promise<Infra
       maxDelayMs: config.QUEUE_RETRY_MAX_MS,
     },
     deadLetters: new DrizzleDeadLetterStore(database.db),
+    meter: telemetry.meter,
+    tracer: telemetry.tracer,
   });
   resources.push({ name: 'queue', close: () => queue.close() });
 

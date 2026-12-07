@@ -1,4 +1,5 @@
 import { createTestLogger } from '@test/helpers/logger.js';
+import { createTestTelemetry } from '@test/helpers/telemetry.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { DeadLetter, DeadLetterStore } from './dead-letter.js';
 import { NonRetryableMessageError } from './errors.js';
@@ -56,6 +57,7 @@ const makeSut = ({ save }: { save?: DeadLetterStore['save'] } = {}) => {
       }),
   };
   const timers = manualTimers();
+  const { telemetry, metric } = createTestTelemetry();
   // random 0.5: the delay is half the exponential ceiling (attempt 1 → 50 ms, attempt 2 → 100 ms).
   const sut = new MemoryQueue({
     logger,
@@ -63,8 +65,10 @@ const makeSut = ({ save }: { save?: DeadLetterStore['save'] } = {}) => {
     deadLetters: store,
     random: () => 0.5,
     setTimer: timers.setTimer,
+    meter: telemetry.meter,
+    tracer: telemetry.tracer,
   });
-  return { sut, lines, deadLetters, timers };
+  return { sut, lines, deadLetters, timers, metric };
 };
 
 describe('MemoryQueue', () => {
@@ -332,6 +336,46 @@ describe('MemoryQueue', () => {
       // Assert
       expect(handled).toEqual(['1', '2', '3', '4', '5']);
       expect(maxInHandler).toBe(1);
+    });
+  });
+
+  describe('metrics', () => {
+    it('counts each retry_scheduled and the final dead_lettered of a message that always fails', async () => {
+      // Arrange
+      const { sut, timers, metric } = makeSut();
+      sut.consume(async () => {
+        throw new Error('falha');
+      });
+
+      // Act
+      await sut.publish(makeMessage('1'));
+      await eventually(() => expect(timers.scheduled).toHaveLength(1));
+      timers.fireAll();
+      await eventually(() => expect(timers.scheduled).toHaveLength(1));
+      timers.fireAll();
+
+      // Assert
+      await vi.waitFor(async () =>
+        expect(await metric('queue_messages_total', { outcome: 'dead_lettered' })).toBe(1),
+      );
+      expect(await metric('queue_messages_total', { outcome: 'retry_scheduled' })).toBe(2);
+      expect(await metric('queue_messages_total', { message_type: 'order.placed' })).toBe(3);
+    });
+
+    it('reports a message waiting for its retry in queue.depth', async () => {
+      // Arrange
+      const { sut, timers, metric } = makeSut();
+      sut.consume(async () => {
+        throw new Error('falha');
+      });
+
+      // Act
+      await sut.publish(makeMessage('1'));
+      await eventually(() => expect(timers.scheduled).toHaveLength(1));
+
+      // Assert
+      expect(await metric('queue_depth', { state: 'waiting_retry' })).toBe(1);
+      expect(await metric('queue_depth', { state: 'ready' })).toBe(0);
     });
   });
 });

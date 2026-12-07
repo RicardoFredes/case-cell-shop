@@ -1,12 +1,26 @@
 import { setImmediate } from 'node:timers/promises';
+import {
+  type Counter,
+  context,
+  type Histogram,
+  type Meter,
+  SpanKind,
+  type Tracer,
+  trace,
+} from '@opentelemetry/api';
 import fastq, { type queueAsPromised } from 'fastq';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import { backoffDelayMs } from '@/shared/async/backoff.js';
+import { noopMeter, noopTracer } from '@/shared/observability/noop.js';
+import { recordError } from '@/shared/observability/with-span.js';
 import type { DeadLetterReason, DeadLetterStore } from './dead-letter.js';
 import { NonRetryableMessageError } from './errors.js';
 import type { MessageHandler, Queue, QueueMessage, RetryPolicy } from './queue.js';
 
 type Delivery = { message: QueueMessage; attempt: number };
+
+/** `queue.messages` outcome: what a delivery ended in. */
+type DeliveryOutcome = 'processed' | 'retry_scheduled' | 'dead_lettered';
 
 type Timer = { cancel(): void };
 /** Runs `fn` after `ms`; injected so tests decide when a retry fires. */
@@ -24,6 +38,8 @@ export type MemoryQueueDeps = {
   /** Uniform in [0, 1), for the backoff jitter. */
   random?: () => number;
   setTimer?: SetTimer;
+  meter?: Meter;
+  tracer?: Tracer;
 };
 
 /**
@@ -38,6 +54,9 @@ export class MemoryQueue implements Queue {
   private readonly deadLetters: DeadLetterStore;
   private readonly random: () => number;
   private readonly setTimer: SetTimer;
+  private readonly tracer: Tracer;
+  private readonly messages: Counter;
+  private readonly duration: Histogram;
   /** Failed deliveries waiting for their retry, with the error that made them fail. */
   private readonly waiting = new Map<Delivery, { timer: Timer; err: unknown }>();
   private handler: MessageHandler | undefined;
@@ -49,12 +68,28 @@ export class MemoryQueue implements Queue {
     deadLetters,
     random = Math.random,
     setTimer = defaultSetTimer,
+    meter = noopMeter,
+    tracer = noopTracer,
   }: MemoryQueueDeps) {
     this.logger = logger;
     this.retry = retry;
     this.deadLetters = deadLetters;
     this.random = random;
     this.setTimer = setTimer;
+    this.tracer = tracer;
+    this.messages = meter.createCounter('queue.messages', {
+      description: 'Deliveries da queue por desfecho',
+    });
+    this.duration = meter.createHistogram('queue.message.duration', {
+      description: 'Duração do handler por delivery',
+      unit: 's',
+    });
+    meter
+      .createObservableGauge('queue.depth', { description: 'Mensagens na queue, prontas ou esperando retry' })
+      .addCallback((result) => {
+        result.observe(this.queue.length(), { state: 'ready' });
+        result.observe(this.waiting.size, { state: 'waiting_retry' });
+      });
     this.queue = fastq.promise((delivery: Delivery) => this.deliver(delivery), 1);
     // Paused until a consumer exists: earlier messages wait instead of being dropped.
     this.queue.pause();
@@ -82,6 +117,7 @@ export class MemoryQueue implements Queue {
     await Promise.all(
       waiting.map(([delivery, { timer, err }]) => {
         timer.cancel();
+        this.messages.add(1, { 'message.type': delivery.message.type, outcome: 'dead_lettered' });
         return this.deadLetter(delivery, 'shutdown', err);
       }),
     );
@@ -95,14 +131,36 @@ export class MemoryQueue implements Queue {
     // fastq calls the worker synchronously inside `push`: yield first so the handler never runs on the
     // publisher's stack.
     await setImmediate();
+    const { message, attempt } = delivery;
+    const span = this.tracer.startSpan(`queue.process ${message.type}`, {
+      kind: SpanKind.CONSUMER,
+      attributes: { 'messaging.message.id': message.id, 'message.type': message.type, attempt },
+    });
+    const startedAt = performance.now();
+    let outcome: DeliveryOutcome = 'processed';
     try {
-      await this.handler?.(delivery.message, { attempt: delivery.attempt });
+      await context.with(trace.setSpan(context.active(), span), () => this.handler?.(message, { attempt }));
     } catch (err) {
-      if (err instanceof NonRetryableMessageError) return this.deadLetter(delivery, 'non_retryable', err);
-      if (delivery.attempt >= this.retry.maxAttempts) return this.deadLetter(delivery, 'max_attempts', err);
-      if (this.closed) return this.deadLetter(delivery, 'shutdown', err);
-      this.scheduleRetry(delivery, err);
+      recordError(span, err);
+      outcome = await this.handleFailure(delivery, err);
+    } finally {
+      const attributes = { 'message.type': message.type, outcome };
+      this.duration.record((performance.now() - startedAt) / 1000, attributes);
+      this.messages.add(1, attributes);
+      span.setAttribute('outcome', outcome);
+      span.end();
     }
+  }
+
+  private async handleFailure(delivery: Delivery, err: unknown): Promise<DeliveryOutcome> {
+    if (err instanceof NonRetryableMessageError) await this.deadLetter(delivery, 'non_retryable', err);
+    else if (delivery.attempt >= this.retry.maxAttempts) await this.deadLetter(delivery, 'max_attempts', err);
+    else if (this.closed) await this.deadLetter(delivery, 'shutdown', err);
+    else {
+      this.scheduleRetry(delivery, err);
+      return 'retry_scheduled';
+    }
+    return 'dead_lettered';
   }
 
   private scheduleRetry(delivery: Delivery, err: unknown): void {

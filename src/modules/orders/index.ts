@@ -1,4 +1,5 @@
 export type { Currency } from './currency.js';
+export { countReconcilingOrders } from './database/order-gauges.js';
 export { orderItems, orders } from './database/orders.schema.js';
 export {
   IdempotencyKeyInvalidError,

@@ -1,4 +1,5 @@
 import type { Meter, Tracer } from '@opentelemetry/api';
+import { registerDatabaseGauges } from '@/composition/gauges.js';
 import type { Infra } from '@/composition/infra.js';
 import type { Config } from '@/config.js';
 import { CACHE_STRATEGIES, type Cache, type CacheStrategy } from '@/infra/cache/index.js';
@@ -92,6 +93,7 @@ export function useCasesDepsFrom({ config, infra, logger }: UseCasesSources): Us
  */
 export function createUseCases(deps: UseCasesDeps) {
   const { logger, db, erp, meter, tracer } = deps;
+  registerDatabaseGauges({ db, meter, logger });
 
   // Storefront: products reads availability through the StockReader port, implemented by inventory.
   const listProducts = new ListProductsUseCase({
