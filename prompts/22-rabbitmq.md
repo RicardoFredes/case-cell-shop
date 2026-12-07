@@ -282,8 +282,9 @@ caminho pelo broker, e o entrypoint em si fica para o critério manual.
    `worker.started`; o worker loga `worker.started`. O `/ready` da porta `3002` responde `200`.
 3. Um checkout chega a `INVOICED`. A mensagem aparece e sai da fila `case-cell-shop.worker` na UI de
    management.
-4. Com o worker parado (`docker compose stop worker`), checkouts ficam `PENDING` e as mensagens se
-   acumulam na fila. Ao subir o worker, todos chegam a `INVOICED`, sem perda.
+4. Com o worker parado (`docker compose stop worker`), checkouts ficam `PENDING` e os eventos se
+   acumulam no outbox, porque o relay roda no worker. Ao subir o worker, todos chegam a `INVOICED`, sem
+   perda.
 5. `kill -9` no worker durante um handler: a mensagem é reentregue e o pedido termina num desfecho só,
    sem fatura dupla.
 6. Com o PostgreSQL parado (`docker compose stop postgres`) logo depois de um checkout, a mensagem passa

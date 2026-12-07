@@ -18,8 +18,14 @@ dependências são instaladas e compiladas dentro da imagem.
 make up        # API + PostgreSQL + Redis (cache da vitrine)
 make seed      # estoque de demonstração (rode uma vez, com a API de pé)
 make up-obs    # API + PostgreSQL + Redis + Grafana com métricas, logs e traces (http://localhost:3001)
+make up-queue  # API + worker + PostgreSQL + Redis + RabbitMQ (UI em http://localhost:15672, guest/guest)
 make down      # derruba os containers
 ```
+
+Com o `make up-queue`, a fila é o RabbitMQ e o worker roda num container próprio (ver
+[RabbitMQ e worker em processo próprio](#rabbitmq-e-worker-em-processo-próprio)). Para mandar os traces da
+API e do worker ao Grafana junto, rode `OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 make up-queue` com o
+`make up-obs` de pé.
 
 O `.env` é opcional aqui: sem ele o compose usa os valores padrão.
 
@@ -59,7 +65,7 @@ Com a API de pé em `http://localhost:3000`:
 | `/devtools/ops/orders` | Só fora de produção: lista os pedidos sem desfecho, devolve à reconciliação e resolve à mão (ver [Operação](#operação)) |
 | `GET /health` | Liveness: o processo está de pé |
 | `GET /metrics` | Métricas no formato do Prometheus (ver [Observabilidade](#observabilidade)) |
-| `GET /ready` | Readiness: estado do banco e do cache em `checks`; só o banco fora dá `503` (Problem Details com os mesmos `checks`) |
+| `GET /ready` | Readiness: estado do banco, do cache e (com RabbitMQ) da fila em `checks`; só o banco fora dá `503` (Problem Details com os mesmos `checks`) |
 | `GET /docs` | Documentação interativa (Scalar) |
 | `GET /openapi.json` | Especificação OpenAPI 3.1 |
 
@@ -71,6 +77,8 @@ Com a API de pé em `http://localhost:3000`:
 | `make install` | Prepara o ambiente local |
 | `make dev` | Prepara o ambiente e roda a API em modo watch, com os logs formatados no terminal (`pino-pretty`, opções em `.pino-prettyrc`) |
 | `make up` / `make up-obs` | Sobe os containers (com ou sem a stack de observabilidade) |
+| `make up-queue` | Sobe também o RabbitMQ e o worker em container próprio (`--scale worker=2` para duas réplicas) |
+| `make rabbitmq` | Sobe só o RabbitMQ, para rodar `pnpm dev` e `pnpm worker` na máquina com `RABBITMQ_URL` no `.env` |
 | `make db` | Sobe PostgreSQL e Redis, para a API rodando na máquina |
 | `make redis` | Sobe só o Redis e espera ficar healthy |
 | `make redis-cli` | Console do Redis |
@@ -84,9 +92,11 @@ Com a API de pé em `http://localhost:3000`:
 | `pnpm test` | Testes (vitest): unidade e integração |
 | `pnpm test:unit` / `pnpm test:integration` | Só unidade (`src/**/*.spec.ts`) / só integração (`test/**/*.test.ts`) |
 | `TEST_REDIS_URL=redis://localhost:6379 pnpm test` | Roda também o contrato `Cache` e a vitrine contra um Redis real (as keys dos testes usam um prefixo próprio) |
+| `TEST_RABBITMQ_URL=amqp://guest:guest@localhost:5672 pnpm test` | Roda também a `RabbitQueue` e o fluxo API → RabbitMQ → worker contra um broker real (cada teste usa filas com prefixo próprio e as apaga no fim) |
 | `TEST_DATABASE_URL=... pnpm test` | Roda também as suítes em PostgreSQL real (concorrência do checkout). Use um banco só de testes: a suíte apaga as tabelas |
 | `pnpm typecheck` / `pnpm lint` | Checagem de tipos / lint e formatação (biome) |
-| `pnpm build` / `pnpm start` | Compila para `dist/` e roda a versão compilada |
+| `pnpm worker` | Roda o worker em processo próprio, em modo watch (exige `RABBITMQ_URL` e `DATABASE_URL`) |
+| `pnpm build` / `pnpm start` | Compila para `dist/` e roda a versão compilada (`pnpm start:worker` para o worker) |
 | `pnpm db:generate` | Gera migration a partir dos schemas Drizzle |
 | `pnpm db:migrate` / `pnpm db:studio` | Aplica migrations / abre o Drizzle Studio (exigem `DATABASE_URL`) |
 
@@ -403,11 +413,75 @@ POST /checkout ──(mesma transação)──▶ outbox_events ──relay─�
 - **Consumidor idempotente:** o worker valida o evento com o schema versionado e só processa pedido
   `PENDING`. Evento repetido de pedido que já passou disso é ignorado (`order_event.duplicate`). Os logs do
   worker carregam o `correlationId` da requisição de checkout.
-- **Fila:** contrato `Queue`, implementado em memória sobre a lib [`fastq`](https://github.com/mcollina/fastq),
-  que já entrega em ordem, uma mensagem por vez, e espera a fila esvaziar ao fechar.
-- **Fora do `/ready`:** o checkout não depende da fila, porque grava no outbox. Com a fila fora, os eventos
-  só se acumulam como pendentes até ela voltar.
+- **Fila:** contrato `Queue`, com duas implementações escolhidas pela config:
+
+  | Modo | Quando | Onde roda o worker |
+  |---|---|---|
+  | Em memória (`MemoryQueue`, sobre a lib [`fastq`](https://github.com/mcollina/fastq)), sem `RABBITMQ_URL` | `make dev`, `make up`, testes | No processo da API |
+  | RabbitMQ (`RabbitQueue`), com `RABBITMQ_URL` | `make up-queue`, produção | Em processo próprio (`src/worker.ts`); a API só publica |
+
+  O que é igual nos dois (span, métricas, decisão entre retry e DLQ, logs) fica no `DeliveryProcessor`.
+- **Fora da readiness:** o checkout não depende da fila, porque grava no outbox. Com a fila fora, os eventos
+  só se acumulam como pendentes até ela voltar. Com RabbitMQ, o `/ready` mostra a conexão (`queue`: `ok` ou
+  `degraded`), sempre com `200`, como o cache.
 - **Encerramento:** para o relay, fecha o HTTP e esvazia a fila antes de fechar cache e banco.
+
+### RabbitMQ e worker em processo próprio
+
+Com `RABBITMQ_URL`, a mensagem só sai do broker depois do ack, e o ack só vem quando o desfecho está seguro:
+o handler terminou, o retry foi confirmado no broker ou a DLQ gravou. Uma queda em qualquer ponto vira
+reentrega, nunca perda; o consumer é idempotente, então reentrega não fatura duas vezes.
+
+| Peça | Nome | Para quê |
+|---|---|---|
+| Exchange `topic` | `case-cell-shop.events` | Recebe o publish; routing key = tipo do evento |
+| Quorum queue | `case-cell-shop.worker` | Fila do consumer, ligada com `#`, com limite de reentregas (`RABBITMQ_DELIVERY_LIMIT`) |
+| Wait queues | `case-cell-shop.worker.retry.<n>` | Uma por attempt, sem consumer: a mensagem espera o backoff e volta à fila principal |
+| Parking queue | `case-cell-shop.worker.parking` | Último recurso, sem consumer: o que nem a DLQ do banco aceitou |
+
+| Situação | Tratamento |
+|---|---|
+| Handler resolve | `ack` |
+| Handler falha, com attempts sobrando | Publica na wait queue do attempt com `expiration` = backoff com jitter, espera o confirm e dá `ack` |
+| Attempts esgotados ou `NonRetryableMessageError` | Grava na DLQ do banco e dá `ack` |
+| Nem a DLQ do banco grava | Log `queue.dead_letter_failed` e rejeita sem requeue: a mensagem vai para a parking queue |
+| A wait queue não confirma | Devolve a mensagem à fila (`queue.retry_failed`); conta para o limite de reentregas |
+| Worker cai com mensagem sem ack | O broker reentrega com o mesmo attempt |
+| Mensagem que derruba o worker toda vez | Passa de `RABBITMQ_DELIVERY_LIMIT` reentregas e vai para a parking queue |
+| Payload que não é JSON | Direto para a DLQ do banco (`non_retryable`) |
+
+- **Uma wait queue por attempt:** o broker só expira a mensagem que está na frente da fila. Numa fila só,
+  uma mensagem de 30 s seguraria uma de 1 s atrás dela; por attempt, todas têm o mesmo teto, e nenhuma
+  espera mais que ele. Sem plugin de delayed message: TTL e dead-lettering são nativos.
+- **Dead-lettering at-least-once:** a fila principal e as wait queues declaram
+  `x-dead-letter-strategy: at-least-once` e `x-overflow: reject-publish`. No padrão do broker (at-most-once),
+  uma mensagem que expira some se o destino não a aceitar.
+- **Toda mensagem tem rota:** o publisher declara a topologia antes do primeiro publish e a cada reconexão,
+  e a fila principal recebe qualquer routing key.
+- **Por que a DLQ fica no banco, e não numa fila do broker:** as rotas de [Operação](#operação) consultam,
+  filtram e guardam o desfecho de cada mensagem, e ler uma fila é consumir. A mesma DLQ vale nos dois modos.
+- **Parking queue:** para devolver as mensagens à fila principal, use "Move messages" na UI de management
+  (`http://localhost:15672`, fila `case-cell-shop.worker.parking`, destino `case-cell-shop.worker`). A
+  mensagem volta com o attempt em que parou: se falhar de novo, vai direto para a DLQ do banco.
+- **Várias réplicas:** cada worker é um consumer da mesma fila, e o broker entrega cada mensagem a um por
+  vez (`docker compose --profile queue up -d --scale worker=2`). Relay e reconciliação já usam
+  `FOR UPDATE SKIP LOCKED`.
+- **Worker:** `src/worker.ts` exige `RABBITMQ_URL` e `DATABASE_URL` (a fila em memória e o PGlite não
+  atravessam processos), não aplica migrations (só a API migra) e não publica os gauges do banco (só a API,
+  para não dobrar as séries). Tem HTTP próprio na `WORKER_PORT` (`3002`): `/health`, `/ready`, `/metrics` e,
+  fora de produção, os devtools do ERP. As falhas simuladas do ERP valem para o processo que faz a chamada,
+  então os cenários de faturamento se ligam no worker:
+
+  ```bash
+  docker compose exec worker node -e \
+    "fetch('http://127.0.0.1:3002/devtools/erp/faults/scenarios/slow-invoicing',{method:'PUT'})"
+  ```
+- **Broker no compose:** `hostname` fixo, porque o RabbitMQ guarda os dados numa pasta com o nome do nó e,
+  sem ele, um container recriado sobe vazio. Os plugins ficam em `rabbitmq/enabled_plugins` (management,
+  prometheus e shovel). Mudar `RABBITMQ_DELIVERY_LIMIT` muda a declaração da fila: é preciso apagá-la no
+  broker antes.
+- **Logs:** `queue.selected`, `queue.connected`, `queue.connection_lost`, `queue.retry_failed`,
+  `queue.consumer_failed`, além dos de [Retry e DLQ](#retry-e-dlq).
 
 ### Faturamento no ERP
 
@@ -586,13 +660,13 @@ from dead_letter_messages order by dead_lettered_at desc;
 Para reprocessar ou descartar as mensagens, ver [Operação](#operação).
 
 **Simplificações** (cada uma com o passo que a resolve):
-- **Worker no processo da API:** a fila em memória não atravessa processos, então API e worker sobem
-  juntos no `server.ts`. Em produção, o padrão é separar em dois entrypoints (API e worker), para escalar,
-  publicar e reiniciar um sem afetar o outro, e para que um pico de faturamento não dispute CPU e conexões
-  de banco com as requisições HTTP. O `startWorker` já é isolado no composition root, então a separação
-  vem junto com o RabbitMQ: um novo entrypoint só para o worker.
-- **Mensagens só em memória:** se o processo cair, as mensagens já publicadas e não processadas se perdem
-  (o outbox já as marcou como publicadas). O RabbitMQ, com fila durável e confirmação, fecha essa lacuna.
+- **Só no modo em memória (sem `RABBITMQ_URL`):**
+  - **Worker no processo da API:** a fila em memória não atravessa processos, então API e worker sobem
+    juntos no `server.ts`. Com RabbitMQ, o worker roda em processo próprio e escala e reinicia sem afetar a
+    API.
+  - **Mensagens só em memória:** se o processo cair, as mensagens já publicadas e não processadas se perdem
+    (o outbox já as marcou como publicadas). Com RabbitMQ, a fila é durável e a mensagem só sai depois do
+    ack.
 - **Pedido fora do job de reconciliação:** um pedido que esgota as tentativas sem resposta do ERP fica
   `RECONCILING` até alguém resolver à mão, pelas rotas de [Operação](#operação).
 
@@ -613,7 +687,7 @@ de segundos sai como `http_server_request_duration_count`, `_sum` e `_bucket`.
 | Vitrine | `catalog_cache_lookups_total` | `outcome`: `hit`, `miss`, `stale`, `revalidated`, `fallback`, `unavailable` |
 | ERP | `erp_client_duration` (s) | `erp_operation`; `outcome`: `success`, `error`, `timeout`, `rejected` |
 | Checkout | `checkout_results_total` | `outcome`: `placed`, `replayed`, `out_of_stock`, `price_changed`, `product_not_found`, `pricing_unavailable`, `idempotency_key_reused`, `error` |
-| Queue | `queue_messages_total`, `queue_message_duration` (s), `queue_depth` | `message_type`, `outcome` (`processed`, `retry_scheduled`, `dead_lettered`); `state` (`ready`, `waiting_retry`) |
+| Queue | `queue_messages_total`, `queue_message_duration` (s), `queue_depth` (só no modo em memória; com RabbitMQ, a profundidade vem do broker, pelo `rabbitmq_prometheus`) | `message_type`, `outcome` (`processed`, `retry_scheduled`, `dead_lettered`); `state` (`ready`, `waiting_retry`) |
 | Faturamento | `orders_invoicing_outcomes_total` | `outcome`: `invoiced`, `rejected`, `uncertain`, `not_recorded` |
 | Reconciliação | `orders_reconciliation_outcomes_total` | `outcome`: `invoiced`, `reinvoiced`, `failed`, `retried`, `exhausted` |
 | Backlog (banco) | `outbox_events_pending`, `outbox_oldest_pending_age` (s), `dead_letter_messages`, `orders_reconciling` | — |
