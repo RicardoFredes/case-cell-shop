@@ -32,6 +32,11 @@ curl -i -X POST localhost:3000/checkout -H 'content-type: application/json' \
 curl localhost:3000/orders/<orderId>/status
 ```
 
+Para acompanhar cada status com calma, `make dev-slow` roda a API na máquina (Node 26) com o relay do
+outbox a cada 10 s e o log em debug: o pedido fica `PENDING`, com `Retry-After`, por até 10 s antes de
+virar `INVOICED`. Rode com os containers do passo anterior derrubados (`make down`). Os cenários de
+teste manual, com ERP lento, fora do ar e reconciliação, estão em [`http/orders-flow.http`](http/orders-flow.http).
+
 Testes: `pnpm test` (com Node 26); `pnpm test:coverage` mostra a cobertura. `make down` derruba os
 containers.
 
