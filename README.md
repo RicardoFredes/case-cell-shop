@@ -83,7 +83,9 @@ Testes: `pnpm test` (com Node 26); `pnpm test:coverage` mostra a cobertura.
   `FAILED` no faturamento e o estoque é devolvido.
 - **Pedido e evento gravados juntos.** O evento "pedido criado" vai numa tabela (outbox) na mesma
   transação do pedido, e o worker publica na fila depois. *Ganho:* nunca existe pedido sem mensagem nem
-  mensagem sem pedido. *Custo:* a mensagem pode chegar duas vezes, então o worker precisa ignorar repetidas.
+  mensagem sem pedido, e o checkout responde mesmo com a fila lenta ou fora. *Custo:* a mensagem pode
+  chegar duas vezes, então o worker precisa ignorar repetidas; e com a fila lenta o pedido fica mais tempo
+  em `PENDING`, com o estoque reservado.
 - **Timeout do ERP não é falha.** Se o ERP não respondeu, a nota pode ter saído. O pedido vai para
   `RECONCILING`, e um job consulta o ERP antes de tentar faturar de novo. *Ganho:* não cancela venda
   faturada nem emite nota duplicada. *Custo:* o desfecho demora mais.

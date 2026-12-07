@@ -317,3 +317,30 @@ Para reprocessar ou descartar as mensagens, ver [Operação](operacao.md#operaç
     ack.
 - **Pedido fora do job de reconciliação:** um pedido que esgota as tentativas sem resposta do ERP fica
   `RECONCILING` até alguém resolver à mão, pelas rotas de [Operação](operacao.md#operação).
+
+## Fila lenta
+
+O checkout não publica na queue: grava o pedido e o evento no outbox e responde `202`. Por isso um broker
+lento não derruba a venda; ele atrasa o faturamento, e o pedido fica mais tempo em `PENDING`, com o estoque
+reservado. Nada se perde, e o alerta de outbox parado (ver [Operação](operacao.md#operação)) avisa.
+
+O que acontece no relay do outbox com o broker lento para confirmar o publish:
+
+- **Vazão limitada pelo confirm:** o relay publica um evento por vez e espera o confirm de cada um. Com
+  confirm de 100 ms, são cerca de 10 eventos por segundo por relay.
+- **Batch tudo ou nada:** os eventos do batch (`OUTBOX_BATCH_SIZE=50`) só são marcados como publicados se
+  todos confirmarem dentro de `OUTBOX_PUBLISH_TIMEOUT_MS`. Um timeout desfaz a transação, e o ciclo seguinte
+  publica de novo os que já tinham sido confirmados. O worker ignora as repetidas pelo claim do pedido,
+  então o ERP não é chamado duas vezes.
+- **Conexão ocupada:** a transação fica aberta durante os publishes do batch e segura uma conexão do pool.
+
+Com muitos acessos, o mais comum é a queue acumular: o checkout aceita pedidos mais rápido do que o worker
+fatura, porque o worker é limitado pelo ERP (`RABBITMQ_PREFETCH` e `ERP_INVOICE_TIMEOUT_MS`). A queue
+principal não tem tamanho máximo.
+
+**Evolução:**
+- **Marcar o que já confirmou:** em caso de timeout, gravar como publicados os eventos confirmados antes de
+  propagar o erro, para o relay sempre avançar.
+- **Publicar o batch em paralelo:** só se a carga mostrar que a vazão do relay é o gargalo.
+- **Escalar o worker pelo tamanho da queue:** mais consumers quando a queue acumula, até o limite que o ERP
+  aguenta.
