@@ -21,6 +21,7 @@ import {
   registerOrderRoutes,
 } from './modules/orders/index.js';
 import { registerProductRoutes } from './modules/products/index.js';
+import { registerDevtoolsUiRoutes } from './shared/http/devtools-ui.routes.js';
 import { type HealthDeps, registerHealthRoutes } from './shared/http/health.routes.js';
 import { METRICS_PATH, registerMetricsRoutes } from './shared/http/metrics.routes.js';
 import { cors } from './shared/http/middlewares/cors.js';
@@ -104,6 +105,7 @@ export function createApp({
     if (syncProducts) registerInventoryDevtoolsRoutes(app, { syncProducts });
     registerOperationsRoutes(app, useCases.operations);
     registerOrderOpsRoutes(app, useCases.orderOps);
+    registerDevtoolsUiRoutes(app);
   }
 
   app.doc31('/openapi.json', {

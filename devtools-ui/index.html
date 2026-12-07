@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CaseCellShop · painel de simulação</title>
+    <link rel="stylesheet" href="/devtools/ui/pico.min.css" />
+    <style>
+      :root { --pico-font-size: 93.75%; }
+      main.container { max-width: 1280px; padding-top: 1rem; }
+      header.top { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; justify-content: space-between; }
+      header.top h1 { margin: 0; font-size: 1.5rem; }
+      header.top label { margin: 0; font-size: 0.85rem; }
+      header.top input { margin: 0; width: 17rem; }
+      .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
+      @media (max-width: 960px) { .columns { grid-template-columns: 1fr; } }
+      article { margin: 0 0 1rem; }
+      article > header { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+      article > header h2 { margin: 0; font-size: 1.1rem; }
+      .hint { color: var(--pico-muted-color); font-size: 0.85rem; margin: 0; }
+      table { font-size: 0.9rem; margin: 0; }
+      td, th { vertical-align: middle; padding: 0.4rem 0.6rem; }
+      .history .buttons { margin-top: 0.3rem; }
+      td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+      td input[type="number"] { width: 4.5rem; margin: 0; padding: 0.25rem 0.5rem; height: auto; }
+      button.small, a.small { padding: 0.25rem 0.6rem; font-size: 0.85rem; margin: 0; width: auto; }
+      .buttons { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+      .badge { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 1rem; font-size: 0.8rem; font-weight: 600; color: #fff; }
+      .PENDING { background: #b7791f; }
+      .RECONCILING { background: #6b46c1; }
+      .INVOICED { background: #2f855a; }
+      .FAILED { background: #c53030; }
+      .ok { color: #2f855a; }
+      .bad { color: #c53030; }
+      code { font-size: 0.8rem; }
+      .history { font-size: 0.8rem; color: var(--pico-muted-color); }
+      .form-row { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 0.5rem; }
+      .form-row > * { margin: 0; }
+      #log { max-height: 16rem; overflow: auto; font-family: var(--pico-font-family-monospace); font-size: 0.78rem; margin: 0; padding: 0; list-style: none; }
+      #log li { list-style: none; padding: 0.1rem 0; border-bottom: 1px solid var(--pico-muted-border-color); }
+      .scenario-active { outline: 3px solid var(--pico-primary); }
+    </style>
+  </head>
+  <body>
+    <main class="container">
+      <header class="top">
+        <div>
+          <h1>CaseCellShop · painel de simulação</h1>
+          <p class="hint" id="mode">Detectando o ambiente…</p>
+        </div>
+        <label>
+          URL do worker (ERP simulado e sync)
+          <input id="workerUrl" type="url" spellcheck="false" />
+        </label>
+      </header>
+      <hr />
+
+      <div class="columns">
+        <div>
+          <article>
+            <header>
+              <h2>Vitrine</h2>
+              <span class="buttons">
+                <label class="hint"><input type="checkbox" id="onlyScenarios" checked /> só produtos de cenário</label>
+                <button class="small secondary" id="refreshProducts">Atualizar</button>
+              </span>
+            </header>
+            <p class="hint" id="cacheInfo"></p>
+            <p class="hint bad" id="notice" role="status"></p>
+            <div class="overflow-auto">
+              <table>
+                <thead>
+                  <tr><th>Produto</th><th class="num">Preço</th><th class="num">Disponível</th><th>Qtd.</th><th></th></tr>
+                </thead>
+                <tbody id="products"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article>
+            <header><h2>Chamadas feitas</h2><button class="small secondary" id="clearLog">Limpar</button></header>
+            <ul id="log"></ul>
+          </article>
+        </div>
+
+        <div>
+          <article>
+            <header>
+              <h2>Pedidos desta tela</h2>
+              <button class="small secondary" id="clearOrders">Limpar lista</button>
+            </header>
+            <p class="hint">
+              O status é consultado de novo no tempo do <code>Retry-After</code>, até virar final. O histórico mostra
+              quantos segundos depois do checkout cada status apareceu. Um pedido PENDING pode ter o desfecho forçado.
+            </p>
+            <div class="overflow-auto">
+              <table>
+                <thead>
+                  <tr><th>Pedido</th><th>Status</th><th>Histórico</th></tr>
+                </thead>
+                <tbody id="orders"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article>
+            <header><h2>ERP simulado: falhas</h2><button class="small" id="resetFaults">Voltar ao normal</button></header>
+            <p class="hint" id="faultsInfo"></p>
+            <div class="buttons" id="scenarios"></div>
+          </article>
+
+          <article>
+            <header><h2>ERP simulado: saldo e preço</h2></header>
+            <p class="hint">A loja só enxerga a mudança depois de um sync (o job roda sozinho no intervalo configurado).</p>
+            <div class="form-row">
+              <select id="erpProduct" aria-label="Produto"></select>
+              <input id="erpStock" type="number" min="0" placeholder="Saldo" aria-label="Saldo" />
+              <input id="erpPrice" type="number" min="1" placeholder="Preço (centavos)" aria-label="Preço em centavos" />
+            </div>
+            <p></p>
+            <div class="buttons">
+              <button class="small" id="applyErp">Aplicar no ERP</button>
+              <button class="small secondary" id="runSync">Rodar o sync agora</button>
+              <button class="small secondary" id="runReconciliation" hidden>Rodar a reconciliação agora</button>
+            </div>
+            <p class="hint" id="erpResult"></p>
+          </article>
+        </div>
+      </div>
+    </main>
+
+    <script>
+      const API = location.origin;
+      const SCENARIOS = [
+        ['slow-invoicing', 'Faturamento lento (5 s, estoura o timeout): RECONCILING'],
+        ['invoice-lost-response', 'Nota emitida, resposta perdida: RECONCILING'],
+        ['invoice-down', 'Faturamento fora do ar: RECONCILING'],
+        ['lookup-down', 'Consulta de nota fora do ar: a reconciliação não fecha'],
+        ['sync-down', 'Sync de produtos fora do ar'],
+        ['slow', 'ERP inteiro lento (0,8 a 1,2 s)'],
+        ['flaky', 'ERP instável (20% de falha, 10% sem resposta)'],
+        ['down', 'ERP inteiro fora do ar'],
+        ['no-response', 'ERP inteiro sem resposta'],
+      ];
+      const FINAL = ['INVOICED', 'FAILED'];
+      const DEFAULT_POLL_SECONDS = 2;
+      const $ = (id) => document.getElementById(id);
+      const brl = (cents) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+      let workerUrl = API;
+      let activeScenario = null;
+      let orders = JSON.parse(localStorage.getItem('ccs.orders') ?? '[]');
+      const productRows = new Map();
+      const pollTimers = new Map();
+
+      function el(tag, props = {}, ...children) {
+        const node = Object.assign(document.createElement(tag), props);
+        node.append(...children);
+        return node;
+      }
+
+      function logCall(method, url, status, note) {
+        const time = new Date().toLocaleTimeString('pt-BR');
+        const cls = status >= 200 && status < 400 ? 'ok' : 'bad';
+        const line = el('li', {}, `${time} `, el('span', { className: cls, textContent: String(status || 'erro') }), ` ${method} ${url.replace(API, '')}${note ? ` · ${note}` : ''}`);
+        $('log').prepend(line);
+      }
+
+      async function call(base, method, path, body, { headers = {}, quiet = false } = {}) {
+        const url = base + path;
+        try {
+          const res = await fetch(url, {
+            method,
+            headers: body === undefined ? headers : { 'content-type': 'application/json', ...headers },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          });
+          const text = await res.text();
+          const json = text && res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : null;
+          const note = res.ok ? '' : (json?.code ?? '');
+          if (!quiet || !res.ok) logCall(method, url, res.status, note);
+          return { ok: res.ok, status: res.status, headers: res.headers, body: json };
+        } catch (error) {
+          logCall(method, url, 0, 'sem conexão');
+          return { ok: false, status: 0, headers: new Headers(), body: null };
+        }
+      }
+
+      const problemText = (res) =>
+        res.status === 0
+          ? 'Sem conexão com o processo.'
+          : [res.body?.code, res.body?.detail, ...(res.body?.errors ?? []).map((e) => e.message)].filter(Boolean).join(' · ');
+
+      /* ---------- environment ---------- */
+
+      async function detectEnvironment() {
+        const ready = await call(API, 'GET', '/ready', undefined, { quiet: true });
+        const queue = ready.body?.checks?.queue?.driver ?? 'memory';
+        const separateWorker = queue !== 'memory';
+        const guess = separateWorker ? `${location.protocol}//${location.hostname}:3002` : API;
+        workerUrl = localStorage.getItem('ccs.workerUrl') || guess;
+        $('workerUrl').value = workerUrl;
+        $('workerUrl').placeholder = guess;
+        $('mode').textContent = separateWorker
+          ? `Queue ${queue}: o worker roda em outro processo, e é nele que ficam o ERP simulado e o sync.`
+          : 'Queue em memória: o worker roda dentro da API.';
+        $('runReconciliation').hidden = workerUrl !== API;
+      }
+
+      $('workerUrl').addEventListener('change', () => {
+        workerUrl = $('workerUrl').value.trim().replace(/\/$/, '') || $('workerUrl').placeholder;
+        $('workerUrl').value = workerUrl;
+        if (workerUrl === $('workerUrl').placeholder) localStorage.removeItem('ccs.workerUrl');
+        else localStorage.setItem('ccs.workerUrl', workerUrl);
+        $('runReconciliation').hidden = workerUrl !== API;
+        loadFaults();
+      });
+
+      /* ---------- storefront ---------- */
+
+      async function loadProducts({ quiet = true } = {}) {
+        const res = await call(API, 'GET', '/products?limit=100', undefined, { quiet });
+        if (!res.ok) {
+          $('cacheInfo').textContent = `Vitrine indisponível: ${problemText(res)}`;
+          return;
+        }
+        const cache = res.body.meta?.cache;
+        $('cacheInfo').textContent =
+          `Cache: ${res.headers.get('cache-status') ?? 'sem header'}` +
+          (cache ? ` · ${cache.stale ? 'stale' : 'fresh'}, ${cache.ageSeconds} s de idade` : '');
+        const onlyScenarios = $('onlyScenarios').checked;
+        for (const product of res.body.data.items) {
+          let row = productRows.get(product.id);
+          if (!row) {
+            row = createProductRow(product);
+            productRows.set(product.id, row);
+            $('products').append(row.tr);
+            $('erpProduct').append(el('option', { value: product.id, textContent: product.id }));
+          }
+          row.product = product;
+          row.price.textContent = brl(product.priceCents);
+          row.stock.textContent = product.availableQuantity;
+          row.stock.className = `num ${product.availableQuantity > 0 ? '' : 'bad'}`;
+          row.tr.hidden = onlyScenarios && !product.id.startsWith('produto_');
+        }
+      }
+
+      function createProductRow(product) {
+        const price = el('td', { className: 'num' });
+        const stock = el('td', { className: 'num' });
+        const quantity = el('input', { type: 'number', min: 1, value: 1, ariaLabel: 'Quantidade' });
+        const buy = el('button', { className: 'small', textContent: 'Comprar' });
+        const row = { product, price, stock };
+        buy.addEventListener('click', () => checkout(row.product, Number(quantity.value)));
+        row.tr = el(
+          'tr',
+          {},
+          el('td', {}, product.name, el('br'), el('code', { textContent: product.id })),
+          price,
+          stock,
+          el('td', {}, quantity),
+          el('td', {}, buy),
+        );
+        return row;
+      }
+
+      async function checkout(product, quantity) {
+        const res = await call(
+          API,
+          'POST',
+          '/checkout',
+          { items: [{ productId: product.id, quantity, expectedUnitPriceCents: product.priceCents }] },
+          { headers: { 'Idempotency-Key': crypto.randomUUID() } },
+        );
+        if (!res.ok) {
+          $('notice').textContent = `Checkout recusado (${res.status}): ${problemText(res)}`;
+          return;
+        }
+        $('notice').textContent = '';
+        const { orderId, status, totalCents } = res.body.data;
+        const order = { id: orderId, totalCents, placedAt: Date.now(), status, retryAfter: null, history: [{ status, at: 0 }] };
+        orders.unshift(order);
+        saveOrders();
+        renderOrders();
+        pollOrder(order);
+        loadProducts();
+      }
+
+      /* ---------- orders ---------- */
+
+      const saveOrders = () => localStorage.setItem('ccs.orders', JSON.stringify(orders.slice(0, 30)));
+
+      async function pollOrder(order) {
+        clearTimeout(pollTimers.get(order.id));
+        const res = await call(API, 'GET', `/orders/${order.id}/status`, undefined, { quiet: true });
+        if (res.status === 404) {
+          orders = orders.filter((o) => o !== order);
+        } else if (res.ok) {
+          const status = res.body.data.status;
+          const retryAfter = res.headers.get('retry-after');
+          order.retryAfter = retryAfter;
+          if (status !== order.status) {
+            order.status = status;
+            order.history.push({ status, at: Math.round((Date.now() - order.placedAt) / 1000) });
+            loadProducts();
+          }
+        }
+        saveOrders();
+        renderOrders();
+        if (!FINAL.includes(order.status) && orders.includes(order)) {
+          const seconds = Number(order.retryAfter) || DEFAULT_POLL_SECONDS;
+          pollTimers.set(order.id, setTimeout(() => pollOrder(order), seconds * 1000));
+        }
+      }
+
+      async function forceStatus(order, status) {
+        const res = await call(API, 'PUT', `/devtools/orders/${order.id}/status`, { status });
+        if (!res.ok) $('notice').textContent = `Não foi possível forçar ${status}: ${problemText(res)}`;
+        pollOrder(order);
+      }
+
+      function renderOrders() {
+        const rows = orders.map((order) => {
+          const force = el('span', { className: 'buttons' });
+          if (order.status === 'PENDING') {
+            for (const status of ['INVOICED', 'RECONCILING', 'FAILED']) {
+              const button = el('button', { className: 'small outline', textContent: status });
+              button.addEventListener('click', () => forceStatus(order, status));
+              force.append(button);
+            }
+          }
+          return el(
+            'tr',
+            {},
+            el('td', {}, el('code', { textContent: order.id.slice(0, 8), title: order.id }), ` ${brl(order.totalCents)}`),
+            el(
+              'td',
+              {},
+              el('span', { className: `badge ${order.status}`, textContent: order.status }),
+              el('br'),
+              el('small', {
+                className: 'history',
+                textContent: FINAL.includes(order.status) ? 'sem Retry-After' : `Retry-After: ${order.retryAfter ?? '…'} s`,
+              }),
+            ),
+            el('td', { className: 'history' }, order.history.map((h) => `${h.status} ${h.at}s`).join(' → '), force),
+          );
+        });
+        $('orders').replaceChildren(...rows);
+      }
+
+      $('clearOrders').addEventListener('click', () => {
+        for (const timer of pollTimers.values()) clearTimeout(timer);
+        orders = [];
+        saveOrders();
+        renderOrders();
+      });
+
+      /* ---------- simulated ERP ---------- */
+
+      function describeFaults(faults) {
+        const parts = [];
+        if (faults.latencyMs) parts.push(`latência ${faults.latencyMs} ms`);
+        if (faults.failureRate) parts.push(`falha ${faults.failureRate * 100}%`);
+        if (faults.hangRate) parts.push(`sem resposta ${faults.hangRate * 100}%`);
+        if (faults.lostResponseRate) parts.push(`resposta perdida ${faults.lostResponseRate * 100}%`);
+        if (faults.holdRate) parts.push(`chamadas retidas ${faults.holdRate * 100}%`);
+        if (parts.length === 0) return 'ERP saudável, sem falha ligada.';
+        const everything = faults.operations.length >= 5;
+        return `Falha ligada: ${parts.join(', ')}${everything ? '' : ` em ${faults.operations.join(', ')}`}.`;
+      }
+
+      async function loadFaults() {
+        const res = await call(workerUrl, 'GET', '/devtools/erp/faults', undefined, { quiet: true });
+        $('faultsInfo').textContent = res.ok
+          ? describeFaults(res.body.data)
+          : `Não consegui falar com o worker em ${workerUrl}: ${problemText(res)}`;
+        $('faultsInfo').className = `hint ${res.ok ? '' : 'bad'}`;
+        for (const button of $('scenarios').children) {
+          button.classList.toggle('scenario-active', button.dataset.scenario === activeScenario);
+        }
+      }
+
+      function renderScenarios() {
+        for (const [name, description] of SCENARIOS) {
+          const button = el('button', { className: 'small outline', textContent: name, title: description });
+          button.dataset.scenario = name;
+          button.addEventListener('click', async () => {
+            const res = await call(workerUrl, 'PUT', `/devtools/erp/faults/scenarios/${name}`);
+            activeScenario = res.ok ? name : activeScenario;
+            await loadFaults();
+            if (res.ok) $('faultsInfo').textContent += ` (${description})`;
+          });
+          $('scenarios').append(button);
+        }
+      }
+
+      $('resetFaults').addEventListener('click', async () => {
+        await call(workerUrl, 'DELETE', '/devtools/erp/faults');
+        activeScenario = null;
+        loadFaults();
+      });
+
+      $('applyErp').addEventListener('click', async () => {
+        const changes = {};
+        if ($('erpStock').value !== '') changes.stockOnHand = Number($('erpStock').value);
+        if ($('erpPrice').value !== '') changes.priceCents = Number($('erpPrice').value);
+        if (Object.keys(changes).length === 0) {
+          $('erpResult').textContent = 'Informe o saldo, o preço ou os dois.';
+          return;
+        }
+        const path = `/devtools/erp/products/${$('erpProduct').value}`;
+        const res = await call(workerUrl, 'PATCH', path, changes);
+        // With the worker in another process the API has its own simulated ERP, which feeds the storefront
+        // catalog: both get the change so the price the page shows matches the one checkout will read.
+        if (res.ok && workerUrl !== API) await call(API, 'PATCH', path, changes);
+        $('erpResult').textContent = res.ok
+          ? `ERP: saldo ${res.body.data.stockOnHand}, preço ${brl(res.body.data.priceCents)}. Falta o sync para a loja enxergar.`
+          : `Não aplicado: ${problemText(res)}`;
+      });
+
+      $('runSync').addEventListener('click', async () => {
+        const res = await call(workerUrl, 'POST', '/devtools/products/sync/run');
+        $('erpResult').textContent = res.ok
+          ? `Sync rodou: ${res.body.data.applied} produto(s) atualizado(s).`
+          : `Sync não rodou: ${problemText(res)}`;
+        loadProducts();
+      });
+
+      $('runReconciliation').addEventListener('click', async () => {
+        const res = await call(API, 'POST', '/devtools/reconciliation/run');
+        $('erpResult').textContent = res.ok ? 'Ciclo de reconciliação rodou.' : `Não rodou: ${problemText(res)}`;
+      });
+
+      /* ---------- boot ---------- */
+
+      $('refreshProducts').addEventListener('click', () => loadProducts({ quiet: false }));
+      $('onlyScenarios').addEventListener('change', () => loadProducts());
+      $('clearLog').addEventListener('click', () => $('log').replaceChildren());
+
+      (async () => {
+        renderScenarios();
+        await detectEnvironment();
+        await Promise.all([loadProducts(), loadFaults()]);
+        renderOrders();
+        for (const order of orders) if (!FINAL.includes(order.status)) pollOrder(order);
+        setInterval(() => loadProducts(), 5000);
+        setInterval(() => loadFaults(), 5000);
+      })();
+    </script>
+  </body>
+</html>
