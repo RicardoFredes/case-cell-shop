@@ -25,9 +25,9 @@ faturar é o que torna a segunda chamada segura.
 - Rota de devtools para rodar um ciclo na hora.
 - Modo manual no ERP simulado: a chamada fica presa até alguém escolher o desfecho por uma rota de devtools.
 - Fica de fora:
-  - reprocessar mensagens da DLQ e resolver pedido à mão (passo 22, operação);
+  - reprocessar mensagens da DLQ e resolver pedido à mão (passo 21, operação);
   - métricas e alertas de pedidos em reconciliação (passo 20, observabilidade);
-  - separar o worker num entrypoint próprio (passo 21, RabbitMQ).
+  - separar o worker num entrypoint próprio (passo 22, RabbitMQ).
 
 ## Decisão por pedido
 
@@ -37,7 +37,7 @@ faturar é o que torna a segunda chamada segura.
 | ERP não tem nota | Fatura de novo, com claim novo: nota emitida → `INVOICED`; rejeição → `FAILED` e estoque devolvido |
 | Consulta ou nova fatura com timeout ou erro técnico | Continua como está; próxima tentativa com backoff. Nunca `FAILED` por timeout |
 | Tentativas esgotadas e a última consulta confirmou que não há nota | `FAILED` e estoque devolvido (`reconciliation_exhausted`) |
-| Tentativas esgotadas sem confirmação do ERP | Continua `RECONCILING`, fora do job, com log `error` para operação (passo 22) |
+| Tentativas esgotadas sem confirmação do ERP | Continua `RECONCILING`, fora do job, com log `error` para operação (passo 21) |
 
 **Janela de acomodação:** um pedido só entra no ciclo quando o último claim (`invoicing_started_at`) tem
 mais de `RECONCILIATION_SETTLE_MS`. O timeout corta a espera do nosso lado, mas o ERP pode terminar a

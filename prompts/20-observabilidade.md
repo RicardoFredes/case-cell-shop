@@ -35,7 +35,7 @@ trocar Prometheus por Datadog ou por um Collector muda só a montagem, não os m
     README, com o custo e o limite;
   - métricas de runtime do Node (CPU, memória, event loop);
   - export de métricas via OTLP (Datadog Agent, Collector);
-  - alertas e dashboards (passo 22, Operação);
+  - alertas e dashboards (passo 21, Operação);
   - proteger o `/metrics` (fica exposto como os health checks; documentado no README).
 
 ## Requisitos

@@ -7,7 +7,7 @@ Hoje a API produz os três sinais, mas só os traces têm onde ficar:
   gráfico de p99 e sem alerta.
 - **Logs:** JSON no stdout com `traceId`, lidos só pelo `make logs`. Não há busca nem salto do log para o
   trace.
-- Os alertas do passo 22 (Operação) estão só documentados no README, como queries.
+- Os alertas do passo 21 (Operação) estão só documentados no README, como queries.
 
 Este passo troca o Jaeger pela imagem **`grafana/otel-lgtm`**: um container com OpenTelemetry Collector,
 Prometheus (métricas), Loki (logs), Tempo (traces) e Grafana, com os datasources já ligados entre si.
@@ -22,18 +22,18 @@ documenta.
 **Pré-requisitos:**
 - passo 20 (Observabilidade): `GET /metrics` no formato do Prometheus, traces por
   `OTEL_EXPORTER_OTLP_ENDPOINT` e logs com `traceId` e `spanId` (`src/infra/telemetry/logger.ts`);
-- passo 22 (Operação): seção "Alertas sugeridos" do README e `ALERTABLE_LOG_EVENTS`
+- passo 21 (Operação): seção "Alertas sugeridos" do README e `ALERTABLE_LOG_EVENTS`
   (`src/shared/observability/log-events.ts`);
 - `docker-compose.yml` com o serviço `jaeger` no profile `observability` e o alvo `up-obs` do `Makefile`.
 
-Independe do passo 21 (RabbitMQ).
+Independe do passo 22 (RabbitMQ).
 
 ## Escopo
 - Serviço `lgtm` no profile `observability` no lugar do `jaeger`.
 - Métricas: o Prometheus do LGTM lê o `/metrics` da API.
 - Logs: o Collector lê o stdout do container da API e manda para o Loki, com o `trace_id` ligado ao trace.
 - Um dashboard versionado, carregado no boot do Grafana.
-- As regras de alerta do passo 22, mais as de métrica, versionadas e carregadas no boot.
+- As regras de alerta do passo 21, mais as de métrica, versionadas e carregadas no boot.
 - `make up-obs`, `http/observability.http` e README atualizados.
 - Fica de fora:
   - envio de alerta (Slack, e-mail, webhook): as regras ficam visíveis no Grafana, sem contact point;
@@ -94,7 +94,7 @@ Independe do passo 21 (RabbitMQ).
   5. põe `service.name` = `case-cell-shop` no resource, para o Loki indexar por `service_name`.
 - Com isso, o datasource Loki da imagem já mostra o link "Trace" pelo `trace_id`, e o Tempo já abre os logs
   de um span (`tracesToLogsV2`). Nada muda nos datasources.
-- **NÃO** muda o formato do log da API: o stdout continua sendo o contrato (os alertas do passo 22 dependem
+- **NÃO** muda o formato do log da API: o stdout continua sendo o contrato (os alertas do passo 21 dependem
   dele).
 
 ### 4. Dashboard (`observability/grafana/dashboards/case-cell-shop.json`)
@@ -117,7 +117,7 @@ Independe do passo 21 (RabbitMQ).
 
 ### 5. Alertas (`observability/grafana/alerting/case-cell-shop.yaml`)
 - Grupo `case-cell-shop`, pasta `CaseCellShop`, avaliação a cada 30 s, sem contact point.
-- Regras do passo 22, agora reais (sobre o Loki, com os eventos de `ALERTABLE_LOG_EVENTS`):
+- Regras do passo 21, agora reais (sobre o Loki, com os eventos de `ALERTABLE_LOG_EVENTS`):
 
 | Regra | Query | Dispara quando |
 |---|---|---|

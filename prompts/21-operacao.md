@@ -1,4 +1,4 @@
-# 22 - Operação: agir sobre a DLQ e os pedidos sem desfecho
+# 21 - Operação: agir sobre a DLQ e os pedidos sem desfecho
 
 ## Objetivo
 Hoje, dois casos terminam em log sem ferramenta para agir:
@@ -33,7 +33,7 @@ os mesmos use cases ficariam atrás de autenticação, com usuário e auditoria;
   - envio de alertas (webhook, e-mail): os alertas se configuram sobre logs e métricas na plataforma de
     observabilidade (evolução no README);
   - interface gráfica: só a API, com o `/docs`;
-  - RabbitMQ (passo 21): o reprocesso publica pelo contrato `Queue`, que não muda.
+  - RabbitMQ (passo 22): o reprocesso publica pelo contrato `Queue`, que não muda.
 
 ## O que cada ação garante
 

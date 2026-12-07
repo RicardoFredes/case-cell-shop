@@ -16,7 +16,7 @@ Neste passo o worker só recebe, valida e confere o pedido; o faturamento no ERP
   - retry com backoff, máximo de tentativas e DLQ (18);
   - reconciliação (19);
   - métricas e traces (20);
-  - RabbitMQ (21);
+  - RabbitMQ (22);
   - worker em processo separado: com a fila em memória, ele roda no mesmo processo da API. O processo
     próprio chega com o RabbitMQ, e o README documenta a simplificação.
 
@@ -54,12 +54,12 @@ export interface Queue {
   fila segue para a próxima mensagem.
 - Perde as mensagens se o processo cair. É aceitável porque o outbox continua sendo a fonte: evento
   publicado e perdido na memória fica como simplificação no README, e a garantia completa vem com o
-  RabbitMQ (21).
+  RabbitMQ (22).
 
 - **Fora do `/ready`:** o checkout não depende da fila, porque grava no outbox. Com a fila fora, os
   eventos só se acumulam como pendentes. A fila em memória não cai sem o processo cair junto, então não
-  há o que checar. Com o RabbitMQ (21) entra um check informativo (`ok`/`degraded`, sempre `200`), como o
-  do Redis. Eventos pendentes e a idade do mais antigo são métrica e alerta (20 e 22), não readiness.
+  há o que checar. Com o RabbitMQ (22) entra um check informativo (`ok`/`degraded`, sempre `200`), como o
+  do Redis. Eventos pendentes e a idade do mais antigo são métrica e alerta (20 e 21), não readiness.
 
 ### 2. Relay do outbox (`src/infra/database/outbox-relay.ts`)
 Fica em `infra/database` porque usa Drizzle (fronteira do lint).

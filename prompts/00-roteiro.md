@@ -52,8 +52,8 @@ O banco é exceção: um repositório só (Drizzle), e o "em memória" é o PGli
 | 18 | [Retry e DLQ](18-retry-dlq.md) | Backoff com jitter, máximo de attempts, DLQ persistida |
 | 19 | [Reconciliação](19-reconciliacao.md) | Timeout vira `RECONCILING`; job confirma no ERP |
 | 20 | [Observabilidade](20-observabilidade.md) | Métricas e traces com OpenTelemetry |
-| 21 | RabbitMQ | Implementação real de `Queue` e worker em entrypoint próprio |
-| 22 | [Operação](22-operacao.md) | Dashboard, alertas e runbook no README; reprocesso da DLQ |
+| 21 | [Operação](21-operacao.md) | Rotas de devtools para reprocessar a DLQ e resolver pedidos sem desfecho; alertas sugeridos no README |
+| 22 | [RabbitMQ](22-rabbitmq.md) | Implementação real de `Queue` e worker em entrypoint próprio |
 | 23 | Atualização do cache (opcional) | Worker busca no ERP os produtos alterados (`updated_at`) e atualiza o cache; TTL longo |
 | 24 | [Stack de observabilidade](24-stack-observabilidade.md) | Grafana com Prometheus, Loki e Tempo no lugar do Jaeger; dashboard e alertas versionados |
 | NN | [EventBus interno](NN-eventbus.md) | Só se algum módulo do core precisar de evento interno |

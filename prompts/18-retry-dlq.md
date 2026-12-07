@@ -21,10 +21,10 @@ O retry fica **na queue**, nunca em loop dentro do consumer nem dentro de uma re
 - Erro que vai direto para a DLQ, sem retry, para mensagens que repetir não conserta.
 - Ajuste no consumer: separar a falha do ERP da falha ao gravar o resultado.
 - Fica de fora:
-  - reprocessar mensagens da DLQ (passo 22, operação);
+  - reprocessar mensagens da DLQ (passo 21, operação);
   - resolver pedidos em `RECONCILING` ou com claim sem desfecho (passo 19);
   - métricas e alertas da DLQ (passo 20);
-  - retry e DLQ no RabbitMQ (passo 21), que implementa o mesmo contrato.
+  - retry e DLQ no RabbitMQ (passo 22), que implementa o mesmo contrato.
 
 ## O que tem retry e o que não tem
 O retry repete o **handler**, não a chamada ao ERP. O claim do passo 16 garante isso: uma nova delivery
