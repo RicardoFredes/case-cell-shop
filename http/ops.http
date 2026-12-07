@@ -1,0 +1,84 @@
+### Operação: DLQ e pedidos sem desfecho (rotas em /devtools/ops, só fora de produção)
+#
+# Formato da extensão REST Client do VS Code (humao.rest-client): "Send Request" acima de cada bloco.
+# As requisições com `# @name` guardam a resposta, e as seguintes leem o id dela; rode em ordem.
+#
+# Para a parte 2, suba a API com uma tentativa de reconciliação só, para o pedido esgotar logo:
+#   RECONCILIATION_MAX_ATTEMPTS=1 RECONCILIATION_SETTLE_MS=1000 make dev
+
+@baseUrl = http://localhost:3000
+@productId = produto_estoque_alto
+@priceCents = 4990
+
+### ─── 1. DLQ ───────────────────────────────────────────────────────────────────────────────────────
+
+### 1.1 Mensagens pendentes, mais antiga primeiro (`status=resolved` lista as já tratadas)
+# @name dlq
+GET {{baseUrl}}/devtools/ops/dead-letters?status=pending&type=order.placed
+
+### 1.2 Reprocessa a primeira: 200 e a linha fica `reprocessed`. Pedido PENDING é faturado pelo worker;
+# pedido que já saiu de PENDING não chama o ERP de novo (o consumer é idempotente).
+POST {{baseUrl}}/devtools/ops/dead-letters/{{dlq.response.body.$.data.items[0].id}}/reprocess
+
+### 1.3 De novo: 409 DEAD_LETTER_ALREADY_RESOLVED, nada muda
+POST {{baseUrl}}/devtools/ops/dead-letters/{{dlq.response.body.$.data.items[0].id}}/reprocess
+
+### 1.4 Depois de uma queda (ex.: o banco): reprocessa em lote as pendentes do filtro
+POST {{baseUrl}}/devtools/ops/dead-letters/reprocess
+Content-Type: application/json
+
+{ "type": "order.placed", "reason": "max_attempts", "limit": 50 }
+
+### 1.5 Descarta uma mensagem que reprocessar não conserta; `note` é obrigatória
+POST {{baseUrl}}/devtools/ops/dead-letters/{{dlq.response.body.$.data.items[1].id}}/discard
+Content-Type: application/json
+
+{ "note": "payload de versão desconhecida, gerado por um deploy revertido" }
+
+### ─── 2. Pedido que esgotou a reconciliação ───────────────────────────────────────────────────────
+
+### 2.1 ERP perde a resposta do faturamento e não consegue dizer se a nota existe
+PUT {{baseUrl}}/devtools/erp/faults/scenarios/invoice-lost-response
+
+### 2.2 Checkout: o worker fatura, perde a resposta e o pedido vai para RECONCILING
+# @name travado
+POST {{baseUrl}}/checkout
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "items": [{ "productId": "{{productId}}", "quantity": 3, "expectedUnitPriceCents": {{priceCents}} }]
+}
+
+### 2.3 Consulta da nota fora: o ciclo gasta a única tentativa (log order.reconciliation_exhausted)
+PUT {{baseUrl}}/devtools/erp/faults/scenarios/lookup-down
+
+###
+POST {{baseUrl}}/devtools/reconciliation/run
+
+### 2.4 O pedido aparece entre os sem desfecho
+GET {{baseUrl}}/devtools/ops/orders/stuck
+
+### 2.5a Caminho 1: ERP de volta e o pedido devolvido à reconciliação; o próximo ciclo acha a nota
+DELETE {{baseUrl}}/devtools/erp/faults
+
+###
+POST {{baseUrl}}/devtools/ops/orders/{{travado.response.body.$.data.orderId}}/reconciliation/restart
+
+###
+POST {{baseUrl}}/devtools/reconciliation/run
+
+### 2.5b Caminho 2: resolver à mão. FAILED devolve o estoque e exige `note`; statusReason vira `manual`
+POST {{baseUrl}}/devtools/ops/orders/{{travado.response.body.$.data.orderId}}/resolve
+Content-Type: application/json
+
+{ "status": "FAILED", "note": "ERP confirmou que não emitiu a nota" }
+
+### 2.5c Ou INVOICED, com a nota confirmada no ERP
+POST {{baseUrl}}/devtools/ops/orders/{{travado.response.body.$.data.orderId}}/resolve
+Content-Type: application/json
+
+{ "status": "INVOICED", "invoiceId": "NF-000123" }
+
+### 2.6 Status final do pedido (depois de 2.5a, 2.5b ou 2.5c; uma segunda resolução dá 409)
+GET {{baseUrl}}/orders/{{travado.response.body.$.data.orderId}}/status

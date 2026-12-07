@@ -55,6 +55,8 @@ Com a API de pé em `http://localhost:3000`:
 | `GET`/`PUT`/`DELETE /devtools/erp/faults` | Só fora de produção: liga e desliga falhas simuladas do ERP com a API no ar |
 | `GET /devtools/erp/held-calls` e `POST .../{callId}/release` | Só fora de produção: lista as chamadas presas no ERP simulado e escolhe o desfecho de cada uma |
 | `POST /devtools/reconciliation/run` | Só fora de produção: roda um ciclo de reconciliação na hora |
+| `/devtools/ops/dead-letters` | Só fora de produção: lista, reprocessa (uma ou em lote) e descarta mensagens da DLQ (ver [Operação](#operação)) |
+| `/devtools/ops/orders` | Só fora de produção: lista os pedidos sem desfecho, devolve à reconciliação e resolve à mão (ver [Operação](#operação)) |
 | `GET /health` | Liveness: o processo está de pé |
 | `GET /metrics` | Métricas no formato do Prometheus (ver [Observabilidade](#observabilidade)) |
 | `GET /ready` | Readiness: estado do banco e do cache em `checks`; só o banco fora dá `503` (Problem Details com os mesmos `checks`) |
@@ -581,7 +583,7 @@ select message_id, type, reason, attempts, last_error, dead_lettered_at
 from dead_letter_messages order by dead_lettered_at desc;
 ```
 
-O reprocessamento das mensagens da DLQ vem num passo seguinte (operação).
+Para reprocessar ou descartar as mensagens, ver [Operação](#operação).
 
 **Simplificações** (cada uma com o passo que a resolve):
 - **Worker no processo da API:** a fila em memória não atravessa processos, então API e worker sobem
@@ -592,7 +594,7 @@ O reprocessamento das mensagens da DLQ vem num passo seguinte (operação).
 - **Mensagens só em memória:** se o processo cair, as mensagens já publicadas e não processadas se perdem
   (o outbox já as marcou como publicadas). O RabbitMQ, com fila durável e confirmação, fecha essa lacuna.
 - **Pedido fora do job de reconciliação:** um pedido que esgota as tentativas sem resposta do ERP fica
-  `RECONCILING` até alguém resolver à mão; a ferramenta de operação vem num passo seguinte.
+  `RECONCILING` até alguém resolver à mão, pelas rotas de [Operação](#operação).
 
 ## Observabilidade
 
@@ -657,7 +659,59 @@ resolvido pela reconciliação, está em [`http/observability.http`](http/observ
 - export de métricas por OTLP: hoje só o scrape do Prometheus;
 - proteção do `/metrics`: fica aberto como o `/health`, para o scraper da rede interna. Exposto à internet,
   precisa de autenticação ou de ficar fora do ingress público;
-- alertas e dashboards (passo de operação).
+- dashboards. Os alertas sugeridos estão em [Operação](#operação).
+
+## Operação
+
+Dois casos terminam fora dos fluxos automáticos e pedem alguém: mensagem na DLQ e pedido que esgotou a
+reconciliação sem resposta do ERP. As rotas em `/devtools/ops` agem sobre eles **pelas mesmas transições
+condicionais** do worker e da reconciliação, nunca por `UPDATE` livre, e nunca chamam o ERP. O roteiro está
+em [`http/ops.http`](http/ops.http).
+
+| Ação | Rota | Por que é segura |
+|---|---|---|
+| Listar a DLQ | `GET /devtools/ops/dead-letters?status=pending\|resolved&type=&reason=` | Só leitura; mais antiga primeiro, com o payload inteiro |
+| Reprocessar uma mensagem | `POST /devtools/ops/dead-letters/{id}/reprocess` | Republica com o mesmo id; o consumer é idempotente, então pedido fora de `PENDING` não chama o ERP. Trava a linha e só a marca depois de publicar: fila fora dá `503 QUEUE_UNAVAILABLE` e ela continua pendente |
+| Reprocessar em lote | `POST /devtools/ops/dead-letters/reprocess` com `{ type?, reason?, limit }` | Depois de uma queda (ex.: o banco). Uma transação por mensagem: a que falhar fica pendente e não para as outras |
+| Descartar | `POST /devtools/ops/dead-letters/{id}/discard` com `{ note }` | Só marca a linha (`discarded`); para o que reprocessar não conserta, como payload inválido |
+| Listar pedidos sem desfecho | `GET /devtools/ops/orders/stuck` | Pedidos incertos com as tentativas esgotadas (`RECONCILIATION_MAX_ATTEMPTS`) |
+| Devolver à reconciliação | `POST /devtools/ops/orders/{orderId}/reconciliation/restart` | Zera as tentativas; o job consulta a nota no ERP antes de faturar, como sempre |
+| Resolver como `INVOICED` | `POST /devtools/ops/orders/{orderId}/resolve` com `{ status, invoiceId, note? }` | Só muda pedido incerto; quem opera confirmou a nota no ERP |
+| Resolver como `FAILED` | o mesmo, com `{ status, note }` | Só muda pedido incerto e devolve o estoque; `note` obrigatória, porque a nota pode existir |
+
+- Nada é apagado: a linha da DLQ resolvida fica com `resolved_at` e `resolution`. Se a mensagem reprocessada
+  falhar de novo, ela volta à DLQ como uma linha nova.
+- Pedido já com desfecho responde `409 ORDER_NOT_UNCERTAIN`, e mensagem já resolvida responde
+  `409 DEAD_LETTER_ALREADY_RESOLVED`, sem mudar nada. Um pedido resolvido à mão fica com `statusReason`
+  `manual`. Resolver à mão um pedido que o job ainda tenta é seguro: só um dos dois muda o pedido.
+- Toda ação aplicada loga `ops.action` (`warn`) com `action`, `targetType`, `targetId` e `note`.
+- O gauge `dead_letter_messages` conta só as mensagens pendentes.
+- `OPS_PUBLISH_TIMEOUT_MS` (padrão `2000`) é o prazo para republicar uma mensagem.
+
+### Alertas sugeridos
+
+Os alertas se configuram na plataforma de observabilidade, sobre o JSON que a API escreve no stdout e sobre
+o `/metrics`, e não na própria API. Exemplo com o Log Monitor do Datadog:
+
+| Alerta | Query | Condição | O que fazer |
+|---|---|---|---|
+| Mensagens caindo na DLQ | `@event:queue.dead_lettered` | Acima de N em 5 min | Queda em massa: achar a causa e reprocessar em lote |
+| Pedido sem desfecho | `@event:order.reconciliation_exhausted` | Qualquer ocorrência | Confirmar a nota no ERP e resolver o pedido, ou devolvê-lo à reconciliação |
+| Mensagem perdida | `@event:queue.dead_letter_failed` (`fatal`) | Qualquer ocorrência | Nem a DLQ gravou: a mensagem existe só no log, que traz o payload inteiro |
+| DLQ crescendo | métrica `dead_letter_messages` | Crescendo por 30 min | Mensagens pendentes sem ninguém olhando |
+
+O envio (Slack, PagerDuty, webhook) é configurado no próprio monitor.
+
+**Nome de evento é contrato.** Os três eventos acima ficam em `ALERTABLE_LOG_EVENTS`
+(`src/shared/observability/log-events.ts`), e um teste fixa os nomes. Renomear um deles quebra o monitor em
+silêncio, então exige atualizar esta tabela e marcar o commit com `BREAKING CHANGE`.
+
+**Simplificações:**
+- **Rotas só em devtools:** não existem em produção. Em produção, os mesmos use cases ficariam atrás de
+  autenticação, com o usuário de cada ação gravado numa tabela de auditoria, e não só no log.
+- **Reprocesso abre um trace novo:** a DLQ não guarda o `traceContext` da mensagem; o reprocesso se liga ao
+  checkout original pelo `correlationId`.
+- **Sem envio de alerta pela API:** um webhook configurável na própria API fica como evolução.
 
 ## Melhorias se der tempo
 
