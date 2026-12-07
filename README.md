@@ -56,6 +56,7 @@ Com a API de pé em `http://localhost:3000`:
 | `GET /devtools/erp/held-calls` e `POST .../{callId}/release` | Só fora de produção: lista as chamadas presas no ERP simulado e escolhe o desfecho de cada uma |
 | `POST /devtools/reconciliation/run` | Só fora de produção: roda um ciclo de reconciliação na hora |
 | `GET /health` | Liveness: o processo está de pé |
+| `GET /metrics` | Métricas no formato do Prometheus (ver [Observabilidade](#observabilidade)) |
 | `GET /ready` | Readiness: estado do banco e do cache em `checks`; só o banco fora dá `503` (Problem Details com os mesmos `checks`) |
 | `GET /docs` | Documentação interativa (Scalar) |
 | `GET /openapi.json` | Especificação OpenAPI 3.1 |
@@ -369,8 +370,8 @@ consumidor deduplica pelo `eventId` e o faturamento é idempotente pelo `orderId
 - **`version`:** eventos ficam parados no outbox, na fila ou na DLQ enquanto o código muda. Se o formato
   mudar, o consumidor sabe qual schema aplicar a cada evento; versão desconhecida falha na validação (zod)
   em vez de ser faturada errado.
-- **`correlation_id`:** a linha do outbox guarda o `x-correlation-id` da requisição, para ligar o log (e,
-  depois, o trace) do worker à compra que o originou.
+- **`correlation_id` e `trace_context`:** a linha do outbox guarda o `x-correlation-id` e o trace
+  (`traceparent`) da requisição, para ligar o log e o trace do worker à compra que o originou.
 - Checkout sem estoque, replay da `Idempotency-Key` e chave reutilizada não gravam evento. O teste de
   concorrência confere exatamente um evento por pedido (5 eventos para 50 compras disputando 5 unidades; 1
   evento para 20 repetições simultâneas da mesma chave).
@@ -592,6 +593,68 @@ O reprocessamento das mensagens da DLQ vem num passo seguinte (operação).
   (o outbox já as marcou como publicadas). O RabbitMQ, com fila durável e confirmação, fecha essa lacuna.
 - **Pedido fora do job de reconciliação:** um pedido que esgota as tentativas sem resposta do ERP fica
   `RECONCILING` até alguém resolver à mão; a ferramenta de operação vem num passo seguinte.
+
+## Observabilidade
+
+Métricas e traces com **OpenTelemetry**. Os módulos usam só a API (`@opentelemetry/api`); o SDK e os
+exporters ficam no composition root (`src/infra/telemetry/telemetry.ts`). Trocar o destino (Datadog, um
+Collector) muda só a montagem.
+
+### Métricas (`GET /metrics`)
+
+Formato do Prometheus, servido pela própria API. O exporter não acrescenta a unidade ao nome: um histogram
+de segundos sai como `http_server_request_duration_count`, `_sum` e `_bucket`.
+
+| Fluxo | Métrica | Atributos |
+|---|---|---|
+| HTTP | `http_server_request_duration` (s), `http_server_active_requests` | método, rota (template) e status |
+| Vitrine | `catalog_cache_lookups_total` | `outcome`: `hit`, `miss`, `stale`, `revalidated`, `fallback`, `unavailable` |
+| ERP | `erp_client_duration` (s) | `erp_operation`; `outcome`: `success`, `error`, `timeout`, `rejected` |
+| Checkout | `checkout_results_total` | `outcome`: `placed`, `replayed`, `out_of_stock`, `price_changed`, `product_not_found`, `pricing_unavailable`, `idempotency_key_reused`, `error` |
+| Queue | `queue_messages_total`, `queue_message_duration` (s), `queue_depth` | `message_type`, `outcome` (`processed`, `retry_scheduled`, `dead_lettered`); `state` (`ready`, `waiting_retry`) |
+| Faturamento | `orders_invoicing_outcomes_total` | `outcome`: `invoiced`, `rejected`, `uncertain`, `not_recorded` |
+| Reconciliação | `orders_reconciliation_outcomes_total` | `outcome`: `invoiced`, `reinvoiced`, `failed`, `retried`, `exhausted` |
+| Backlog (banco) | `outbox_events_pending`, `outbox_oldest_pending_age` (s), `dead_letter_messages`, `orders_reconciling` | — |
+
+- **Atributos só de conjunto fechado:** nunca `orderId`, `productId`, `eventId` ou o caminho real. Cada
+  valor novo vira uma série nova no Prometheus, e um id por pedido faria a memória crescer sem limite. Por
+  isso a rota é o template (`/orders/:orderId/status`), e um caminho que nenhuma rota atende vira
+  `http_route="unmatched"`.
+- **Backlog lido a cada scrape:** as métricas do banco são uma consulta por scrape, com timeout de 1 s. Se
+  o banco não responder, essas séries ficam fora daquele scrape (log `telemetry.gauge_failed`) e o
+  `/metrics` continua `200`.
+- **Um `MeterProvider` por app, sem global:** cada teste tem o seu e lê as métricas como o Prometheus leria
+  (`test/helpers/telemetry.ts`).
+- O HTTP é medido pelo `@hono/otel`; o `/metrics` não mede a si mesmo.
+
+### Traces
+
+Ligados por `OTEL_EXPORTER_OTLP_ENDPOINT` (OTLP/HTTP); sem a variável, o tracer é no-op e nenhum span sai
+do processo.
+
+```bash
+make up-obs                       # API + PostgreSQL + Redis + Jaeger
+# faça um checkout (http/orders-flow.http) e abra http://localhost:16686, serviço case-cell-shop
+```
+
+- **Um trace por compra, do checkout ao ERP:** o checkout grava o trace ativo no evento do outbox
+  (`trace_context`), o relay o copia para a mensagem e o consumer abre o span `queue.process order.placed`
+  como filho dele. No Jaeger, o `POST /checkout`, o `orders.invoice` do worker e o `erp.createInvoice`
+  aparecem na mesma linha, com o tempo que o evento esperou no outbox. Um `traceparent` recebido no header
+  é continuado.
+- **Spans:** `checkout.place_order`, `products.list`, `erp.<operação>` (por fora das falhas simuladas, que
+  também são medidas), `outbox.relay_cycle` e `orders.reconcile_cycle` (só quando há trabalho),
+  `queue.process <tipo>`, `orders.invoice` e `orders.reconcile`.
+- **Logs com trace:** dentro de um span amostrado, cada linha de log traz `traceId` e `spanId`. O
+  `correlationId` continua: ele existe mesmo com os traces desligados.
+
+**O que ficou de fora:**
+- auto-instrumentação de `pg` e `ioredis` (ver [Melhorias se der tempo](#melhorias-se-der-tempo));
+- métricas de runtime do Node (CPU, memória, event loop);
+- export de métricas por OTLP: hoje só o scrape do Prometheus;
+- proteção do `/metrics`: fica aberto como o `/health`, para o scraper da rede interna. Exposto à internet,
+  precisa de autenticação ou de ficar fora do ingress público;
+- alertas e dashboards (passo de operação).
 
 ## Melhorias se der tempo
 
