@@ -32,14 +32,30 @@ Nunca faça `push`, `--amend` de commit já enviado, `rebase` ou `reset --hard` 
 
 ## Branches
 
-- **`develop`:** branch de trabalho. Os commits atômicos vão direto nela, cada um no formato abaixo.
-- **`main`:** recebe a `develop` só quando o usuário pedir, com merge `--no-ff`:
-  ```bash
-  git switch main
-  git merge --no-ff develop -m "Merge develop: <resumo do que entra>"
-  ```
+O projeto segue o Git Flow. O nome é `<prefixo>/<descrição-em-kebab-case>`, em inglês e curto
+(`feature/devtools-simulation-panel`).
 
-Nunca commite direto na `main`, exceto o merge da `develop`.
+| Prefixo | Para quê | Sai de | Volta para |
+|---|---|---|---|
+| `feature/` | Funcionalidade nova ou passo de `prompts/` | `develop` | `develop` |
+| `bugfix/` | Correção de algo que ainda não foi para a `main` | `develop` | `develop` |
+| `release/` | Preparar uma versão (`release/1.2.0`) | `develop` | `main` e `develop` |
+| `hotfix/` | Correção urgente do que já está na `main` | `main` | `main` e `develop` |
+
+- **`develop`:** branch de integração. Recebe as branches acima por merge e, direto, só ajuste pequeno de
+  docs ou ferramental.
+- **`main`:** recebe a `develop` (ou uma `release/`, ou um `hotfix/`) só quando o usuário pedir.
+- Dentro da branch, os commits continuam atômicos e no formato abaixo.
+- Todo merge é `--no-ff` e só acontece a pedido do usuário:
+  ```bash
+  git switch develop
+  git merge --no-ff feature/<nome> -m "Merge feature/<nome>: <resumo do que entra>"
+  ```
+- Depois do merge, apague a branch local (`git branch -d feature/<nome>`).
+- Antes de criar ou trocar de branch, rode `git status`: alteração não commitada de outro trabalho vai
+  junto na troca. Se houver, avise o usuário em vez de trocar.
+
+Nunca commite direto na `main`, exceto o merge.
 
 ## Formato
 

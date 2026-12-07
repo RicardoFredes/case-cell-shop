@@ -73,8 +73,10 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
 ## Como trabalhar
 
 - Passos pequenos: uma parte por vez, com teste, typecheck e lint, e **commit atômico** ao final de cada uma.
-- Commits direto na branch `develop`; a `main` recebe a `develop` com merge `--no-ff` quando o autor pedir.
-  Detalhes na skill `commit`.
+- Branches no padrão Git Flow: funcionalidade em `feature/<nome-em-kebab-case>` e correção em
+  `bugfix/<nome>`, criadas a partir da `develop` e devolvidas a ela com merge `--no-ff` quando o autor
+  pedir. Ajuste pequeno de docs ou ferramental pode ir direto na `develop`. A `main` recebe a `develop`
+  com merge `--no-ff`, também só a pedido. Tabela completa na skill `commit`.
 - Dependências entram no passo que as usa (`pnpm add` junto do código), nunca antecipadas.
 - Para criar ou alterar endpoint, serviço, worker ou infraestrutura, siga a skill
   `.claude/skills/backend-feature/SKILL.md` (o checklist vale para qualquer agente).
