@@ -1,7 +1,7 @@
 # 14 - Outbox: o evento do pedido na mesma transação
 
 ## Objetivo
-Gravar o evento `order.placed` **na mesma transação** que reserva o estoque e cria o pedido, para que nunca exista pedido sem evento (o faturamento nunca aconteceria) nem evento sem pedido (o ERP faturaria um pedido que não existe). É o padrão transactional outbox, a resposta à pergunta 5 do desafio ("publicar antes ou depois de gravar o pedido?"): nenhum dos dois; grava-se o evento junto, e um processo separado publica depois.
+Gravar o evento `order.placed` **na mesma transação** que reserva o estoque e cria o pedido, para que nunca exista pedido sem evento (o faturamento nunca aconteceria) nem evento sem pedido (o ERP faturaria um pedido que não existe). É o padrão transactional outbox: em vez de publicar o evento antes ou depois de gravar o pedido, grava-se o evento junto, e um processo separado publica depois.
 
 **Pré-requisitos:** passos 10, 11 e 13 (`placeOrder` numa transação, idempotência pela chave única, status do pedido).
 

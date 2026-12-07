@@ -1,7 +1,7 @@
 # 17 - ERP Instável
 
 ## Objetivo
-Fazer o ERP fake se comportar como o ERP legado do desafio: lento, às vezes fora do ar e às vezes sem
+Fazer o ERP fake se comportar como um ERP legado: lento, às vezes fora do ar e às vezes sem
 responder. Hoje o `FakeErpService` responde em menos de 1 ms e nunca falha, então os caminhos de falha
 (timeout, `503`, fallback do cache, `RECONCILING`) só aparecem com dublês nos testes. Com este passo,
 eles aparecem também rodando a API.

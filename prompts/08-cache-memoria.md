@@ -2,7 +2,7 @@
 
 ## Objetivo
 Tirar o ERP do caminho de cada acesso à vitrine: `GET /products` passa a ler o catálogo do ERP por um
-cache com TTL (cache-aside). É o primeiro passo do requisito de cache do desafio; o comportamento sob
+cache com TTL (cache-aside). É o primeiro passo do cache da vitrine; o comportamento sob
 falha (stale-while-revalidate, single-flight e fallback) fica no passo 09.
 
 Segue a regra do plano: contrato `Cache` + implementação simples `MemoryCache`, injetada pelo composition

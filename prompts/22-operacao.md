@@ -13,7 +13,7 @@ DLQ, e listar os pedidos sem desfecho, devolvê-los à reconciliação ou resolv
 as transições condicionais que já existem** (`resolveInvoiced`, `resolveFailed`), para que a operação nunca
 quebre as regras que o worker e a reconciliação respeitam.
 
-**Simplificação de desafio:** as rotas ficam em `/devtools`, então não existem em produção. Em produção,
+**Simplificação:** as rotas ficam em `/devtools`, então não existem em produção. Em produção,
 os mesmos use cases ficariam atrás de autenticação, com usuário e auditoria; o README documenta.
 
 **Pré-requisitos:**

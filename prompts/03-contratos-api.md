@@ -2,7 +2,7 @@
 
 Implemente uma camada compartilhada de padronização de respostas e erros HTTP utilizando `@hono/zod-openapi` para garantir consistência em todos os endpoints da API e facilitar o consumo pelo frontend.
 
-As rotas seguem exatamente os caminhos do desafio, **sem prefixo de versão** (`/v1`): `GET /products`, `POST /checkout`, `GET /orders/{orderId}/status`.
+As rotas públicas são exatamente estas, **sem prefixo de versão** (`/v1`): `GET /products`, `POST /checkout`, `GET /orders/{orderId}/status`.
 
 ## 1. Regras de Contrato de Resposta
 

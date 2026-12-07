@@ -13,7 +13,7 @@ do produto. O checkout continua usando só `id` e `priceCents`.
 ## Escopo
 - Contrato `ErpProduct`, seed do ERP fake, produto da vitrine, schema OpenAPI e testes.
 - Fica de fora: status ativo/inativo e esconder descontinuados (evolução documentada), rota de detalhe
-  (`GET /products/{id}`; o desafio pede só as três rotas), upload ou hospedagem de imagens, busca e
+  (`GET /products/{id}`; a API tem só as três rotas públicas), upload ou hospedagem de imagens, busca e
   filtros.
 
 ## Requisitos
@@ -62,7 +62,7 @@ atuais. A vitrine repassa os dados do ERP com uma regra:
 - **Preço "de" só quando é promoção de verdade:** se `compareAtPriceCents` não for maior que
   `priceCents` (dado inconsistente no ERP), a vitrine devolve `null` e registra log `warn`
   `products.invalid_compare_at_price` com o id. Mostrar "de R$ 59,90 por R$ 69,90" seria informação
-  incorreta ao cliente, que é justamente o que o desafio pede para evitar.
+  incorreta ao cliente.
 - Produto sem imagem sai com `images: []`; quem decide o placeholder é o front.
 - A ordem das imagens é a do ERP.
 

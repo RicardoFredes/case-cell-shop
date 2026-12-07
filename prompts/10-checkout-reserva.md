@@ -8,7 +8,7 @@ Entregar o `POST /checkout` que **nunca vende além do estoque**, mesmo com muit
 ## Escopo
 - Tabelas `orders` e `order_items`, módulo `orders`, caso de uso `PlaceOrderUseCase`, rota `POST /checkout`.
 - Fica de fora: `Idempotency-Key`, `GET /orders/{orderId}/status`, outbox, faturamento e liberação de estoque em falha (passos seguintes). O checkout **nunca** lê cache.
-- Só as três rotas do desafio existem; este passo entrega a segunda.
+- A API tem só três rotas públicas; este passo entrega a segunda.
 
 ## Requisitos
 
@@ -114,7 +114,7 @@ Seguem a skill `.claude/skills/testing/SKILL.md`: `makeSut` ou `createTestApp`, 
 - **NÃO** ler o saldo e depois escrever (check-then-act): a decisão é do `UPDATE` condicional.
 - **NÃO** chamar o ERP dentro da transação.
 - **NÃO** expor `tx` ao caso de uso nem a outro módulo.
-- **NÃO** criar rota além das três do desafio.
+- **NÃO** criar rota pública além das três.
 - **NÃO** usar `any`.
 
 ## Critérios de Conclusão

@@ -1,7 +1,7 @@
 # 13 - Status do Pedido (`GET /orders/{orderId}/status`)
 
 ## Objetivo
-Entregar a terceira rota do desafio: o cliente acompanha o pedido criado pelo checkout seguindo o `Location` do `202`, no padrão async request-reply. O passo é só leitura; quem muda o status é o worker de faturamento (passos seguintes).
+Entregar a terceira rota pública: o cliente acompanha o pedido criado pelo checkout seguindo o `Location` do `202`, no padrão async request-reply. O passo é só leitura; quem muda o status é o worker de faturamento (passos seguintes).
 
 **Pré-requisitos:** passos 10 e 11 (`orders` com `PENDING`, `Location: /orders/{orderId}/status` no `202`).
 
