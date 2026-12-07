@@ -21,12 +21,14 @@ const makeCandidate = (overrides: Partial<ReconciliationCandidate> = {}): Reconc
   totalCents: 9980,
   currency: 'BRL',
   items: [{ productId: 'a', quantity: 2, unitPriceCents: 4990 }],
+  leaseToken: 'lease-1',
   ...overrides,
 });
 
 type SutTypes = {
   sut: ReconcileOrdersUseCase;
   claimForReconciliation: ReturnType<typeof vi.fn<OrderRepository['claimForReconciliation']>>;
+  renewReconciliationLease: ReturnType<typeof vi.fn<OrderRepository['renewReconciliationLease']>>;
   reclaimInvoicing: ReturnType<typeof vi.fn<OrderRepository['reclaimInvoicing']>>;
   resolveInvoiced: ReturnType<typeof vi.fn<OrderRepository['resolveInvoiced']>>;
   resolveFailed: ReturnType<typeof vi.fn<OrderRepository['resolveFailed']>>;
@@ -44,6 +46,9 @@ const makeSut = (candidates: ReconciliationCandidate[] = [makeCandidate()]): Sut
   const claimForReconciliation = vi
     .fn<OrderRepository['claimForReconciliation']>()
     .mockResolvedValue(candidates);
+  const renewReconciliationLease = vi
+    .fn<OrderRepository['renewReconciliationLease']>()
+    .mockResolvedValue(true);
   const reclaimInvoicing = vi.fn<OrderRepository['reclaimInvoicing']>().mockResolvedValue(true);
   const resolveInvoiced = vi.fn<OrderRepository['resolveInvoiced']>().mockResolvedValue(true);
   const resolveFailed = vi.fn<OrderRepository['resolveFailed']>().mockResolvedValue(true);
@@ -53,6 +58,7 @@ const makeSut = (candidates: ReconciliationCandidate[] = [makeCandidate()]): Sut
   const sut = new ReconcileOrdersUseCase({
     orders: {
       claimForReconciliation,
+      renewReconciliationLease,
       reclaimInvoicing,
       resolveInvoiced,
       resolveFailed,
@@ -74,6 +80,7 @@ const makeSut = (candidates: ReconciliationCandidate[] = [makeCandidate()]): Sut
   return {
     sut,
     claimForReconciliation,
+    renewReconciliationLease,
     reclaimInvoicing,
     resolveInvoiced,
     resolveFailed,
@@ -213,6 +220,25 @@ describe('ReconcileOrdersUseCase', () => {
   });
 
   describe('edge cases', () => {
+    it('leaves an order to the cycle that took over its lease, without calling the ERP', async () => {
+      // Arrange
+      const { sut, renewReconciliationLease, findInvoiceByOrderId, createInvoice } = makeSut([
+        makeCandidate(),
+        makeCandidate({ orderId: OTHER_ORDER_ID, leaseToken: 'lease-2' }),
+      ]);
+      renewReconciliationLease.mockResolvedValueOnce(false);
+
+      // Act
+      const summary = await sut.runOnce();
+
+      // Assert
+      expect(renewReconciliationLease).toHaveBeenCalledWith(ORDER_ID, 'lease-1', SETTLE_MS);
+      expect(findInvoiceByOrderId).toHaveBeenCalledTimes(1);
+      expect(findInvoiceByOrderId).toHaveBeenCalledWith(OTHER_ORDER_ID, expect.anything());
+      expect(createInvoice).toHaveBeenCalledTimes(1);
+      expect(summary.reinvoiced).toBe(1);
+    });
+
     it('does not call the ERP to invoice when the order is no longer uncertain', async () => {
       // Arrange
       const { sut, reclaimInvoicing, createInvoice } = makeSut();

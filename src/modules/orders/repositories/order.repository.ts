@@ -37,6 +37,8 @@ export type ReconciliationCandidate = {
   totalCents: number;
   currency: Currency;
   items: NewOrderItem[];
+  /** Opaque: identifies the lease this claim wrote, so the cycle can tell whether it still holds the order. */
+  leaseToken: string;
 };
 
 export type ReconciliationClaim = {
@@ -115,6 +117,13 @@ export interface OrderRepository {
    * skips rows another replica holds: concurrent callers never get the same order.
    */
   claimForReconciliation(claim: ReconciliationClaim): Promise<ReconciliationCandidate[]>;
+
+  /**
+   * Extends the lease of one claimed order by `leaseMs`, only if the lease is still the one `leaseToken`
+   * names. Returns `false` when another cycle claimed the order since (the lease expired mid-cycle): the
+   * caller must leave the order to that cycle and not call the ERP.
+   */
+  renewReconciliationLease(orderId: string, leaseToken: string, leaseMs: number): Promise<boolean>;
 
   /** Renews the invoicing claim, committed before the ERP is called again. */
   reclaimInvoicing(orderId: string): Promise<boolean>;

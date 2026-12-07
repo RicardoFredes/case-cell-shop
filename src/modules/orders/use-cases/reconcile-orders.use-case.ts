@@ -15,6 +15,7 @@ type ReconcileOrdersDeps = {
   orders: Pick<
     OrderRepository,
     | 'claimForReconciliation'
+    | 'renewReconciliationLease'
     | 'reclaimInvoicing'
     | 'resolveInvoiced'
     | 'resolveFailed'
@@ -133,8 +134,19 @@ export class ReconcileOrdersUseCase {
   }
 
   private async reconcile(candidate: ReconciliationCandidate, attempt: number): Promise<Outcome> {
-    const { orders, erp, lookupTimeoutMs, maxAttempts } = this.deps;
+    const { orders, erp, lookupTimeoutMs, maxAttempts, settleMs, logger } = this.deps;
     const { orderId } = candidate;
+
+    // The lease was written for the whole batch, but the batch is settled one order at a time and may
+    // outlive it. Renewing per order, only if the lease is still ours, keeps a second cycle from invoicing
+    // the same order: the ERP does not deduplicate.
+    if (!(await orders.renewReconciliationLease(orderId, candidate.leaseToken, settleMs))) {
+      logger.debug(
+        { event: 'reconciliation.lease_lost', orderId },
+        'lease do pedido expirou no meio do ciclo; outro ciclo assumiu',
+      );
+      return 'skipped';
+    }
 
     let found: { invoiceId: string } | null;
     try {

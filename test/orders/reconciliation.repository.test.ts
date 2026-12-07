@@ -128,6 +128,40 @@ describe('DrizzleOrderRepository reconciliation', () => {
       expect(second).toEqual([]);
     });
 
+    it('renews a lease only while it is the one the claim wrote', async () => {
+      // Arrange: the lease expires at once, and a second cycle takes the order.
+      const { sut } = makeSut();
+      await placeUncertainOrder(sut);
+      const [first] = await sut.claimForReconciliation({ ...DUE_NOW, leaseMs: 0 });
+      const [second] = await sut.claimForReconciliation(DUE_NOW);
+
+      // Act
+      const lost = await sut.renewReconciliationLease(first?.orderId ?? '', first?.leaseToken ?? '', 60_000);
+      const held = await sut.renewReconciliationLease(
+        second?.orderId ?? '',
+        second?.leaseToken ?? '',
+        60_000,
+      );
+
+      // Assert
+      expect(lost).toBe(false);
+      expect(held).toBe(true);
+    });
+
+    it('does not renew the lease of an order already settled', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      const orderId = await placeUncertainOrder(sut);
+      const [candidate] = await sut.claimForReconciliation(DUE_NOW);
+      await sut.resolveInvoiced(orderId, 'nf-1');
+
+      // Act
+      const renewed = await sut.renewReconciliationLease(orderId, candidate?.leaseToken ?? '', 60_000);
+
+      // Assert
+      expect(renewed).toBe(false);
+    });
+
     it('takes an order scheduled for later only when told to ignore the schedule', async () => {
       // Arrange
       const { sut } = makeSut();
@@ -191,7 +225,15 @@ describe('DrizzleOrderRepository reconciliation', () => {
 
       // Assert
       expect(candidates).toEqual([
-        { orderId, status: 'RECONCILING', attempts: 0, totalCents: 3000, currency: 'BRL', items: ITEMS },
+        {
+          orderId,
+          status: 'RECONCILING',
+          attempts: 0,
+          totalCents: 3000,
+          currency: 'BRL',
+          items: ITEMS,
+          leaseToken: expect.any(String),
+        },
       ]);
     });
 

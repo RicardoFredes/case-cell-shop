@@ -123,10 +123,12 @@ export class DrizzleOrderRepository implements OrderRepository {
       if (rows.length === 0) return [];
 
       const ids = rows.map((row) => row.orderId);
-      await tx
+      const leases = await tx
         .update(orders)
         .set({ nextReconciliationAt: sql`now() + ${millis(leaseMs)}` })
-        .where(inArray(orders.id, ids));
+        .where(inArray(orders.id, ids))
+        .returning({ orderId: orders.id, token: leaseTokenOf });
+      const tokens = new Map(leases.map((lease) => [lease.orderId, lease.token]));
       const items = await tx
         .select({
           orderId: orderItems.orderId,
@@ -147,8 +149,24 @@ export class DrizzleOrderRepository implements OrderRepository {
         items: items
           .filter((item) => item.orderId === row.orderId)
           .map(({ productId, quantity, unitPriceCents }) => ({ productId, quantity, unitPriceCents })),
+        leaseToken: tokens.get(row.orderId) ?? '',
       }));
     });
+  }
+
+  async renewReconciliationLease(orderId: string, leaseToken: string, leaseMs: number): Promise<boolean> {
+    const renewed = await this.db
+      .update(orders)
+      .set({ nextReconciliationAt: sql`now() + ${millis(leaseMs)}` })
+      .where(
+        and(
+          eq(orders.id, orderId),
+          isUncertain,
+          eq(orders.nextReconciliationAt, sql`${leaseToken}::timestamptz`),
+        ),
+      )
+      .returning({ id: orders.id });
+    return renewed.length > 0;
   }
 
   async reclaimInvoicing(orderId: string): Promise<boolean> {
@@ -355,6 +373,9 @@ const isUncertain = or(
   eq(orders.status, 'RECONCILING'),
   and(eq(orders.status, 'PENDING'), isNotNull(orders.invoicingStartedAt)),
 );
+
+/** The lease as text: full database precision, which a JS `Date` (milliseconds) would lose. */
+const leaseTokenOf = sql<string>`${orders.nextReconciliationAt}::text`;
 
 /** Column values for an update; a value may be SQL computed by the database (e.g. `now()`). */
 type OrderChanges = { [K in keyof typeof orders.$inferInsert]?: (typeof orders.$inferInsert)[K] | SQL };

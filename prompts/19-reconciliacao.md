@@ -67,6 +67,10 @@ risco, não o elimina: o README documenta.
     tentativas abaixo do limite, com `FOR UPDATE SKIP LOCKED`, e empurra `next_reconciliation_at` para
     `now() + leaseMs` na mesma transação. `ignoreSchedule` dispensa a janela e o agendamento (devtools). Devolve os pedidos com itens, total e moeda, para
     refaturar sem outra leitura. Duas réplicas nunca pegam o mesmo pedido.
+  - `renewReconciliationLease(orderId, leaseToken, leaseMs)`: o lease do claim vale para o batch inteiro,
+    mas o ciclo trata um pedido por vez e pode durar mais que ele. Antes de cada pedido, o ciclo renova o
+    lease só se ele ainda for o que o claim gravou (`leaseToken`); se outro ciclo já assumiu o pedido,
+    pula sem chamar o ERP (log `reconciliation.lease_lost`, `debug`).
   - `reclaimInvoicing(orderId)`: renova `invoicing_started_at = now()` antes de faturar de novo, commitado
     antes da chamada, como o claim do 16.
   - `resolveInvoiced(orderId, invoiceId)` e `resolveFailed(orderId, reason)`: de `RECONCILING` ou
