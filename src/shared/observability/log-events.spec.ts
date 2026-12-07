@@ -10,7 +10,7 @@ describe('ALERTABLE_LOG_EVENTS', () => {
     const names = Object.values(ALERTABLE_LOG_EVENTS);
 
     // Assert
-    // Changing this list means changing the monitors too: see the README's alert table.
+    // Changing this list means changing the monitors too: see the alert table in docs/operacao.md.
     expect(names).toEqual(monitored);
   });
 });

@@ -101,7 +101,7 @@ skill `.claude/skills/testing/SKILL.md`.
 ## 7. Fechar o passo
 
 - [ ] `pnpm typecheck && pnpm lint && pnpm test` passando.
-- [ ] README atualizado se mudou fluxo, contrato, comando ou decisão.
+- [ ] `docs/` atualizado se mudou fluxo, contrato, comando ou decisão; README só se mudou como rodar ou uma decisão principal.
 - [ ] Linha do prompt atualizada no índice `PROMPTS.md` (status, commits e observações).
 - [ ] Commit atômico seguindo a skill `commit` (`.claude/skills/commit/SKILL.md`). Pare e peça revisão.
 

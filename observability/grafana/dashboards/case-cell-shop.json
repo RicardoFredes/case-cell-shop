@@ -841,7 +841,7 @@
           "range": true
         }
       ],
-      "description": "exhausted: tentativas esgotadas, o pedido precisa de alguém (ver Operação no README)."
+      "description": "exhausted: tentativas esgotadas, o pedido precisa de alguém (ver docs/operacao.md)."
     },
     {
       "type": "row",

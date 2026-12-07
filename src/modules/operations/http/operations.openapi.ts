@@ -10,7 +10,7 @@ import {
   ReprocessDeadLettersRequestSchema,
 } from './dead-letter.schema.js';
 
-// Development only for now: never registered in production (see the README's "Operação").
+// Development only for now: never registered in production (see docs/operacao.md).
 
 const PATH = '/devtools/ops/dead-letters';
 const TAGS = ['devtools'];

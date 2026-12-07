@@ -4,7 +4,7 @@ import { PaginationQuerySchema } from '@/shared/http/schemas/envelope.schema.js'
 import { OrderIdParamsSchema } from './order.schema.js';
 import { OrderOpsResultSchema, ResolveOrderRequestSchema, StuckOrderSchema } from './orders-ops.schema.js';
 
-// Development only for now: never registered in production (see the README's "Operação").
+// Development only for now: never registered in production (see docs/operacao.md).
 
 const TAGS = ['devtools'];
 const NOT_FOUND = problemResponse('Pedido inexistente (`ORDER_NOT_FOUND`)');

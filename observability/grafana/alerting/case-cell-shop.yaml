@@ -48,7 +48,7 @@ groups:
         labels: { severity: critical }
         annotations:
           summary: Um pedido esgotou a reconciliação sem resposta do ERP.
-          description: Confirme a nota no ERP e resolva o pedido, ou devolva-o à reconciliação (Operação no README).
+          description: Confirme a nota no ERP e resolva o pedido, ou devolva-o à reconciliação (docs/operacao.md).
         data:
           - refId: A
             relativeTimeRange: { from: 300, to: 0 }

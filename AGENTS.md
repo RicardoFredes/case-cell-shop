@@ -57,7 +57,7 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
 5. **Timeout não é falha.** Estado incerto vai para `RECONCILING`, nunca direto para `FAILED`.
 6. **Fluxo novo nasce observável:** log estruturado com `event` (e, depois do prompt de observabilidade,
    métrica e span). Os eventos em `ALERTABLE_LOG_EVENTS` (`src/shared/observability/log-events.ts`) são
-   contrato dos alertas: renomear exige atualizar a tabela de alertas do README e `BREAKING CHANGE` no commit.
+   contrato dos alertas: renomear exige atualizar a tabela de alertas de `docs/operacao.md` e `BREAKING CHANGE` no commit.
 7. **Mudança de comportamento vem com teste** no mesmo commit. Concorrência se testa com concorrência real.
 8. **Contrato primeiro:** toda rota é declarada com schema zod/OpenAPI, e todo erro sai como Problem Details (RFC 9457).
    Em `http/`, o schema do recurso, o contrato (`createRoute`) e o handler ficam em arquivos separados
@@ -71,7 +71,7 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
 - Dependências entram no passo que as usa (`pnpm add` junto do código), nunca antecipadas.
 - Para criar ou alterar endpoint, serviço, worker ou infraestrutura, siga a skill
   `.claude/skills/backend-feature/SKILL.md` (o checklist vale para qualquer agente).
-- Não invente requisito: na dúvida, pergunte. Simplificações de desafio vão documentadas no README.
+- Não invente requisito: na dúvida, pergunte. Simplificações de desafio vão documentadas no README (resumo) e em `docs/` (detalhe).
 - **Prompt primeiro:** todo passo começa por um prompt em `prompts/NN-assunto.md`, revisado e aprovado
   pelo autor antes de qualquer código. Execute só o escopo do prompt. `PROMPTS.md` é só o índice: ao
   avançar um passo, atualize o status, os commits e as observações (onde a IA errou ou foi corrigida).

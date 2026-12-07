@@ -1,6 +1,6 @@
 /**
  * Log events that alert monitors are built on (e.g. a Datadog Log Monitor on `@event:<name>`). Renaming one
- * silently breaks its alert: change it only together with the README's alert table, and say so in the
+ * silently breaks its alert: change it only together with the alert table in docs/operacao.md, and say so in the
  * commit (`BREAKING CHANGE`).
  */
 export const ALERTABLE_LOG_EVENTS = {
