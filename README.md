@@ -634,8 +634,11 @@ do processo.
 
 ```bash
 make up-obs                       # API + PostgreSQL + Redis + Jaeger
-# faça um checkout (http/orders-flow.http) e abra http://localhost:16686, serviço case-cell-shop
+# faça um checkout e abra http://localhost:16686, serviço case-cell-shop
 ```
+
+O roteiro completo, com checkouts de trace id fixo, a leitura do `/metrics` e um faturamento incerto
+resolvido pela reconciliação, está em [`http/observability.http`](http/observability.http).
 
 - **Um trace por compra, do checkout ao ERP:** o checkout grava o trace ativo no evento do outbox
   (`trace_context`), o relay o copia para a mensagem e o consumer abre o span `queue.process order.placed`

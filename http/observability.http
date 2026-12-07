@@ -1,0 +1,151 @@
+### Testes manuais da observabilidade: métricas (/metrics), traces (Jaeger) e logs com traceId
+#
+# Formato da extensão REST Client do VS Code (humao.rest-client): "Send Request" acima de cada bloco.
+# O fluxo do pedido em si está em orders-flow.http; aqui o foco é o que ele deixa medido e rastreado.
+#
+# Como subir (escolha um):
+#   - Tudo no Docker:  make up-obs   e, na primeira vez, make seed   (estoque de demonstração no PostgreSQL)
+#   - API local:       docker compose --profile observability up -d jaeger
+#                      OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 make dev
+# Jaeger: http://localhost:16686 (serviço case-cell-shop). Logs: make logs s=api (ou o terminal do make dev).
+#
+# Cada checkout manda um `traceparent` com um trace id fixo: cole o id em "Lookup by Trace ID" no Jaeger
+# para abrir o trace daquela compra, e procure o mesmo `traceId` nos logs.
+# As métricas são cumulativas desde o boot: compare os valores antes e depois de cada cenário.
+
+@baseUrl = http://localhost:3000
+@productId = produto_estoque_alto
+@priceCents = 4990
+
+
+##############################################################################################################
+# CENÁRIO 1: uma compra de ponta a ponta, num trace só
+# Trace id: 0b5e7a11ce00000000000000000000a1
+##############################################################################################################
+
+### 1.1 Checkout com traceparent: 202 com o pedido PENDING
+# @name compra
+POST {{baseUrl}}/checkout
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+traceparent: 00-0b5e7a11ce00000000000000000000a1-00f067aa0ba902b7-01
+
+{
+  "items": [{ "productId": "{{productId}}", "quantity": 1, "expectedUnitPriceCents": {{priceCents}} }]
+}
+
+### 1.2 Status após ~1 s: INVOICED
+GET {{baseUrl}}/orders/{{compra.response.body.$.data.orderId}}/status
+
+### 1.3 Métricas. Procure:
+###   checkout_results_total{outcome="placed"}
+###   orders_invoicing_outcomes_total{outcome="invoiced"}
+###   queue_messages_total{message_type="order.placed",outcome="processed"}
+###   erp_client_duration_count{erp_operation="createInvoice",outcome="success"}
+###   http_server_request_duration_count{...,http_route="/checkout",http_response_status_code="202"}
+###   outbox_events_pending 0
+### No Jaeger, o trace 0b5e7a11ce00000000000000000000a1 traz, numa linha só: POST /checkout,
+### checkout.place_order, erp.getProductsByIds, queue.process order.placed, orders.invoice e erp.createInvoice.
+### Nos logs, checkout.placed e order.invoiced trazem traceId 0b5e7a11ce00000000000000000000a1.
+GET {{baseUrl}}/metrics
+
+
+##############################################################################################################
+# CENÁRIO 2: cardinalidade sob controle
+# Ids diferentes e caminhos inexistentes não criam uma série por valor.
+##############################################################################################################
+
+### 2.1 Status de um pedido inexistente (404)
+GET {{baseUrl}}/orders/7c9e6679-7425-40de-944b-e07fc1f90ae7/status
+
+### 2.2 Status de outro pedido inexistente (404)
+GET {{baseUrl}}/orders/0f8fad5b-d9cb-469f-a165-70867728950e/status
+
+### 2.3 Caminho que nenhuma rota atende (404)
+GET {{baseUrl}}/nao-existe/abc
+
+### 2.4 Outro caminho que nenhuma rota atende (404)
+GET {{baseUrl}}/tambem-nao/xyz
+
+### 2.5 Métricas. Procure:
+###   uma série só com http_route="/orders/:orderId/status" e status 404 (contagem 2), sem os ids;
+###   uma série só com http_route="unmatched" (contagem 2), sem os caminhos;
+###   nenhuma série com http_route="/metrics" (o scrape não mede a si mesmo).
+GET {{baseUrl}}/metrics
+
+
+##############################################################################################################
+# CENÁRIO 3: desfechos de negócio no checkout
+# Cada recusa conta no seu outcome, sem criar pedido.
+##############################################################################################################
+
+### 3.1 Preço diferente do que o cliente viu: 409 PRICE_CHANGED
+POST {{baseUrl}}/checkout
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "items": [{ "productId": "{{productId}}", "quantity": 1, "expectedUnitPriceCents": 1 }]
+}
+
+### 3.2 Produto que não existe no ERP: 422 PRODUCT_NOT_FOUND
+POST {{baseUrl}}/checkout
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "items": [{ "productId": "produto_que_nao_existe", "quantity": 1, "expectedUnitPriceCents": {{priceCents}} }]
+}
+
+### 3.3 Métricas. Procure checkout_results_total com outcome="price_changed" e outcome="product_not_found".
+GET {{baseUrl}}/metrics
+
+
+##############################################################################################################
+# CENÁRIO 4: faturamento incerto e reconciliação
+# O ERP emite a nota, mas a resposta não chega: o worker espera o timeout (ERP_INVOICE_TIMEOUT_MS, 3 s) e
+# deixa o pedido em RECONCILING. A reconciliação encontra a nota no ERP e fecha o pedido como INVOICED.
+# Trace id: 0b5e7a11ce00000000000000000000a4
+# Termine com o 4.6, senão a falha fica ligada até reiniciar a API.
+##############################################################################################################
+
+### 4.1 Liga a falha: resposta do createInvoice perdida
+PUT {{baseUrl}}/devtools/erp/faults/scenarios/invoice-lost-response
+
+### 4.2 Checkout com traceparent
+# @name incerto
+POST {{baseUrl}}/checkout
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+traceparent: 00-0b5e7a11ce00000000000000000000a4-00f067aa0ba902b7-01
+
+{
+  "items": [{ "productId": "{{productId}}", "quantity": 1, "expectedUnitPriceCents": {{priceCents}} }]
+}
+
+### 4.3 Status após ~4 s: RECONCILING
+GET {{baseUrl}}/orders/{{incerto.response.body.$.data.orderId}}/status
+
+### 4.4 Métricas. Procure:
+###   orders_invoicing_outcomes_total{outcome="uncertain"}
+###   erp_client_duration_count{erp_operation="createInvoice",outcome="timeout"}
+###   orders_reconciling 1
+### No Jaeger, o trace 0b5e7a11ce00000000000000000000a4 mostra o erp.createInvoice em erro, com ~3 s.
+GET {{baseUrl}}/metrics
+
+### 4.5 Roda a reconciliação agora: { "invoiced": 1, ... } (a nota já existia no ERP)
+POST {{baseUrl}}/devtools/reconciliation/run
+
+### 4.6 Volta o ERP ao normal
+DELETE {{baseUrl}}/devtools/erp/faults
+
+### 4.7 Métricas. Procure:
+###   orders_reconciliation_outcomes_total{outcome="invoiced"}
+###   erp_client_duration_count{erp_operation="findInvoiceByOrderId",outcome="success"}
+###   orders_reconciling 0
+### No Jaeger, a reconciliação aparece como um trace próprio (orders.reconcile_cycle → orders.reconcile →
+### erp.findInvoiceByOrderId): ela roda fora da request do checkout.
+GET {{baseUrl}}/metrics
+
+### 4.8 Status: INVOICED
+GET {{baseUrl}}/orders/{{incerto.response.body.$.data.orderId}}/status
