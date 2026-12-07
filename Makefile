@@ -1,10 +1,11 @@
 # Shortcuts for the local Docker Compose environment. `make` with no target lists the commands.
 COMPOSE := docker compose
 OTLP_COLLECTOR := http://lgtm:4318
+RABBITMQ_URL_COMPOSE := amqp://guest:guest@rabbitmq:5672
 PNPM_VERSION := $(shell node -p "require('./package.json').packageManager.split('@')[1]" 2>/dev/null)
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev up up-obs db seed down clean logs ps psql redis redis-cli redis-keys redis-flush redis-get
+.PHONY: help install dev up up-obs up-queue rabbitmq db seed down clean logs ps psql redis redis-cli redis-keys redis-flush redis-get
 
 help: ## Lista os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-11s\033[0m %s\n", $$1, $$2}'
@@ -25,6 +26,9 @@ up: ## Sobe API + Postgres + Redis (com build da imagem)
 
 up-obs: ## Sobe API + Postgres + Redis + Grafana com métricas, logs e traces (http://localhost:3001)
 	OTEL_EXPORTER_OTLP_ENDPOINT=$(OTLP_COLLECTOR) $(COMPOSE) --profile observability up -d --build
+
+up-queue: ## Sobe API + worker + Postgres + Redis + RabbitMQ (UI em http://localhost:15672, guest/guest)
+	RABBITMQ_URL=$(RABBITMQ_URL_COMPOSE) $(COMPOSE) --profile queue up -d --build
 
 db: ## Sobe Postgres e Redis, para rodar `pnpm dev` na máquina
 	$(COMPOSE) up -d postgres redis
@@ -50,6 +54,9 @@ ps: ## Status dos containers
 
 psql: ## Abre o psql no Postgres do compose
 	$(COMPOSE) exec postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
+rabbitmq: ## Sobe só o RabbitMQ, para rodar `pnpm dev` e `pnpm worker` na máquina com RABBITMQ_URL
+	$(COMPOSE) up -d --wait rabbitmq
 
 redis: ## Sobe só o Redis (cache da vitrine) e espera ficar healthy
 	$(COMPOSE) up -d --wait redis

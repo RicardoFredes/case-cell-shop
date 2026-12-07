@@ -191,7 +191,11 @@ nunca perda.
   - healthcheck no `/health` da `WORKER_PORT`;
   - o mesmo bloco `logging` (`driver: json-file`) da `api`, para os logs do worker chegarem ao Loki da
     stack de observabilidade (passo 24);
-  - a seção "FUTURE SERVICES" vira "QUEUE".
+  - a seção "FUTURE SERVICES" vira "QUEUE";
+  - no `rabbitmq`, `hostname` fixo: o broker guarda os dados numa pasta com o nome do nó
+    (`rabbit@<hostname>`), e sem ele um container recriado sobe vazio e perde as mensagens duráveis;
+  - no `rabbitmq`, os plugins em `rabbitmq/enabled_plugins` (management, prometheus e shovel): o shovel
+    é o que faz o "Move messages" da UI, usado para devolver a parking queue à fila principal.
 - `Makefile`: `up-queue` (API + worker + PostgreSQL + Redis + RabbitMQ, com o `RABBITMQ_URL` da rede do
   compose) e `rabbitmq` (sobe só o broker, para rodar `pnpm dev` e `pnpm worker` na máquina).
 - `observability/prometheus.yaml`: o `/metrics` do worker (`worker:3002`) entra como target do scrape, ao

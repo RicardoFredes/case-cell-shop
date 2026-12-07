@@ -19,8 +19,9 @@ services:
       # Base URL: the SDK appends /v1/traces. Empty disables export (make up-obs points it at the lgtm Collector).
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       REDIS_URL: redis://redis:6379
-      # Variables already wired for the future services:
-      RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}@rabbitmq:5672
+      # Empty keeps the queue in memory, with the worker inside the API. `make up-queue` points it at the
+      # broker: the API then only publishes, and the `worker` service consumes.
+      RABBITMQ_URL: ${RABBITMQ_URL:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -94,10 +95,55 @@ services:
       - app-network
 
   # ==========================================
-  # FUTURE SERVICES (optional: --profile full)
+  # QUEUE (optional: --profile queue, or make up-queue)
   # ==========================================
+  # Same image as the API, another entrypoint: relay, consumer and reconciliation. Several replicas share the
+  # queue (docker compose up --scale worker=2). No host port: two replicas would clash on it.
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["node", "dist/worker.js"]
+    profiles: ["full", "queue"]
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      WORKER_PORT: 3002
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-app_db}
+      OTEL_SERVICE_NAME: case-cell-shop
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}@rabbitmq:5672
+    # The API applies the migrations: the worker starts only once it is healthy.
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3002/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    # Same as the API: the observability Collector ships these files to Loki.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    networks:
+      - app-network
+
+  # Plugins in rabbitmq/enabled_plugins: management (UI), prometheus (metrics on rabbitmq:15692 inside the
+  # network) and shovel, for the UI's "Move messages" from the parking queue back to the worker queue.
   rabbitmq:
     image: rabbitmq:4-management-alpine
+    # The data directory is named after the node (rabbit@<hostname>): without a fixed hostname, a recreated
+    # container starts an empty broker and the durable messages in the volume are lost.
+    hostname: rabbitmq
     profiles: ["full", "queue"]
     restart: unless-stopped
     ports:
@@ -108,6 +154,7 @@ services:
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-guest}
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
+      - ./rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
