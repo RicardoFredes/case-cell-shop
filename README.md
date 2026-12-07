@@ -33,6 +33,19 @@ curl localhost:3000/orders/<orderId>/status   # PENDING → INVOICED em menos de
 
 Também há roteiros prontos para o REST Client do VS Code em [`http/`](http/).
 
+## Arquitetura
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/RicardoFredes/diagrams/main/case-cell-shop/overview-friendly.svg"
+       alt="Visão geral em 8 passos: o cliente compra pela API, que usa Redis, PostgreSQL e o ERP; o worker fatura no ERP pela queue"
+       width="820">
+</p>
+
+Outras versões: [vertical, para celular](https://raw.githubusercontent.com/RicardoFredes/diagrams/main/case-cell-shop/overview.svg)
+e [arquitetura detalhada](https://raw.githubusercontent.com/RicardoFredes/diagrams/main/case-cell-shop/architecture.svg),
+com rotas, use cases, tabelas e fluxos de retry e reconciliação. O fonte dos diagramas (D2) fica em
+[RicardoFredes/diagrams](https://github.com/RicardoFredes/diagrams/tree/main/case-cell-shop).
+
 ## Stack
 
 | Peça | Por quê |
@@ -97,6 +110,8 @@ O Grafana local faz o papel do Datadog. Com `make up-all`, o painel **CaseCellSh
 mostra HTTP, checkout, hit ratio do cache, ERP, fila e reconciliação, e 8 alertas já vêm configurados.
 Abaixo, um deles completo; os outros estão em [operação](docs/operacao.md#alertas-sugeridos).
 
+![Painel CaseCellShop: requests, erros, latência, checkout por desfecho e cache da vitrine](docs/img/dashboard-visao-geral.png)
+
 **Alerta "Pedido sem desfecho"** (Log Monitor do Datadog):
 
 ```
@@ -108,11 +123,18 @@ o estoque. Este alerta só dispara no que sobra: o ERP não respondeu nem à con
 sistema não decide sozinho para não gerar nota duplicada nem cancelar uma venda faturada. O pedido fica
 `RECONCILING`, com o estoque reservado, até alguém conferir no ERP.
 
+No print abaixo, com o ERP perdendo 12% das respostas de faturamento, até 30 pedidos ficaram incertos ao
+mesmo tempo e a reconciliação zerou todos sozinha, sem disparar o alerta:
+
+![Faturamento incerto, reconciliação por desfecho e pedidos em RECONCILING voltando a zero](docs/img/dashboard-reconciliacao.png)
+
 **Runbook:**
 
 1. **Confirmar:** `GET /devtools/ops/orders/stuck` lista os pedidos parados.
 2. **Investigar:** no Grafana, Explore > Loki com `{service_name="case-cell-shop"} | orderId="<id>"`.
    O link **Trace** de uma linha abre o caminho inteiro, do checkout ao ERP.
+
+   ![Logs de um pedido no Loki: criado, recebido pelo worker, faturamento incerto e reconciliado](docs/img/runbook-logs-do-pedido.png)
 3. **Decidir, conforme o ERP:**
    - o ERP voltou: `POST /devtools/ops/orders/<id>/reconciliation/restart`. O job consulta a nota antes
      de faturar, então não fatura duas vezes;
@@ -127,15 +149,15 @@ Toda ação loga `ops.action` (`warn`) com a ação, o alvo e a nota. Os exemplo
 
 ## Uso de IA
 
-Construí o projeto com o Claude Code, em passos pequenos, e a decisão final sempre foi minha:
+Construí o projeto com o Claude Code de forma iterativa: cada passo só avança com a minha revisão e
+aprovação explícita.
 
-1. **Prompt primeiro:** cada passo começa por uma especificação em [`prompts/`](prompts/), com escopo, o
-   que fica de fora, testes e critérios de conclusão. A IA revisa e aponta riscos; eu aprovo antes de
-   qualquer código.
-2. **Testes antes do código:** a IA escreve os testes do passo comentados, eu reviso, e a implementação
-   vem em fatias, cada uma com seus testes descomentados e um commit atômico com tudo passando.
-3. **Guard-rails automáticos:** typecheck, lint e testes antes de todo commit. O lint também barra Hono e
-   Drizzle dentro dos casos de uso.
+1. **Prompt aprovado:** o passo começa por uma especificação em [`prompts/`](prompts/). A IA revisa e
+   aponta riscos; nenhum código sai antes de eu aprovar.
+2. **Testes aprovados:** a IA escreve os testes comentados; a implementação só começa depois da minha
+   revisão.
+3. **Commit a commit:** a implementação vem em fatias, cada uma num commit atômico com typecheck, lint e
+   testes passando. A IA para a cada commit para eu revisar.
 4. **Registro honesto:** o [PROMPTS.md](PROMPTS.md) lista os passos, os commits de cada um e onde a IA
    errou, foi corrigida ou mudou uma decisão.
 
