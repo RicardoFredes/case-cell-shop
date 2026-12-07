@@ -1,11 +1,13 @@
 import type { Infra } from '@/composition/infra.js';
 import type { UseCases } from '@/composition/use-cases.js';
 import type { Config } from '@/config.js';
+import { OutboxCleanup } from '@/infra/database/outbox-cleanup.js';
 import { OutboxRelay } from '@/infra/database/outbox-relay.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import {
   BackgroundWorker,
   orderPlacedWorker,
+  outboxCleanupWorker,
   outboxRelayWorker,
   productSyncWorker,
   reconciliationWorker,
@@ -19,6 +21,9 @@ type WorkerDeps = {
     | 'OUTBOX_POLL_INTERVAL_MS'
     | 'OUTBOX_BATCH_SIZE'
     | 'OUTBOX_PUBLISH_TIMEOUT_MS'
+    | 'OUTBOX_CLEANUP_INTERVAL_MS'
+    | 'OUTBOX_RETENTION_DAYS'
+    | 'OUTBOX_CLEANUP_BATCH_SIZE'
     | 'RECONCILIATION_INTERVAL_MS'
     | 'PRODUCT_SYNC_INTERVAL_MS'
   >;
@@ -43,6 +48,15 @@ export function startWorker({ infra, useCases, config, logger }: WorkerDeps): { 
         publishTimeoutMs: config.OUTBOX_PUBLISH_TIMEOUT_MS,
         tracer: infra.telemetry.tracer,
       }),
+    }),
+    outboxCleanupWorker({
+      cleanup: new OutboxCleanup({
+        db: infra.database.db,
+        logger,
+        retentionDays: config.OUTBOX_RETENTION_DAYS,
+        batchSize: config.OUTBOX_CLEANUP_BATCH_SIZE,
+      }),
+      intervalMs: config.OUTBOX_CLEANUP_INTERVAL_MS,
     }),
     reconciliationWorker({
       reconcileOrders: useCases.reconcileOrders,
