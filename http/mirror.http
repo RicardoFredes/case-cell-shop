@@ -1,8 +1,9 @@
 ### Testes manuais do espelho do ERP: saldo e preço mudam no ERP, o sync copia e o checkout lê o espelho
 #
 # Formato da extensão REST Client do VS Code (humao.rest-client): "Send Request" acima de cada bloco.
-# Suba com `make dev` ou `make up-lite` (worker dentro da API). Com RabbitMQ (`make up-all`), o PATCH do ERP
-# e o sync vão na porta do worker (3002).
+# Suba com `make dev` ou `make up-lite` (worker dentro da API). Com RabbitMQ no Docker (`make up-all`), o
+# PATCH do ERP e o sync vão no worker, que não publica porta: use `docker compose exec worker node -e
+# "fetch('http://127.0.0.1:3002/...')"`, como na preparação do `orders-flow.http`.
 
 @baseUrl = http://localhost:3000
 @productId = produto_estoque_alto

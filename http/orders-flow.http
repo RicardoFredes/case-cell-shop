@@ -4,11 +4,33 @@
 # As requisições com `# @name` guardam a resposta, e as seguintes leem o `orderId` dela; rode em ordem.
 #
 # Produto usado: `produto_estoque_alto` (R$ 49,90, 1000 unidades no estoque de demonstração).
-# Cada checkout reserva 3 unidades; acompanhe `availableQuantity` na vitrine.
+# Cada checkout reserva 3 unidades, e cada nota emitida baixa o saldo no ERP: depois de muitas rodadas (ou
+# de um `pnpm load:checkout`) o produto esgota e o checkout responde 409 OUT_OF_STOCK. Rode a preparação
+# abaixo para repor o saldo antes de começar.
 
 @baseUrl = http://localhost:3000
+# Processo que roda o worker. Com `make dev` ou `make up-lite` é a própria API. Com RabbitMQ no Docker
+# (`make up-queue`, `make up-all`) o worker fica em outro container, sem porta publicada: pule 0.1 e 0.2 e
+# rode os dois comandos do comentário logo abaixo.
+@workerUrl = {{baseUrl}}
 @productId = produto_estoque_alto
 @priceCents = 4990
+
+##############################################################################################################
+# PREPARAÇÃO: repor o saldo do produto
+# Com o worker em container próprio, no lugar de 0.1 e 0.2:
+#   docker compose exec worker node -e "fetch('http://127.0.0.1:3002/devtools/erp/products/produto_estoque_alto',{method:'PATCH',headers:{'content-type':'application/json'},body:'{\"stockOnHand\":1000}'})"
+#   docker compose exec worker node -e "fetch('http://127.0.0.1:3002/devtools/products/sync/run',{method:'POST'})"
+##############################################################################################################
+
+### 0.1 ERP: saldo de volta a 1000
+PATCH {{workerUrl}}/devtools/erp/products/{{productId}}
+Content-Type: application/json
+
+{ "stockOnHand": 1000 }
+
+### 0.2 Sync na hora: a loja passa a enxergar o saldo novo
+POST {{workerUrl}}/devtools/products/sync/run
 
 ### Saúde: banco e cache em `checks`
 GET {{baseUrl}}/ready
