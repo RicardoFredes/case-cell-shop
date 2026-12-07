@@ -62,8 +62,34 @@ Também há roteiros prontos para o REST Client do VS Code em [`http/`](http/).
   fila e ERP; um trace só do checkout até o ERP. Dashboard e alertas prontos.
   → [observabilidade](docs/observabilidade.md), [operação e runbook](docs/operacao.md)
 
-**Simplificações:** o ERP é um fake em memória, com falhas simuláveis pelas rotas `/devtools`. Não há
-autenticação, pagamento nem front-end.
+## Trade-offs, limitações e evoluções
+
+**Trade-offs aceitos:**
+
+| Escolha | Ganho | Custo |
+|---|---|---|
+| Vitrine com stale-while-revalidate | Latência baixa e ERP protegido; com o ERP fora, a vitrine segue no ar | Preço alterado leva até 10 s para aparecer; o checkout confirma no ERP e responde `409 PRICE_CHANGED` |
+| Checkout lê o preço direto do ERP | Ninguém paga um preço diferente sem saber | Com o ERP fora, o checkout responde `503`, mesmo com a vitrine funcionando |
+| Outbox na transação do pedido | Sem pedido nem mensagem fantasma | Entrega at-least-once: o consumer e o faturamento precisam ser idempotentes |
+| Timeout do ERP vira `RECONCILING` | Nunca cancela uma venda que pode ter sido faturada | O desfecho atrasa até a reconciliação; se o ERP fica fora por muito tempo, alguém resolve à mão |
+
+**Limitações:**
+- **Nota duplicada:** o ERP não deduplica pela referência externa. A janela de 30 s antes de reconciliar
+  reduz o risco, mas uma nota emitida pelo ERP depois disso ainda pode duplicar.
+- **Fila em memória** (`pnpm dev` e `make dev`): o worker roda dentro da API e uma mensagem publicada se
+  perde se o processo cair. Com RabbitMQ (`make up-all`), a fila é durável.
+- **Concorrência no PGlite:** ele atende uma conexão por vez. A prova real de concorrência roda em
+  PostgreSQL (`TEST_DATABASE_URL`).
+- **Simplificações do desafio:** o ERP é um fake em memória, com falhas simuláveis pelas rotas
+  `/devtools`. Não há autenticação, pagamento nem front-end. Sem login, a `Idempotency-Key` tem escopo
+  global e não expira, e as rotas de operação ficam em `/devtools`, sem trilha de auditoria por usuário.
+
+**Evoluções** (com rascunho de prompt, não implementadas; ver [PROMPTS.md](PROMPTS.md)):
+- **Sync do catálogo pelo `updatedAt` do ERP:** o cache seria atualizado só quando algo muda, com TTL
+  longo, em vez de a vitrine consultar o ERP a cada 10 s por página.
+- **Papéis do worker:** relay e consumer em serviços separados no compose, escalando só o faturamento.
+- **Médio prazo:** catálogo e preço sincronizados no PostgreSQL da loja, para o checkout ler preço e
+  reservar estoque na mesma transação, sem depender do ERP.
 
 ## Dashboard, alerta e runbook
 
