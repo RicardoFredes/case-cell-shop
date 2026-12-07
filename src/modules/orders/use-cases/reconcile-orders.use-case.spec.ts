@@ -239,6 +239,42 @@ describe('ReconcileOrdersUseCase', () => {
       expect(summary.reinvoiced).toBe(1);
     });
 
+    it('does not report the order as invoiced when the invoice it found changed nothing in the order', async () => {
+      // Arrange
+      const { sut, findInvoiceByOrderId, resolveInvoiced, lines, metric } = makeSut();
+      findInvoiceByOrderId.mockResolvedValue({ invoiceId: 'nf-existente' });
+      resolveInvoiced.mockResolvedValue(false);
+
+      // Act
+      const summary = await sut.runOnce();
+
+      // Assert
+      expect(summary.invoiced).toBe(0);
+      expect(lines).not.toContainEqual(expect.objectContaining({ event: 'order.reconciled' }));
+      expect(await metric('orders_reconciliation_outcomes_total', { outcome: 'invoiced' })).toBeUndefined();
+    });
+
+    it('flags the invoice it just issued for an order another flow had already settled', async () => {
+      // Arrange
+      const { sut, resolveInvoiced, lines } = makeSut();
+      resolveInvoiced.mockResolvedValue(false);
+
+      // Act
+      const summary = await sut.runOnce();
+
+      // Assert: the ERP now holds an invoice (and a stock decrease) the order does not point to.
+      expect(summary.reinvoiced).toBe(0);
+      expect(lines).toContainEqual(
+        expect.objectContaining({
+          level: 'error',
+          event: 'reconciliation.duplicate_invoice',
+          orderId: ORDER_ID,
+          invoiceId: 'nf-nova',
+        }),
+      );
+      expect(lines).not.toContainEqual(expect.objectContaining({ event: 'order.reconciled' }));
+    });
+
     it('does not call the ERP to invoice when the order is no longer uncertain', async () => {
       // Arrange
       const { sut, reclaimInvoicing, createInvoice } = makeSut();

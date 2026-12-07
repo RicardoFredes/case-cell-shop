@@ -158,15 +158,17 @@ export class ReconcileOrdersUseCase {
       return this.retryLater(candidate, attempt, 'lookup', err);
     }
 
+    // Every transition below is conditional: `false` means someone else settled the order meanwhile, so
+    // this cycle changed nothing and reports nothing.
     if (found) {
-      await orders.resolveInvoiced(orderId, found.invoiceId);
+      if (!(await orders.resolveInvoiced(orderId, found.invoiceId))) return 'skipped';
       this.logReconciled(orderId, attempt, 'found_invoice', { invoiceId: found.invoiceId });
       return 'invoiced';
     }
 
     // The ERP confirmed there is no invoice: failing now returns the stock without risking a billed order.
     if (attempt >= maxAttempts) {
-      await orders.resolveFailed(orderId, REASON_EXHAUSTED);
+      if (!(await orders.resolveFailed(orderId, REASON_EXHAUSTED))) return 'skipped';
       this.logReconciled(orderId, attempt, 'failed', { reason: REASON_EXHAUSTED });
       return 'failed';
     }
@@ -175,7 +177,7 @@ export class ReconcileOrdersUseCase {
   }
 
   private async invoiceAgain(candidate: ReconciliationCandidate, attempt: number): Promise<Outcome> {
-    const { orders, erp, invoiceTimeoutMs } = this.deps;
+    const { orders, erp, invoiceTimeoutMs, logger } = this.deps;
     const { orderId, items, totalCents, currency } = candidate;
 
     // Committed before the call: if this process dies mid-call, the next cycle waits the settle window
@@ -187,12 +189,19 @@ export class ReconcileOrdersUseCase {
         (signal) => erp.createInvoice({ orderId, items, totalCents, currency }, { signal }),
         { ms: invoiceTimeoutMs, operation: 'erp.createInvoice' },
       );
-      await orders.resolveInvoiced(orderId, invoiceId);
+      if (!(await orders.resolveInvoiced(orderId, invoiceId))) {
+        // The ERP now holds an invoice the order does not point to: only a person can cancel it there.
+        logger.error(
+          { event: 'reconciliation.duplicate_invoice', orderId, invoiceId, attempt },
+          'nota emitida para um pedido que outro fluxo já tinha resolvido; cancelar a nota no ERP',
+        );
+        return 'skipped';
+      }
       this.logReconciled(orderId, attempt, 'reinvoiced', { invoiceId });
       return 'reinvoiced';
     } catch (err) {
       if (err instanceof ErpInvoiceRejectedError) {
-        await orders.resolveFailed(orderId, err.reason);
+        if (!(await orders.resolveFailed(orderId, err.reason))) return 'skipped';
         this.logReconciled(orderId, attempt, 'failed', { reason: err.reason, erpMessage: err.erpMessage });
         return 'failed';
       }
