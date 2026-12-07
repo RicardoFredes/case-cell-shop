@@ -1,9 +1,17 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { registerErpDevtoolsRoutes } from './infra/erp/http/erp-faults.routes.js';
 import { registerErpHeldCallsRoutes } from './infra/erp/http/erp-held-calls.routes.js';
+import {
+  type ErpProductsRoutesDeps,
+  registerErpProductsRoutes,
+} from './infra/erp/http/erp-products.routes.js';
 import type { ErpFaultSettings, ErpHeldCalls } from './infra/erp/index.js';
 import type { Logger } from './infra/telemetry/logger.js';
 import type { Telemetry } from './infra/telemetry/telemetry.js';
+import {
+  type InventoryDevtoolsRoutesDeps,
+  registerInventoryDevtoolsRoutes,
+} from './modules/inventory/index.js';
 import { type HealthDeps, registerHealthRoutes } from './shared/http/health.routes.js';
 import { registerMetricsRoutes } from './shared/http/metrics.routes.js';
 import { globalErrorHandler, notFoundHandler } from './shared/http/middlewares/error-handler.js';
@@ -20,13 +28,17 @@ export type WorkerAppDeps = {
   devtools: boolean;
   erpFaults?: ErpFaultSettings;
   erpHeldCalls?: ErpHeldCalls;
+  /** The simulated ERP itself, changed by a devtools route; absent in production. */
+  erpProducts?: ErpProductsRoutesDeps['products'];
+  /** Runs a product sync cycle from a devtools route. */
+  syncProducts?: InventoryDevtoolsRoutesDeps['syncProducts'];
   telemetry: Pick<Telemetry, 'collectMetrics'>;
 };
 
 /**
  * HTTP of the worker process: no public route, only what the infrastructure and development need. The ERP
- * devtools live here because the simulated ERP faults only affect the process that makes the calls, and
- * invoicing and reconciliation run in this one.
+ * devtools live here because the simulated ERP only exists inside the process that makes the calls, and
+ * invoicing, reconciliation and the product sync run in this one.
  */
 export function createWorkerApp({
   logger,
@@ -36,6 +48,8 @@ export function createWorkerApp({
   devtools,
   erpFaults,
   erpHeldCalls,
+  erpProducts,
+  syncProducts,
   telemetry,
 }: WorkerAppDeps) {
   const app = new OpenAPIHono({ defaultHook: validationHook });
@@ -50,6 +64,8 @@ export function createWorkerApp({
   if (devtools) {
     if (erpFaults) registerErpDevtoolsRoutes(app, { faults: erpFaults });
     if (erpHeldCalls) registerErpHeldCallsRoutes(app, { heldCalls: erpHeldCalls });
+    if (erpProducts) registerErpProductsRoutes(app, { products: erpProducts });
+    if (syncProducts) registerInventoryDevtoolsRoutes(app, { syncProducts });
   }
 
   return app;

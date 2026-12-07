@@ -29,6 +29,9 @@ const app = createApp({
   devtools: config.NODE_ENV !== 'production',
   erpFaults: infra.erpFaults,
   erpHeldCalls: infra.erpHeldCalls,
+  erpProducts: infra.erpProducts,
+  // With RabbitMQ the sync runs in src/worker.ts, against that process's simulated ERP.
+  syncProducts: infra.queueDriver === 'memory' ? useCases.syncProducts : undefined,
   telemetry: infra.telemetry,
   useCases,
 });

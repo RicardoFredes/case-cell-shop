@@ -109,6 +109,9 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     devtools: merged.devtools,
     erpFaults: merged.erpFaults,
     erpHeldCalls: merged.erpHeldCalls,
+    // Only when the ERP is the fake itself: a decorator or a double has no product to change.
+    erpProducts: merged.erp instanceof FakeErpService ? merged.erp : undefined,
+    syncProducts: useCases.syncProducts,
     telemetry: merged.telemetry,
     useCases,
   });

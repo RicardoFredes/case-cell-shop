@@ -37,6 +37,8 @@ const app = createWorkerApp({
   devtools: config.NODE_ENV !== 'production',
   erpFaults: infra.erpFaults,
   erpHeldCalls: infra.erpHeldCalls,
+  erpProducts: infra.erpProducts,
+  syncProducts: useCases.syncProducts,
   telemetry: infra.telemetry,
 });
 

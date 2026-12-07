@@ -30,6 +30,8 @@ export type Infra = {
   erpFaults?: ErpFaultSettings;
   /** ERP calls held until someone picks their outcome by hand; only outside production, like `erpFaults`. */
   erpHeldCalls?: ErpHeldCalls;
+  /** The simulated ERP itself, for the devtools route that changes a product; only outside production. */
+  erpProducts?: FakeErpService;
   /**
    * Carries outbox events to the worker. In memory the worker must run in the API process; with RabbitMQ it
    * runs in its own (src/worker.ts), and the API only publishes.
@@ -84,7 +86,7 @@ export async function createInfra(
 
   const { cache: catalogCache, health: cacheHealth } = createCatalogCache(config, logger, resources);
 
-  const { erp, erpFaults, erpHeldCalls } = createErp(config, logger, telemetry);
+  const { erp, erpFaults, erpHeldCalls, erpProducts } = createErp(config, logger, telemetry);
 
   // Created last so it closes first: the worker finishes its messages while database and cache are open.
   const { queue, queueDriver, queueHealth } = createQueue(config, logger, telemetry, database);
@@ -98,6 +100,7 @@ export async function createInfra(
     erp,
     erpFaults,
     erpHeldCalls,
+    erpProducts,
     queue,
     queueDriver,
     queueHealth,
@@ -158,7 +161,7 @@ function createErp(
   config: Config,
   logger: Logger,
   { meter, tracer }: Telemetry,
-): Pick<Infra, 'erp' | 'erpFaults' | 'erpHeldCalls'> {
+): Pick<Infra, 'erp' | 'erpFaults' | 'erpHeldCalls' | 'erpProducts'> {
   const fake = new FakeErpService();
   // Outermost, so simulated faults and held calls are measured like real ones.
   const observed = (inner: ErpService) => new ObservedErpService({ inner, meter, tracer });
@@ -173,6 +176,7 @@ function createErp(
     ),
     erpFaults,
     erpHeldCalls,
+    erpProducts: fake,
   };
 }
 

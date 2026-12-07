@@ -3,9 +3,17 @@ import { Scalar } from '@scalar/hono-api-reference';
 import type { UseCases } from './composition/use-cases.js';
 import { registerErpDevtoolsRoutes } from './infra/erp/http/erp-faults.routes.js';
 import { registerErpHeldCallsRoutes } from './infra/erp/http/erp-held-calls.routes.js';
+import {
+  type ErpProductsRoutesDeps,
+  registerErpProductsRoutes,
+} from './infra/erp/http/erp-products.routes.js';
 import type { ErpFaultSettings, ErpHeldCalls } from './infra/erp/index.js';
 import type { Logger } from './infra/telemetry/logger.js';
 import type { Telemetry } from './infra/telemetry/telemetry.js';
+import {
+  type InventoryDevtoolsRoutesDeps,
+  registerInventoryDevtoolsRoutes,
+} from './modules/inventory/index.js';
 import { registerOperationsRoutes } from './modules/operations/index.js';
 import {
   registerOrderDevtoolsRoutes,
@@ -38,6 +46,10 @@ export type AppDeps = {
   erpFaults?: ErpFaultSettings;
   /** ERP calls held for a manual outcome, controlled by a devtools route; absent like `erpFaults`. */
   erpHeldCalls?: ErpHeldCalls;
+  /** The simulated ERP itself, changed by a devtools route; absent in production. */
+  erpProducts?: ErpProductsRoutesDeps['products'];
+  /** Runs a product sync cycle from a devtools route; only in the process that runs the worker. */
+  syncProducts?: InventoryDevtoolsRoutesDeps['syncProducts'];
   /** HTTP spans and metrics, and the `/metrics` scrape. */
   telemetry: Pick<Telemetry, 'serviceName' | 'meterProvider' | 'tracerProvider' | 'collectMetrics'>;
   useCases: UseCases;
@@ -52,6 +64,8 @@ export function createApp({
   devtools,
   erpFaults,
   erpHeldCalls,
+  erpProducts,
+  syncProducts,
   telemetry,
   useCases,
 }: AppDeps) {
@@ -86,6 +100,8 @@ export function createApp({
     });
     if (erpFaults) registerErpDevtoolsRoutes(app, { faults: erpFaults });
     if (erpHeldCalls) registerErpHeldCallsRoutes(app, { heldCalls: erpHeldCalls });
+    if (erpProducts) registerErpProductsRoutes(app, { products: erpProducts });
+    if (syncProducts) registerInventoryDevtoolsRoutes(app, { syncProducts });
     registerOperationsRoutes(app, useCases.operations);
     registerOrderOpsRoutes(app, useCases.orderOps);
   }

@@ -34,6 +34,8 @@ export function createTestClient(app: App) {
       send<TBody>('POST', path, { ...options, body }),
     put: <TBody = unknown>(path: string, body: unknown, options?: RequestOptions) =>
       send<TBody>('PUT', path, { ...options, body }),
+    patch: <TBody = unknown>(path: string, body: unknown, options?: RequestOptions) =>
+      send<TBody>('PATCH', path, { ...options, body }),
     delete: <TBody = unknown>(path: string, options?: RequestOptions) => send<TBody>('DELETE', path, options),
     /** CORS preflight. */
     options: <TBody = unknown>(path: string, options?: RequestOptions) =>

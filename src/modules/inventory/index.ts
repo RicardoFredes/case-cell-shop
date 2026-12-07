@@ -2,6 +2,10 @@
 // (a documented exception to the module boundary).
 export { productStock, productSyncState, sellableStock } from './database/stock.schema.js';
 export { buildStockSeed, type StockSeedEntry, seedStock } from './database/stock.seed.js';
+export {
+  type InventoryDevtoolsRoutesDeps,
+  registerInventoryDevtoolsRoutes,
+} from './http/inventory.routes.js';
 export { DrizzleStockRepository } from './repositories/drizzle-stock.repository.js';
 export type {
   AppliedErpProducts,
