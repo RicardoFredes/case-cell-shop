@@ -61,8 +61,10 @@ negócio), com `http/`, `use-cases/` e `repositories/`.
   `QUEUE_UNAVAILABLE`). Linha já resolvida: `409` `DEAD_LETTER_ALREADY_RESOLVED`. Inexistente: `404`
   `DEAD_LETTER_NOT_FOUND`.
 - `POST /devtools/ops/dead-letters/reprocess` com `{ type?, reason?, limit }` (`limit` de 1 a 100):
-  reprocessa em lote as pendentes do filtro, mais antigas primeiro, com `FOR UPDATE SKIP LOCKED`; responde
-  `{ reprocessed, failed }`. Uma falha ao publicar não interrompe o lote: aquela linha fica pendente.
+  busca os ids pendentes do filtro, mais antigos primeiro, e reprocessa cada um como o reprocesso individual,
+  numa transação própria; responde `{ reprocessed, failed }`. Uma falha ao publicar não interrompe o lote:
+  aquela linha fica pendente. Dois lotes simultâneos disputam a mesma linha pelo `FOR UPDATE`: o segundo
+  espera, vê a linha resolvida e a pula, sem contar como falha.
 - `POST /devtools/ops/dead-letters/{id}/discard` com `{ note }` (obrigatória): marca `discarded`. Para
   mensagens que reprocessar não conserta (payload inválido).
 - Reprocessar não muda o `id` da mensagem: o consumer deduplica por ele. Se a mensagem voltar a falhar, cai
