@@ -4,10 +4,11 @@ import type { Config } from '@/config.js';
 import { OutboxRelay } from '@/infra/database/outbox-relay.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import {
-  startOrderPlacedWorker,
-  startOutboxRelayWorker,
-  startProductSyncWorker,
-  startReconciliationWorker,
+  type BackgroundWorker,
+  createOrderPlacedWorker,
+  createOutboxRelayWorker,
+  createProductSyncWorker,
+  createReconciliationWorker,
 } from '@/workers/index.js';
 
 type WorkerDeps = {
@@ -25,41 +26,41 @@ type WorkerDeps = {
 };
 
 /**
- * Asynchronous side of the service: starts every worker of `src/workers/` and stops them together. Each
- * worker file is only the trigger (queue or timer) that calls a use case.
+ * Asynchronous side of the service. The list below is the registry: a worker runs only if it is here. Each
+ * one is a `BackgroundWorker`, so all of them start, stop and report in the logs the same way.
  */
 export function startWorker({ infra, useCases, config, logger }: WorkerDeps): { stop(): Promise<void> } {
-  startOrderPlacedWorker({ queue: infra.queue, handleOrderPlaced: useCases.handleOrderPlaced });
-
-  const relay = startOutboxRelayWorker({
-    relay: new OutboxRelay({
-      db: infra.database.db,
-      queue: infra.queue,
+  const workers: BackgroundWorker[] = [
+    createOrderPlacedWorker({ queue: infra.queue, handleOrderPlaced: useCases.handleOrderPlaced, logger }),
+    createOutboxRelayWorker({
+      relay: new OutboxRelay({
+        db: infra.database.db,
+        queue: infra.queue,
+        logger,
+        batchSize: config.OUTBOX_BATCH_SIZE,
+        pollIntervalMs: config.OUTBOX_POLL_INTERVAL_MS,
+        publishTimeoutMs: config.OUTBOX_PUBLISH_TIMEOUT_MS,
+        tracer: infra.telemetry.tracer,
+      }),
       logger,
-      batchSize: config.OUTBOX_BATCH_SIZE,
-      pollIntervalMs: config.OUTBOX_POLL_INTERVAL_MS,
-      publishTimeoutMs: config.OUTBOX_PUBLISH_TIMEOUT_MS,
-      tracer: infra.telemetry.tracer,
     }),
-  });
-  const reconciliation = startReconciliationWorker({
-    reconcileOrders: useCases.reconcileOrders,
-    intervalMs: config.RECONCILIATION_INTERVAL_MS,
-    logger,
-  });
-  const productSync = startProductSyncWorker({
-    syncProducts: useCases.syncProducts,
-    intervalMs: config.PRODUCT_SYNC_INTERVAL_MS,
-    logger,
-  });
-  logger.info(
-    { event: 'worker.started' },
-    'worker iniciado: relay do outbox, consumer da queue, reconciliação e sync de produtos',
-  );
+    createReconciliationWorker({
+      reconcileOrders: useCases.reconcileOrders,
+      intervalMs: config.RECONCILIATION_INTERVAL_MS,
+      logger,
+    }),
+    createProductSyncWorker({
+      syncProducts: useCases.syncProducts,
+      intervalMs: config.PRODUCT_SYNC_INTERVAL_MS,
+      logger,
+    }),
+  ];
+
+  for (const worker of workers) worker.start();
 
   return {
     stop: async () => {
-      await Promise.all([relay.stop(), reconciliation.stop(), productSync.stop()]);
+      await Promise.all(workers.map((worker) => worker.stop()));
     },
   };
 }

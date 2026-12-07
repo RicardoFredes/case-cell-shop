@@ -1,4 +1,5 @@
-export { startOrderPlacedWorker } from './order-placed.worker.js';
-export { startOutboxRelayWorker } from './outbox-relay.worker.js';
-export { startProductSyncWorker } from './product-sync.worker.js';
-export { startReconciliationWorker } from './reconciliation.worker.js';
+export { BackgroundWorker, type WorkerTrigger } from './background-worker.js';
+export { createOrderPlacedWorker } from './order-placed.worker.js';
+export { createOutboxRelayWorker } from './outbox-relay.worker.js';
+export { createProductSyncWorker } from './product-sync.worker.js';
+export { createReconciliationWorker } from './reconciliation.worker.js';

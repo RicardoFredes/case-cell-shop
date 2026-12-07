@@ -31,9 +31,21 @@ POST /checkout ──(mesma transação)──▶ outbox_events ──relay─�
 
 ## Onde fica cada worker
 
-Tudo que roda em background tem um arquivo em `src/workers/`. O arquivo é só o gatilho (queue ou timer) e
-chama o use case do módulo dono da regra; `src/composition/worker.ts` liga os quatro e os para juntos no
-shutdown.
+Tudo que roda em background tem um arquivo em `src/workers/`, que cria um `BackgroundWorker` com nome,
+logger e gatilho (queue ou timer) e chama o use case do módulo dono da regra. A lista em
+`src/composition/worker.ts` é o registro: o que está nela é iniciado e parado junto no shutdown.
+
+O `BackgroundWorker` faz os logs operacionais de todos, com o campo `worker`:
+
+| Log | Nível | Quando |
+|---|---|---|
+| `worker.started` / `worker.stopped` | `info` | Na partida e no shutdown, um por worker |
+| `worker.cycle_completed` | `debug` | Ciclo de um worker de timer terminou, com `durationMs` |
+| `worker.cycle_overrun` | `warn` | O ciclo demorou mais que o intervalo: os ciclos não se sobrepõem, então o worker está atrasando |
+| `worker.cycle_failed` | `error` | O ciclo lançou erro (por exemplo, banco fora); o próximo roda normalmente |
+
+Mensagem que falha no worker de queue não é logada por ele: quem loga o retry e a DLQ é a queue. O que
+cada ciclo decidiu (pedido reconciliado, produto sincronizado) é log do use case.
 
 | Worker | Arquivo | Gatilho | Chama |
 |---|---|---|---|

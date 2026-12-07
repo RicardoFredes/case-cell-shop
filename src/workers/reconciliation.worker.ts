@@ -1,6 +1,6 @@
 import type { Logger } from '@/infra/telemetry/logger.js';
 import type { ReconcileOrdersUseCase } from '@/modules/orders/index.js';
-import { PeriodicTask } from '@/shared/async/periodic-task.js';
+import { BackgroundWorker } from './background-worker.js';
 
 type ReconciliationWorkerDeps = {
   reconcileOrders: Pick<ReconcileOrdersUseCase, 'runOnce'>;
@@ -9,17 +9,14 @@ type ReconciliationWorkerDeps = {
 };
 
 /** Settles, every interval, the orders whose invoice outcome is unknown. */
-export function startReconciliationWorker({
+export function createReconciliationWorker({
   reconcileOrders,
   intervalMs,
   logger,
-}: ReconciliationWorkerDeps): Pick<PeriodicTask, 'stop'> {
-  const task = new PeriodicTask({
+}: ReconciliationWorkerDeps) {
+  return new BackgroundWorker({
     name: 'reconciliation',
-    intervalMs,
-    run: () => reconcileOrders.runOnce(),
     logger,
+    trigger: { type: 'interval', intervalMs, run: () => reconcileOrders.runOnce() },
   });
-  task.start();
-  return task;
 }

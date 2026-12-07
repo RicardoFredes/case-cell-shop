@@ -1,6 +1,6 @@
 import type { Logger } from '@/infra/telemetry/logger.js';
 import type { SyncProductsUseCase } from '@/modules/inventory/index.js';
-import { PeriodicTask } from '@/shared/async/periodic-task.js';
+import { BackgroundWorker } from './background-worker.js';
 
 type ProductSyncWorkerDeps = {
   syncProducts: Pick<SyncProductsUseCase, 'runOnce'>;
@@ -12,17 +12,10 @@ type ProductSyncWorkerDeps = {
  * Copies, every interval, the stock and price the ERP changed into the store's mirror. The first cycle runs
  * at once: checkout only sells after a sync succeeded.
  */
-export function startProductSyncWorker({
-  syncProducts,
-  intervalMs,
-  logger,
-}: ProductSyncWorkerDeps): Pick<PeriodicTask, 'stop'> {
-  const task = new PeriodicTask({
+export function createProductSyncWorker({ syncProducts, intervalMs, logger }: ProductSyncWorkerDeps) {
+  return new BackgroundWorker({
     name: 'product-sync',
-    intervalMs,
-    run: () => syncProducts.runOnce(),
     logger,
+    trigger: { type: 'interval', intervalMs, run: () => syncProducts.runOnce() },
   });
-  task.start();
-  return task;
 }

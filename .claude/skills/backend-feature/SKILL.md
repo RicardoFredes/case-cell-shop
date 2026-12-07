@@ -73,10 +73,14 @@ com commit atômico.
       implementação. Injeção (`deps`) é só para comportamento (casos de uso).
 - [ ] Rota fina: valida, chama o caso de uso, mapeia o resultado. Erro sai pelo error handler global.
 - [ ] Worker: valida a mensagem com zod, restaura `correlationId` e é idempotente.
-- [ ] Worker ou job novo: um arquivo `src/workers/<nome>.worker.ts` com `start<Nome>Worker(deps)`, exportado
-      no `src/workers/index.ts`. Ele é só o gatilho: registra o consumer na queue ou cria o `PeriodicTask`
-      e chama o caso de uso, que recebe pronto. Sem regra, sem Hono, sem Drizzle e sem `new` de repositório
-      ou caso de uso (o `pnpm lint` barra os imports). Devolve o que tem `stop()`, para o shutdown.
+- [ ] Worker ou job novo: um arquivo `src/workers/<nome>.worker.ts` com `create<Nome>Worker(deps)`, exportado
+      no `src/workers/index.ts`, que devolve um `new BackgroundWorker({ name, logger, trigger })`. O `trigger`
+      é `interval` (timer, chama `run`), `queue` (consumer, chama `handle`) ou `loop` (laço que já se
+      controla), e aponta para o caso de uso, recebido pronto. Sem regra, sem Hono, sem Drizzle e sem `new`
+      de repositório ou caso de uso (o `pnpm lint` barra os imports).
+- [ ] Não logue início, falha de ciclo nem parada no worker: o `BackgroundWorker` já loga `worker.started`,
+      `worker.cycle_failed` (`error`), `worker.cycle_overrun` (`warn`), `worker.cycle_completed` (`debug`)
+      e `worker.stopped`, com o campo `worker`. O que o ciclo decidiu é log do caso de uso.
 
 ## 5. Montagem (`src/composition/`, `app.ts`, `server.ts`, `config.ts`)
 
@@ -87,8 +91,9 @@ com commit atômico.
       registre o `close` na lista de recursos, para o graceful shutdown fechar.
 - [ ] Rota nova: só o `register<Módulo>Routes` no `app.ts`, que recebe `useCases` prontos (o lint
       barra `new` de repositório ou caso de uso ali).
-- [ ] Worker novo: chame o `start<Nome>Worker` no `startWorker` (`composition/worker.ts`), que passa o
-      caso de uso e a config, e inclua o `stop()` dele no shutdown.
+- [ ] Worker novo: acrescente o `create<Nome>Worker(...)` na lista do `startWorker`
+      (`composition/worker.ts`), que é o registro: ele dá `start()` em todos e chama o `stop()` de cada
+      um no shutdown.
 - [ ] Config nova só em `config.ts` + `.env.example`.
 
 ## 6. Testes
