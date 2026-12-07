@@ -2,6 +2,7 @@
 
 Índice dos prompts usados com o Claude Code para construir este projeto. Cada prompt fica em um arquivo
 próprio em [`prompts/`](prompts/), escrito e revisado por mim antes de qualquer código.
+A ordem dos passos e as decisões de base estão no [roteiro](prompts/00-roteiro.md).
 
 ## Como trabalhei com a IA
 
@@ -16,6 +17,7 @@ próprio em [`prompts/`](prompts/), escrito e revisado por mim antes de qualquer
 
 | # | Prompt | Status | Commits | Observações |
 |---|---|---|---|---|
+| 00 | [Roteiro](prompts/00-roteiro.md) | Referência | | Ordem dos passos, regra de contrato + injeção, origem de cada dado e decisões de base. Revisado ao longo do trabalho: o cache Redis subiu para logo depois do cache resiliente (12) e o passo 23 entrou como opcional depois da discussão de preço no checkout (10). |
 | 01 | [Setup inicial e arquitetura base](prompts/01-setup.md) | Em andamento (falta a estrutura vazia de `src/modules/`) | `7fed929` `53ed60b` `0250361` `84f9f3d` `04e7ea3` `c768890` `e8afa71` `2227af4` `a8400bf` `54d6734` `c0e2306` | A IA apontou que SQLite nos testes exigiria dois schemas Drizzle; troquei por PGlite. Depois a própria IA corrigiu a afirmação de que o PGlite reproduz concorrência (ele atende uma conexão por vez): testes de concorrência também rodam em PostgreSQL real. A IA achou o endpoint OTLP duplicado (`/v1/traces/v1/traces`) no compose. OpenTelemetry e EventBus saíram para prompts próprios para fechar o core primeiro. Adicionei a seção "Fronteiras e Acoplamento" depois de questionar o acoplamento com Hono e Drizzle. |
 | 02 | [Infraestrutura de banco de dados](prompts/02-banco.md) | Concluído | `700547a` `47f2ddc` `537002e` | `/ready` (readiness) separado do `/health` (liveness) por sugestão da IA. Acrescentei `db:studio`. A primeira versão do cliente usava cast para chamar o migrator de cada driver e o typecheck barrou; a IA trocou por um migrator amarrado à instância concreta, sem cast. Os mesmos testes rodam em PGlite e, com `TEST_DATABASE_URL`, em PostgreSQL real. |
 | 03 | [Contratos de resposta HTTP](prompts/03-contratos-api.md) | Concluído | `43efa42` `04cae6d` | A IA apontou a falta do `202 Accepted` (exigido pelo desafio) e o `type` fixo, que contraria a RFC 9457. Decidi: sem `/v1`, `data` sempre objeto (`data.items` em listas), `/health` sem envelope e `correlationId` caindo no `trace_id` do OpenTelemetry. Títulos dos problemas em inglês como padrão (o `detail` segue em português). O Hono só sinaliza JSON malformado pela mensagem da `HTTPException`, então o mapeamento para `MALFORMED_JSON` depende desse texto (isolado numa constante e coberto por teste). |
