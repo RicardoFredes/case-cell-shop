@@ -14,6 +14,7 @@ export const seedProduct = (index: number): ErpProduct => {
  */
 export const makeErpDouble = (overrides: Partial<ErpService> = {}): ErpService => ({
   listProducts: async () => ({ items: [], totalItems: 0 }),
+  listProductsUpdatedSince: async () => [],
   getProductsByIds: async () => [],
   createInvoice: async () => ({ invoiceId: randomUUID() }),
   findInvoiceByOrderId: async () => null,

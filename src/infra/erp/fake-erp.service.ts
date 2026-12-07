@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { CATALOG_SEED } from './catalog.seed.js';
-import type { ErpCallOptions, ErpInvoice, ErpInvoiceRequest, ErpProduct, ErpService } from './erp.service.js';
+import type {
+  ErpCallOptions,
+  ErpInvoice,
+  ErpInvoiceRequest,
+  ErpProduct,
+  ErpService,
+  ErpUpdatedSinceQuery,
+} from './erp.service.js';
 import { type ErpInvoiceResponse, translateInvoiceResponse } from './erp-invoice.translator.js';
 
 /** What a test may change on a product; `id` is fixed and `updatedAt` is computed. */
@@ -44,6 +51,24 @@ export class FakeErpService implements ErpService {
     };
   }
 
+  async listProductsUpdatedSince({ since, afterId, limit }: ErpUpdatedSinceQuery, options?: ErpCallOptions) {
+    options?.signal?.throwIfAborted();
+    const sinceMs = since === null ? null : Date.parse(since);
+    return [...this.products.values()]
+      .filter((product) => {
+        if (sinceMs === null) return true;
+        const updatedMs = Date.parse(product.updatedAt);
+        if (updatedMs !== sinceMs) return updatedMs > sinceMs;
+        return afterId === undefined || product.id > afterId;
+      })
+      .sort(
+        (a, b) =>
+          Date.parse(a.updatedAt) - Date.parse(b.updatedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+      )
+      .slice(0, limit)
+      .map((product) => structuredClone(product));
+  }
+
   async getProductsByIds(ids: string[], options?: ErpCallOptions) {
     options?.signal?.throwIfAborted();
     return ids.flatMap((id) => {
@@ -54,7 +79,8 @@ export class FakeErpService implements ErpService {
 
   /**
    * Like the legacy ERP, validates only the data and issues a new invoice on every valid call, even for an
-   * `orderId` already invoiced. The answer goes through the same translator a real ERP client would use.
+   * `orderId` already invoiced. An issued invoice lowers the stock of its items; an invoice the stock
+   * cannot cover is rejected whole. The answer goes through the same translator a real ERP client would use.
    */
   async createInvoice(request: ErpInvoiceRequest, options?: ErpCallOptions): Promise<ErpInvoice> {
     options?.signal?.throwIfAborted();
@@ -75,6 +101,11 @@ export class FakeErpService implements ErpService {
   private issue(request: ErpInvoiceRequest): ErpInvoiceResponse {
     const problem = this.validateInvoice(request);
     if (problem) return { status: 'rejected', message: problem };
+    const updatedAt = this.now().toISOString();
+    for (const [productId, quantity] of quantityByProduct(request)) {
+      const product = this.products.get(productId) as ErpProduct;
+      this.products.set(productId, { ...product, stockOnHand: product.stockOnHand - quantity, updatedAt });
+    }
     const invoiceId = randomUUID();
     this.invoices.push({ invoiceId, request });
     return { status: 'issued', invoiceId };
@@ -86,12 +117,16 @@ export class FakeErpService implements ErpService {
     if (unknown) return `produto ${unknown.productId} não cadastrado`;
     const sum = items.reduce((acc, item) => acc + item.quantity * item.unitPriceCents, 0);
     if (sum !== totalCents) return `total ${totalCents} difere da soma dos itens ${sum}`;
+    for (const [productId, quantity] of quantityByProduct({ items })) {
+      const onHand = this.products.get(productId)?.stockOnHand ?? 0;
+      if (onHand < quantity) return `saldo insuficiente para o produto ${productId}`;
+    }
     return null;
   }
 
   /**
-   * Fake-only (outside the `ErpService` contract): simulates a change made in the ERP, such as a new price,
-   * for integration tests. Returns the updated product.
+   * Fake-only (outside the `ErpService` contract): simulates a change made in the ERP, such as a new price
+   * or a stock adjustment. Returns the updated product.
    */
   updateProduct(id: string, changes: ErpProductChanges): ErpProduct {
     const current = this.products.get(id);
@@ -100,4 +135,13 @@ export class FakeErpService implements ErpService {
     this.products.set(id, updated);
     return structuredClone(updated);
   }
+}
+
+/** One entry per product: an order may list the same product in more than one item. */
+function quantityByProduct({ items }: Pick<ErpInvoiceRequest, 'items'>): Map<string, number> {
+  const quantities = new Map<string, number>();
+  for (const item of items) {
+    quantities.set(item.productId, (quantities.get(item.productId) ?? 0) + item.quantity);
+  }
+  return quantities;
 }

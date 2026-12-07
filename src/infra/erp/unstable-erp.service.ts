@@ -1,11 +1,12 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Logger } from '@/infra/telemetry/logger.js';
-import type { ErpCallOptions, ErpInvoiceRequest, ErpService } from './erp.service.js';
+import type { ErpCallOptions, ErpInvoiceRequest, ErpService, ErpUpdatedSinceQuery } from './erp.service.js';
 import type { ErpHeldCalls } from './erp-held-calls.js';
 import { ErpUnavailableError } from './errors.js';
 
 export const ERP_OPERATIONS = [
   'listProducts',
+  'listProductsUpdatedSince',
   'getProductsByIds',
   'createInvoice',
   'findInvoiceByOrderId',
@@ -114,6 +115,12 @@ export class UnstableErpService implements ErpService {
 
   listProducts(page: { page: number; limit: number }, options?: ErpCallOptions) {
     return this.run('listProducts', null, options, (opts) => this.inner.listProducts(page, opts));
+  }
+
+  listProductsUpdatedSince(query: ErpUpdatedSinceQuery, options?: ErpCallOptions) {
+    return this.run('listProductsUpdatedSince', null, options, (opts) =>
+      this.inner.listProductsUpdatedSince(query, opts),
+    );
   }
 
   getProductsByIds(ids: string[], options?: ErpCallOptions) {

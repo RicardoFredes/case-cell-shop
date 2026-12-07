@@ -28,8 +28,22 @@ export type ErpProduct = {
   priceCents: number;
   /** Original ("was") price in cents; `null` when there is no sale. */
   compareAtPriceCents: number | null;
-  /** ISO 8601. */
+  /** Units physically in stock, a non-negative integer. The ERP lowers it when it issues an invoice. */
+  stockOnHand: number;
+  /** ISO 8601. Moves on any change to the product, stock included. */
   updatedAt: string;
+};
+
+/**
+ * Cursor over products ordered by (`updatedAt`, `id`). `since: null` starts from the beginning. `afterId`
+ * skips the products already read that share the `since` timestamp, so a page boundary in the middle of
+ * one timestamp neither repeats nor loses a product.
+ */
+export type ErpUpdatedSinceQuery = {
+  /** ISO 8601. */
+  since: string | null;
+  afterId?: string;
+  limit: number;
 };
 
 export type ErpInvoiceRequest = {
@@ -58,11 +72,14 @@ export interface ErpService {
     options?: ErpCallOptions,
   ): Promise<{ items: ErpProduct[]; totalItems: number }>;
 
+  /** Products changed at or after `since`, oldest change first, at most `limit`. */
+  listProductsUpdatedSince(query: ErpUpdatedSinceQuery, options?: ErpCallOptions): Promise<ErpProduct[]>;
+
   /** Returns only the products found, in the requested order; the caller decides what to do with the missing ones. */
   getProductsByIds(ids: string[], options?: ErpCallOptions): Promise<ErpProduct[]>;
 
   /**
-   * Issues an invoice. The ERP does not deduplicate: every call that succeeds issues a new invoice, even
+   * Issues an invoice and lowers the stock of its items. The ERP does not deduplicate: every call that succeeds issues a new invoice, even
    * for the same `orderId`. Throws `ErpInvoiceRejectedError` when the ERP rejects the order (final answer);
    * any other error, timeout included, leaves the outcome unknown.
    */

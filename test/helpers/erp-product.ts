@@ -18,6 +18,7 @@ export const makeErpProduct = (overrides: Partial<ErpProduct> = {}): ErpProduct 
   ],
   priceCents: 4990,
   compareAtPriceCents: null,
+  stockOnHand: 50,
   updatedAt: '2026-12-01T00:00:00.000Z',
   ...overrides,
 });

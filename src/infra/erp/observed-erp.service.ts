@@ -8,7 +8,13 @@ import {
 } from '@opentelemetry/api';
 import { DURATION_SECONDS_BUCKETS } from '@/shared/observability/buckets.js';
 import { recordError } from '@/shared/observability/with-span.js';
-import type { ErpCallOptions, ErpInvoice, ErpInvoiceRequest, ErpService } from './erp.service.js';
+import type {
+  ErpCallOptions,
+  ErpInvoice,
+  ErpInvoiceRequest,
+  ErpService,
+  ErpUpdatedSinceQuery,
+} from './erp.service.js';
 import { ErpInvoiceRejectedError } from './errors.js';
 import type { ErpOperation } from './unstable-erp.service.js';
 
@@ -38,6 +44,12 @@ export class ObservedErpService implements ErpService {
 
   listProducts(page: { page: number; limit: number }, options?: ErpCallOptions) {
     return this.observe('listProducts', options, () => this.inner.listProducts(page, options));
+  }
+
+  listProductsUpdatedSince(query: ErpUpdatedSinceQuery, options?: ErpCallOptions) {
+    return this.observe('listProductsUpdatedSince', options, () =>
+      this.inner.listProductsUpdatedSince(query, options),
+    );
   }
 
   getProductsByIds(ids: string[], options?: ErpCallOptions) {

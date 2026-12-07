@@ -12,6 +12,7 @@ const CONTRACT_KEYS = [
   'name',
   'priceCents',
   'sku',
+  'stockOnHand',
   'updatedAt',
 ];
 

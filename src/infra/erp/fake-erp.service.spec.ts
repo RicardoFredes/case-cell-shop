@@ -9,6 +9,16 @@ const FIXED_NOW = '2026-12-06T12:00:00.000Z';
 const first = CATALOG_SEED[0] as ErpProduct;
 const second = CATALOG_SEED[1] as ErpProduct;
 
+const T0 = '2026-12-01T00:00:00.000Z';
+const T1 = '2026-12-02T00:00:00.000Z';
+
+/** Small catalog with stock, so an invoice is only rejected when the test wants it to be. */
+const STOCKED: readonly ErpProduct[] = [
+  makeErpProduct({ id: 'a', stockOnHand: 10, updatedAt: T0 }),
+  makeErpProduct({ id: 'b', stockOnHand: 10, updatedAt: T0 }),
+  makeErpProduct({ id: 'c', stockOnHand: 10, updatedAt: T1 }),
+];
+
 type SutTypes = { sut: FakeErpService };
 
 const makeSut = (products: readonly ErpProduct[] = CATALOG_SEED): SutTypes => ({
@@ -18,8 +28,8 @@ const makeSut = (products: readonly ErpProduct[] = CATALOG_SEED): SutTypes => ({
 const makeInvoiceRequest = (overrides: Partial<ErpInvoiceRequest> = {}): ErpInvoiceRequest => ({
   orderId: '0f8fad5b-d9cb-469f-a165-70867728950e',
   items: [
-    { productId: first.id, quantity: 2, unitPriceCents: 1000 },
-    { productId: second.id, quantity: 1, unitPriceCents: 500 },
+    { productId: 'a', quantity: 2, unitPriceCents: 1000 },
+    { productId: 'b', quantity: 1, unitPriceCents: 500 },
   ],
   totalCents: 2500,
   currency: 'BRL',
@@ -38,12 +48,14 @@ describe('FakeErpService', () => {
 
     const invoice = sut.createInvoice(makeInvoiceRequest(), { signal });
     const lookup = sut.findInvoiceByOrderId('x', { signal });
+    const updated = sut.listProductsUpdatedSince({ since: null, limit: 10 }, { signal });
 
     // Assert
     await expect(list).rejects.toThrow('cancelado');
     await expect(byIds).rejects.toThrow('cancelado');
     await expect(invoice).rejects.toThrow('cancelado');
     await expect(lookup).rejects.toThrow('cancelado');
+    await expect(updated).rejects.toThrow('cancelado');
     expect(sut.issuedInvoices()).toEqual([]);
   });
 
@@ -196,9 +208,20 @@ describe('FakeErpService', () => {
         'nao-existe',
       ],
       ['a total that does not match the items', { totalCents: 2499 }, 'difere da soma'],
+      [
+        'more units than the stock of one item',
+        {
+          items: [
+            { productId: 'a', quantity: 1, unitPriceCents: 1000 },
+            { productId: 'b', quantity: 11, unitPriceCents: 500 },
+          ],
+          totalCents: 6500,
+        },
+        'saldo insuficiente para o produto b',
+      ],
     ])('rejects an order with %s and issues nothing', async (_, overrides, message) => {
       // Arrange
-      const { sut } = makeSut();
+      const { sut } = makeSut(STOCKED);
 
       // Act
       const invoice = sut.createInvoice(makeInvoiceRequest(overrides));
@@ -207,11 +230,12 @@ describe('FakeErpService', () => {
       await expect(invoice).rejects.toThrow(ErpInvoiceRejectedError);
       await expect(invoice).rejects.toMatchObject({ erpMessage: expect.stringContaining(message) });
       expect(sut.issuedInvoices()).toEqual([]);
+      expect(await sut.getProductsByIds(['a', 'b'])).toEqual([STOCKED[0], STOCKED[1]]);
     });
 
     it('issues a second invoice for the same orderId: the ERP does not deduplicate', async () => {
       // Arrange
-      const { sut } = makeSut();
+      const { sut } = makeSut(STOCKED);
       const request = makeInvoiceRequest();
 
       // Act
@@ -225,7 +249,7 @@ describe('FakeErpService', () => {
 
     it('returns a new invoice id and records the invoice with its request', async () => {
       // Arrange
-      const { sut } = makeSut();
+      const { sut } = makeSut(STOCKED);
       const request = makeInvoiceRequest();
 
       // Act
@@ -235,12 +259,75 @@ describe('FakeErpService', () => {
       expect(invoice).toEqual({ invoiceId: expect.any(String) });
       expect(sut.issuedInvoices()).toEqual([{ invoiceId: invoice.invoiceId, request }]);
     });
+
+    it('lowers the stock of the invoiced items and stamps their updatedAt', async () => {
+      // Arrange
+      const { sut } = makeSut(STOCKED);
+
+      // Act
+      await sut.createInvoice(makeInvoiceRequest());
+
+      // Assert
+      const [a, b, c] = await sut.getProductsByIds(['a', 'b', 'c']);
+      expect(a).toMatchObject({ stockOnHand: 8, updatedAt: FIXED_NOW });
+      expect(b).toMatchObject({ stockOnHand: 9, updatedAt: FIXED_NOW });
+      expect(c).toEqual(STOCKED[2]);
+    });
+  });
+
+  describe('listProductsUpdatedSince', () => {
+    it('leaves out products changed before `since`', async () => {
+      // Arrange
+      const { sut } = makeSut(STOCKED);
+
+      // Act
+      const products = await sut.listProductsUpdatedSince({ since: T1, limit: 10 });
+
+      // Assert
+      expect(products.map((product) => product.id)).toEqual(['c']);
+    });
+
+    it('pages by (updatedAt, id) without repeating or skipping products that share a timestamp', async () => {
+      // Arrange
+      const { sut } = makeSut(STOCKED);
+
+      // Act
+      const firstPage = await sut.listProductsUpdatedSince({ since: null, limit: 1 });
+      const secondPage = await sut.listProductsUpdatedSince({ since: T0, afterId: 'a', limit: 1 });
+      const thirdPage = await sut.listProductsUpdatedSince({ since: T0, afterId: 'b', limit: 1 });
+
+      // Assert
+      expect([firstPage, secondPage, thirdPage].flat().map((product) => product.id)).toEqual(['a', 'b', 'c']);
+    });
+
+    it('returns a product again once its stock changes', async () => {
+      // Arrange
+      const { sut } = makeSut(STOCKED);
+      sut.updateProduct('a', { stockOnHand: 3 });
+
+      // Act
+      const products = await sut.listProductsUpdatedSince({ since: FIXED_NOW, limit: 10 });
+
+      // Assert
+      expect(products).toEqual([{ ...STOCKED[0], stockOnHand: 3, updatedAt: FIXED_NOW }]);
+    });
+
+    it('returns the whole catalog, oldest change first, when `since` is null', async () => {
+      // Arrange
+      const { sut } = makeSut(STOCKED);
+
+      // Act
+      const products = await sut.listProductsUpdatedSince({ since: null, limit: 10 });
+
+      // Assert
+      expect(products).toEqual(STOCKED);
+    });
   });
 
   describe('findInvoiceByOrderId', () => {
     it('returns null when the order has no invoice', async () => {
       // Arrange
-      const { sut } = makeSut();
+      const { sut } = makeSut(STOCKED);
       await sut.createInvoice(makeInvoiceRequest({ orderId: 'outro-pedido' }));
 
       // Act
@@ -252,7 +339,7 @@ describe('FakeErpService', () => {
 
     it('returns the first invoice issued when the order has two', async () => {
       // Arrange
-      const { sut } = makeSut();
+      const { sut } = makeSut(STOCKED);
       const request = makeInvoiceRequest();
       const firstInvoice = await sut.createInvoice(request);
       await sut.createInvoice(request);

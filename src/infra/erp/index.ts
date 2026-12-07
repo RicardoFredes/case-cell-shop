@@ -6,6 +6,7 @@ export type {
   ErpProduct,
   ErpProductImage,
   ErpService,
+  ErpUpdatedSinceQuery,
 } from './erp.service.js';
 export { ERP_FAULT_SCENARIOS, type ErpFaultScenario, isErpFaultScenario } from './erp-fault-scenarios.js';
 export {

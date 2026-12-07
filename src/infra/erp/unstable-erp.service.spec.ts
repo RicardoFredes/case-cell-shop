@@ -31,6 +31,7 @@ const makeSut = (faults: Partial<ErpFaults> = {}, draws: number[] = [0.99]): Sut
   const createInvoice = vi.fn<ErpService['createInvoice']>().mockResolvedValue({ invoiceId: 'nf-1' });
   const inner: ErpService = {
     listProducts,
+    listProductsUpdatedSince: vi.fn(),
     getProductsByIds: vi.fn(),
     createInvoice,
     findInvoiceByOrderId: vi.fn(),
@@ -136,6 +137,7 @@ describe('UnstableErpService', () => {
         heldCalls: new ErpHeldCalls({ logger }),
         inner: {
           listProducts,
+          listProductsUpdatedSince: vi.fn(),
           getProductsByIds: vi.fn(),
           createInvoice: vi.fn(),
           findInvoiceByOrderId: vi.fn(),

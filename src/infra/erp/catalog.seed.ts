@@ -77,14 +77,14 @@ function buildImages(id: string, name: string, count: number = IMAGE_VIEWS.lengt
 }
 
 /**
- * One product per manual-testing scenario, with ids readable in a curl. Stock scenarios only differ in the
- * store stock, which `buildStockSeed` (inventory) assigns by these same ids.
+ * One product per manual-testing scenario, with ids readable in a curl. Stock scenarios only differ in
+ * `stockOnHand`.
  */
 const SCENARIOS = [
-  { id: 'produto_sem_estoque', label: 'sem estoque' },
-  { id: 'produto_uma_unidade', label: 'uma unidade' },
-  { id: 'produto_estoque_baixo', label: 'estoque baixo' },
-  { id: 'produto_estoque_alto', label: 'estoque alto' },
+  { id: 'produto_sem_estoque', label: 'sem estoque', stockOnHand: 0 },
+  { id: 'produto_uma_unidade', label: 'uma unidade', stockOnHand: 1 },
+  { id: 'produto_estoque_baixo', label: 'estoque baixo', stockOnHand: 3 },
+  { id: 'produto_estoque_alto', label: 'estoque alto', stockOnHand: 1000 },
   { id: 'produto_sem_linha_estoque', label: 'sem linha de estoque' },
   { id: 'produto_em_promocao', label: 'em promoção', compareAtPriceCents: 6990 },
   { id: 'produto_sem_imagem', label: 'sem imagem', imageCount: 0 },
@@ -92,6 +92,8 @@ const SCENARIOS = [
 ] as const;
 
 const SCENARIO_PRICE_CENTS = 4990;
+
+const DEFAULT_STOCK_ON_HAND = 50;
 
 const SCENARIO_SEED: readonly ErpProduct[] = SCENARIOS.map((scenario) => {
   const name = `Capinha de teste: ${scenario.label}`;
@@ -106,6 +108,7 @@ const SCENARIO_SEED: readonly ErpProduct[] = SCENARIOS.map((scenario) => {
     images: buildImages(scenario.id, name, 'imageCount' in scenario ? scenario.imageCount : undefined),
     priceCents: SCENARIO_PRICE_CENTS,
     compareAtPriceCents: 'compareAtPriceCents' in scenario ? scenario.compareAtPriceCents : null,
+    stockOnHand: 'stockOnHand' in scenario ? scenario.stockOnHand : DEFAULT_STOCK_ON_HAND,
     updatedAt: SEED_UPDATED_AT,
   };
 });
@@ -128,6 +131,7 @@ const STORE_SEED: readonly ErpProduct[] = DEVICES.flatMap((device) =>
     images: buildImages(id, name),
     priceCents,
     compareAtPriceCents: index % 4 === 1 ? priceCents + 2000 : null,
+    stockOnHand: DEFAULT_STOCK_ON_HAND,
     updatedAt: SEED_UPDATED_AT,
   };
 });

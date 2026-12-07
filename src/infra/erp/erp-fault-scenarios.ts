@@ -13,6 +13,7 @@ export const ERP_FAULT_SCENARIOS = {
   'invoice-down': scenario({ failureRate: 1, operations: ['createInvoice'] }),
   'invoice-lost-response': scenario({ lostResponseRate: 1, operations: ['createInvoice'] }),
   'lookup-down': scenario({ failureRate: 1, operations: ['findInvoiceByOrderId'] }),
+  'sync-down': scenario({ failureRate: 1, operations: ['listProductsUpdatedSince'] }),
   'manual-invoicing': scenario({ holdRate: 1, operations: ['createInvoice'] }),
 } as const satisfies Record<string, ErpFaults>;
 
