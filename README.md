@@ -15,6 +15,8 @@ Precisa só de Docker.
 make up-lite      # API + PostgreSQL; cache e fila em memória
 # ou
 make up-all       # tudo: API, worker, PostgreSQL, Redis, RabbitMQ e Grafana
+
+make down         # derruba os containers quando terminar
 ```
 
 A API sobe em http://localhost:3000, e o contrato OpenAPI interativo fica em http://localhost:3000/docs.
@@ -37,8 +39,7 @@ outbox a cada 10 s e o log em debug: o pedido fica `PENDING`, com `Retry-After`,
 virar `INVOICED`. Rode com os containers do passo anterior derrubados (`make down`). Os cenários de
 teste manual, com ERP lento, fora do ar e reconciliação, estão em [`http/orders-flow.http`](http/orders-flow.http).
 
-Testes: `pnpm test` (com Node 26); `pnpm test:coverage` mostra a cobertura. `make down` derruba os
-containers.
+Testes: `pnpm test` (com Node 26); `pnpm test:coverage` mostra a cobertura.
 
 ## Como funciona
 
