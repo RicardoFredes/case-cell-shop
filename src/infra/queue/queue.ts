@@ -35,8 +35,8 @@ export interface Queue {
   /** One consumer per queue; a message is acknowledged when the handler resolves. */
   consume(handler: MessageHandler): void;
   /**
-   * Stops accepting messages and waits for the consumer to finish the ones already queued. Messages waiting
-   * for a retry go to the DLQ instead of waiting for their delay.
+   * Stops accepting messages and waits for the consumer to finish the ones it already took. A queue that keeps
+   * retries in memory sends the ones still waiting to the DLQ instead of losing them; a broker keeps them.
    */
   close(): Promise<void>;
 }

@@ -106,8 +106,10 @@ nunca perda.
 - **Publish:**
   - mensagem persistente, `contentType` `application/json`;
   - `messageId` = `id` e `correlationId` nas properties;
-  - `type` e `traceContext` nos headers;
-  - `mandatory: true`, para que mensagem sem rota falhe;
+  - `type` nas properties e `traceContext` no header `x-trace-context`;
+  - toda mensagem tem rota: o publisher declara a topologia antes do primeiro publish e a cada reconexão,
+    e a fila principal recebe qualquer routing key (`#`). `mandatory` não serviria: com confirm, a
+    mensagem sem rota volta por `basic.return`, mas o confirm chega do mesmo jeito;
   - resolve só depois do confirm do broker.
 
   O timeout continua com quem chama (`OUTBOX_PUBLISH_TIMEOUT_MS` no relay, `OPS_PUBLISH_TIMEOUT_MS` no

@@ -68,6 +68,9 @@ importers:
       pino:
         specifier: ^10.4.0
         version: 10.4.0
+      rabbitmq-client:
+        specifier: ^5.2.0
+        version: 5.2.0
       redis:
         specifier: ^6.4.0
         version: 6.4.0(@opentelemetry/api@1.10.0)
@@ -1558,6 +1561,10 @@ packages:
   quick-format-unescaped@4.0.4:
     resolution: {integrity: sha512-tYC1Q1hgyRuHgloV/YXs2w15unPVh8qfu/qCTfhTYamaw7fyhumKa2yGpdSo87vY32rIclj+4fWYQXUMs9EHvg==}
 
+  rabbitmq-client@5.2.0:
+    resolution: {integrity: sha512-yg6iIUKLCjZ5pd3t2qK5XgEfeqq6ttCZlRgxpzNo+rPgXZ/UvWIasrjC7TuhxB43X+e386AKPiCdLL4TAkC8gA==}
+    engines: {node: '>=16'}
+
   readdirp@3.6.0:
     resolution: {integrity: sha512-hOS089on8RduqdbhvQ5Z37A0ESjsqz6qnRcffsMU3495FuTdqSm+7bhJ29JvIOsBDEEnan5DPu9t3To9VRlMzA==}
     engines: {node: '>=8.10.0'}
@@ -2783,6 +2790,8 @@ snapshots:
   queue-microtask@1.2.3: {}
 
   quick-format-unescaped@4.0.4: {}
+
+  rabbitmq-client@5.2.0: {}
 
   readdirp@3.6.0:
     dependencies:
