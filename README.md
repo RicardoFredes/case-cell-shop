@@ -36,9 +36,11 @@ Também há roteiros prontos para o REST Client do VS Code em [`http/`](http/).
 ## Arquitetura
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/RicardoFredes/diagrams/main/case-cell-shop/overview-friendly.svg"
-       alt="Visão geral em 8 passos: o cliente compra pela API, que usa Redis, PostgreSQL e o ERP; o worker fatura no ERP pela queue"
-       width="820">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/arquitetura-dark.png">
+    <img src="docs/img/arquitetura-light.png" width="880"
+         alt="Visão geral em 7 passos: o cliente compra pela API, que reserva o estoque no PostgreSQL; no worker, o relay publica o outbox no RabbitMQ e o faturamento emite a nota no ERP; reconciliação e sync do espelho falam com o ERP e o PostgreSQL">
+  </picture>
 </p>
 
 Outras versões: [vertical, para celular](https://raw.githubusercontent.com/RicardoFredes/diagrams/main/case-cell-shop/overview.svg)
