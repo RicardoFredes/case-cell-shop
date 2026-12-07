@@ -104,6 +104,40 @@
       }
     },
     {
+      "includes": ["src/workers/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["hono", "hono/*", "@hono/*"],
+                    "message": "Fronteira (AGENTS.md): o worker é só o gatilho que chama o caso de uso; Hono fica em http/ e no composition root."
+                  },
+                  {
+                    "group": ["**/drizzle-*.repository.js"],
+                    "message": "Fronteira (AGENTS.md): o worker recebe o caso de uso pronto; repositório só entra no composition root."
+                  },
+                  {
+                    "group": [
+                      "drizzle-orm",
+                      "drizzle-orm/*",
+                      "pg",
+                      "@electric-sql/pglite",
+                      "@electric-sql/pglite/*"
+                    ],
+                    "message": "Fronteira (AGENTS.md): Drizzle e drivers só entram em repositories/, database/ e infra/database."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["src/modules/*/http/*.schema.ts", "src/shared/http/schemas/**"],
       "linter": {
         "rules": {

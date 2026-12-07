@@ -3,7 +3,12 @@ import type { UseCases } from '@/composition/use-cases.js';
 import type { Config } from '@/config.js';
 import { OutboxRelay } from '@/infra/database/outbox-relay.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
-import { PeriodicTask } from '@/shared/async/periodic-task.js';
+import {
+  startOrderPlacedWorker,
+  startOutboxRelayWorker,
+  startProductSyncWorker,
+  startReconciliationWorker,
+} from '@/workers/index.js';
 
 type WorkerDeps = {
   infra: Pick<Infra, 'database' | 'queue' | 'telemetry'>;
@@ -20,40 +25,33 @@ type WorkerDeps = {
 };
 
 /**
- * Asynchronous side of the service: the relay moves outbox events to the queue, the consumer handles them,
- * the reconciliation settles orders whose invoice outcome is unknown, and the product sync keeps the
- * store's mirror of the ERP stock and price current.
+ * Asynchronous side of the service: starts every worker of `src/workers/` and stops them together. Each
+ * worker file is only the trigger (queue or timer) that calls a use case.
  */
 export function startWorker({ infra, useCases, config, logger }: WorkerDeps): { stop(): Promise<void> } {
-  infra.queue.consume((message) => useCases.handleOrderPlaced.execute(message));
+  startOrderPlacedWorker({ queue: infra.queue, handleOrderPlaced: useCases.handleOrderPlaced });
 
-  const relay = new OutboxRelay({
-    db: infra.database.db,
-    queue: infra.queue,
-    logger,
-    batchSize: config.OUTBOX_BATCH_SIZE,
-    pollIntervalMs: config.OUTBOX_POLL_INTERVAL_MS,
-    publishTimeoutMs: config.OUTBOX_PUBLISH_TIMEOUT_MS,
-    tracer: infra.telemetry.tracer,
+  const relay = startOutboxRelayWorker({
+    relay: new OutboxRelay({
+      db: infra.database.db,
+      queue: infra.queue,
+      logger,
+      batchSize: config.OUTBOX_BATCH_SIZE,
+      pollIntervalMs: config.OUTBOX_POLL_INTERVAL_MS,
+      publishTimeoutMs: config.OUTBOX_PUBLISH_TIMEOUT_MS,
+      tracer: infra.telemetry.tracer,
+    }),
   });
-  relay.start();
-
-  const reconciliation = new PeriodicTask({
-    name: 'reconciliation',
+  const reconciliation = startReconciliationWorker({
+    reconcileOrders: useCases.reconcileOrders,
     intervalMs: config.RECONCILIATION_INTERVAL_MS,
-    run: () => useCases.reconcileOrders.runOnce(),
     logger,
   });
-  reconciliation.start();
-
-  // The first cycle runs at once: checkout only sells after a sync succeeded.
-  const productSync = new PeriodicTask({
-    name: 'product-sync',
+  const productSync = startProductSyncWorker({
+    syncProducts: useCases.syncProducts,
     intervalMs: config.PRODUCT_SYNC_INTERVAL_MS,
-    run: () => useCases.syncProducts.runOnce(),
     logger,
   });
-  productSync.start();
   logger.info(
     { event: 'worker.started' },
     'worker iniciado: relay do outbox, consumer da queue, reconciliação e sync de produtos',

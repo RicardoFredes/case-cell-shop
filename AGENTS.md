@@ -47,7 +47,9 @@ Antes de todo commit: `pnpm typecheck && pnpm lint && pnpm test` passando.
 1. **Simples e por módulo:** cada módulo em `src/modules/<módulo>/` tem `http/` (rota fina),
    `use-cases/` (classes com a regra), `repositories/` e `database/` (Drizzle), e expõe só o necessário
    pelo `index.ts`. Dependências entram pelo construtor e só o composition root (`src/composition/`)
-   instancia; `app.ts` só monta o HTTP e `server.ts` só faz boot e shutdown. Hono e Drizzle nunca chegam aos casos de uso: a fronteira é fiscalizada pelo `pnpm lint`
+   instancia; `app.ts` só monta o HTTP e `server.ts` só faz boot e shutdown. Tudo que roda em background
+   tem um arquivo em `src/workers/<nome>.worker.ts`, que é só o gatilho (queue ou timer) e chama o use
+   case, como a rota fina em `http/`; a regra nunca mora no worker. Hono e Drizzle nunca chegam aos casos de uso: a fronteira é fiscalizada pelo `pnpm lint`
    (ver "Fronteiras e Acoplamento" em `prompts/01-setup.md`). Interface só onde há segunda
    implementação real; contrato é `interface`, e toda classe que o implementa declara `implements`.
 2. **Cache é dica, não verdade.** Checkout nunca lê preço ou estoque do cache (Redis ou memória): lê do

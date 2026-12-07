@@ -73,6 +73,10 @@ com commit atômico.
       implementação. Injeção (`deps`) é só para comportamento (casos de uso).
 - [ ] Rota fina: valida, chama o caso de uso, mapeia o resultado. Erro sai pelo error handler global.
 - [ ] Worker: valida a mensagem com zod, restaura `correlationId` e é idempotente.
+- [ ] Worker ou job novo: um arquivo `src/workers/<nome>.worker.ts` com `start<Nome>Worker(deps)`, exportado
+      no `src/workers/index.ts`. Ele é só o gatilho: registra o consumer na queue ou cria o `PeriodicTask`
+      e chama o caso de uso, que recebe pronto. Sem regra, sem Hono, sem Drizzle e sem `new` de repositório
+      ou caso de uso (o `pnpm lint` barra os imports). Devolve o que tem `stop()`, para o shutdown.
 
 ## 5. Montagem (`src/composition/`, `app.ts`, `server.ts`, `config.ts`)
 
@@ -82,7 +86,9 @@ com commit atômico.
 - [ ] Infraestrutura nova (fila, cliente externo): crie em `createInfra` (`composition/infra.ts`) e
       registre o `close` na lista de recursos, para o graceful shutdown fechar.
 - [ ] Rota nova: só o `register<Módulo>Routes` no `app.ts`, que recebe `useCases` prontos (o lint
-      barra `new` de repositório ou caso de uso ali). Worker recebe os mesmos `useCases` no `server.ts`.
+      barra `new` de repositório ou caso de uso ali).
+- [ ] Worker novo: chame o `start<Nome>Worker` no `startWorker` (`composition/worker.ts`), que passa o
+      caso de uso e a config, e inclua o `stop()` dele no shutdown.
 - [ ] Config nova só em `config.ts` + `.env.example`.
 
 ## 6. Testes

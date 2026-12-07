@@ -29,6 +29,19 @@ POST /checkout ──(mesma transação)──▶ outbox_events ──relay─�
   `degraded`), sempre com `200`, como o cache.
 - **Encerramento:** para o relay, fecha o HTTP e esvazia a fila antes de fechar cache e banco.
 
+## Onde fica cada worker
+
+Tudo que roda em background tem um arquivo em `src/workers/`. O arquivo é só o gatilho (queue ou timer) e
+chama o use case do módulo dono da regra; `src/composition/worker.ts` liga os quatro e os para juntos no
+shutdown.
+
+| Worker | Arquivo | Gatilho | Chama |
+|---|---|---|---|
+| Relay do outbox | `outbox-relay.worker.ts` | Polling (`OUTBOX_POLL_INTERVAL_MS`) | `OutboxRelay` (`src/infra/database/outbox-relay.ts`) |
+| Faturamento | `order-placed.worker.ts` | Mensagem `order.placed` na queue | `HandleOrderPlacedUseCase` (`orders`) |
+| Reconciliação | `reconciliation.worker.ts` | Timer (`RECONCILIATION_INTERVAL_MS`) | `ReconcileOrdersUseCase` (`orders`) |
+| Sync de produtos | `product-sync.worker.ts` | Timer (`PRODUCT_SYNC_INTERVAL_MS`) | `SyncProductsUseCase` (`inventory`) |
+
 ## RabbitMQ e worker em processo próprio
 
 Com `RABBITMQ_URL`, a mensagem só sai do broker depois do ack, e o ack só vem quando o desfecho está seguro:
