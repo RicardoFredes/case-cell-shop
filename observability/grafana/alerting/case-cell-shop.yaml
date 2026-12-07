@@ -214,3 +214,34 @@ groups:
               type: threshold
               expression: B
               conditions: [{ evaluator: { type: gt, params: [0] } }]
+
+      - uid: ccs-parking-queue
+        title: Mensagens na parking queue
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: Há mensagens paradas na parking queue do RabbitMQ.
+          description: >-
+            Mensagens que esgotaram o retry e não foram gravadas na DLQ do banco. Veja os logs do worker e mova as
+            mensagens de volta para a fila do worker pela UI do RabbitMQ (shovel).
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: max(rabbitmq_detailed_queue_messages{job="rabbitmq",queue="case-cell-shop.worker.parking"})
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [0] } }]

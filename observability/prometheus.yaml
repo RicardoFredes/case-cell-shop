@@ -37,7 +37,8 @@ storage:
     # A 10min time window is enough because it can easily absorb retries and network delays.
     out_of_order_time_window: 10m
 
-# The API serves its metrics in the Prometheus format; the short interval suits a demo checkout.
+# The API and the worker serve their metrics in the Prometheus format; the short interval suits a demo checkout.
+# The worker and RabbitMQ exist only with the compose profile `queue`: without it, those targets show as down.
 scrape_configs:
   - job_name: case-cell-shop
     scrape_interval: 5s
@@ -45,3 +46,18 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ["api:3000"]
+    # One target per worker replica (`--scale worker=N`): Docker DNS returns every container behind the name.
+    dns_sd_configs:
+      - names: ["worker"]
+        type: A
+        port: 3002
+        refresh_interval: 10s
+
+  # Per-queue metrics (rabbitmq_detailed_queue_messages{queue=...}); the default /metrics has only totals.
+  - job_name: rabbitmq
+    scrape_interval: 15s
+    metrics_path: /metrics/detailed
+    params:
+      family: [queue_coarse_metrics]
+    static_configs:
+      - targets: ["rabbitmq:15692"]
