@@ -99,11 +99,7 @@ Testes: `pnpm test` (com Node 26); `pnpm test:coverage` mostra a cobertura.
 
 - **ERP fake** em memória, com falhas simuláveis pelas rotas `/devtools` (lentidão, timeout, erro).
 - **Sem autenticação:** a `Idempotency-Key` vale para todos os clientes e não expira.
-- **Pagamento simulado, só o caminho de sucesso:** o desafio dispensa pagamento real, então o gateway é
-  um stub que sempre aprova. Ele existe para mostrar onde o pagamento fica no desenho: um worker
-  autoriza antes do faturamento, captura quando a nota sai e cancela a autorização se o ERP rejeitar o
-  pedido. Recusa do cartão e falhas do gateway não são simuladas, e os dados de `payment` no checkout
-  são ilustrativos: não são validados nem gravados
+- **Pagamento simulado:** o gateway é um stub que sempre aprova
   (ver [respostas conceituais](docs/respostas-conceituais.md#onde-entra-o-pagamento)).
 - **Sem Pix nem boleto:** o desenho de pagamento considera só cartão, que responde na hora. Pix e boleto
   são pagos depois, ou nunca: exigiriam webhook do gateway e reserva com prazo, e não estão previstos.
