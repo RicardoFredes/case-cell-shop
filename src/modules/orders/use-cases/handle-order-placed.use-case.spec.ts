@@ -33,6 +33,7 @@ const makeMessage = (payload: unknown = makeEvent()): QueueMessage => ({
 const makePlacedOrder = (overrides: Partial<PlacedOrder> = {}): PlacedOrder => ({
   orderId: ORDER_ID,
   status: 'PENDING',
+  paymentStatus: null,
   totalCents: 9980,
   currency: 'BRL',
   createdAt: '2026-12-06T12:00:00.000Z',

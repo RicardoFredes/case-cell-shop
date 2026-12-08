@@ -85,6 +85,13 @@
       "when": 1796678105719,
       "tag": "0011_outbox_claim",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796689043178,
+      "tag": "0012_order_payment",
+      "breakpoints": true
     }
   ]
 }

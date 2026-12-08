@@ -15,6 +15,7 @@ export {
   PricingUnavailableError,
   ProductNotFoundError,
 } from './errors.js';
+export { ORDER_PAID, type OrderPaidEvent, OrderPaidEventSchema } from './events/order-paid.event.js';
 export {
   ORDER_PLACED,
   type OrderPlacedEvent,
@@ -28,11 +29,14 @@ export {
 } from './http/orders.routes.js';
 export { type OrderOpsRoutesDeps, registerOrderOpsRoutes } from './http/orders-ops.routes.js';
 export { isFinalStatus, ORDER_STATUSES, type OrderStatus } from './order-status.js';
+export { PAYMENT_STATUSES, type PaymentStatus } from './payment-status.js';
 export { DrizzleOrderRepository } from './repositories/drizzle-order.repository.js';
 export type {
   NewOrder,
   NewOrderItem,
   OrderRepository,
+  PaymentAuthorizationRecord,
+  PaymentToSettle,
   PlacedOrder,
   PlaceOrderResult,
   ReconciliationCandidate,

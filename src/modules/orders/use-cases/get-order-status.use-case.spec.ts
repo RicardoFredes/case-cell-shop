@@ -8,6 +8,7 @@ const ORDER_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const makePlacedOrder = (overrides: Partial<PlacedOrder> = {}): PlacedOrder => ({
   orderId: ORDER_ID,
   status: 'PENDING',
+  paymentStatus: null,
   totalCents: 18970,
   currency: 'BRL',
   createdAt: '2026-12-06T12:00:00.000Z',
