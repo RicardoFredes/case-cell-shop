@@ -50,10 +50,12 @@ export function registerOrderRoutes(app: OpenAPIHono, { placeOrder, getOrderStat
 
   app.openapi(orderStatusRoute, async (c) => {
     const { orderId } = c.req.valid('param');
-    const { status, totalCents, currency, createdAt } = await getOrderStatus.execute({ orderId });
+    const { status, paymentStatus, totalCents, currency, createdAt } = await getOrderStatus.execute({
+      orderId,
+    });
     c.header('Cache-Control', 'no-store');
     if (!isFinalStatus(status)) c.header('Retry-After', String(STATUS_POLL_INTERVAL_SECONDS));
-    return HttpResponse.ok(c, { orderId, status, totalCents, currency, createdAt });
+    return HttpResponse.ok(c, { orderId, status, paymentStatus, totalCents, currency, createdAt });
   });
 }
 

@@ -3,17 +3,25 @@ import { createTestApp } from '@test/helpers/app.js';
 import type { TestClient } from '@test/helpers/client.js';
 import { createTestDatabase } from '@test/helpers/database.js';
 import { seedMirror } from '@test/helpers/mirror.js';
+import { handleOrderEvents } from '@test/helpers/order-events.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
-import { CATALOG_SEED } from '@/infra/erp/index.js';
+import { CATALOG_SEED, FakeErpService } from '@/infra/erp/index.js';
 import { orders } from '@/modules/orders/index.js';
 
 const PRODUCT = CATALOG_SEED[0];
 if (!PRODUCT) throw new Error('CATALOG_SEED vazio');
 
 type StatusBody = {
-  data: { orderId: string; status: string; totalCents: number; currency: string; createdAt: string };
+  data: {
+    orderId: string;
+    status: string;
+    paymentStatus: string | null;
+    totalCents: number;
+    currency: string;
+    createdAt: string;
+  };
   meta: { requestId: string };
 };
 
@@ -88,6 +96,27 @@ describe('GET /orders/{orderId}/status', () => {
     );
   });
 
+  describe('payment', () => {
+    it('shows the payment AUTHORIZED once the gateway approves and CAPTURED after the settlement', async () => {
+      // Arrange
+      const erp = new FakeErpService();
+      erp.updateProduct(PRODUCT.id, { stockOnHand: 5 });
+      const { client, useCases } = createTestApp({ database, erp });
+      const checkout = await placeOrder(client);
+      const { orderId } = checkout.body.data;
+      await handleOrderEvents(database.db, useCases, orderId);
+      const invoiced = await client.get<StatusBody>(`/orders/${orderId}/status`);
+
+      // Act
+      await useCases.settlePayments.runOnce();
+      const settled = await client.get<StatusBody>(`/orders/${orderId}/status`);
+
+      // Assert
+      expect(invoiced.body.data).toMatchObject({ status: 'INVOICED', paymentStatus: 'AUTHORIZED' });
+      expect(settled.body.data).toMatchObject({ status: 'INVOICED', paymentStatus: 'CAPTURED' });
+    });
+  });
+
   describe('happy path', () => {
     it('documents the route with 200, 404, 422 and the four statuses in OpenAPI', async () => {
       // Arrange
@@ -125,6 +154,7 @@ describe('GET /orders/{orderId}/status', () => {
       expect(res.body.data).toEqual({
         orderId: checkout.body.data.orderId,
         status: 'PENDING',
+        paymentStatus: null,
         totalCents: 2 * PRODUCT.priceCents,
         currency: 'BRL',
         createdAt: expect.any(String),

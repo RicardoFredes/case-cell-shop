@@ -266,6 +266,29 @@ describe('POST /checkout', () => {
       expect(await availableOf(IN_STOCK.id)).toBe(1);
     });
 
+    it('replays the same order when only the payment data differs, since it is not part of the request hash', async () => {
+      // Arrange
+      const { client } = makeSut();
+      const items = [makeCheckoutItem()];
+      const first = await postCheckout(
+        client,
+        { items, payment: { method: 'card', token: 'tok_fake' } },
+        { idempotencyKey: 'key-1' },
+      );
+
+      // Act
+      const retry = await postCheckout(
+        client,
+        { items, payment: { method: 'pix' } },
+        { idempotencyKey: 'key-1' },
+      );
+
+      // Assert
+      expect(retry.status).toBe(202);
+      expect(retry.headers.get('idempotent-replayed')).toBe('true');
+      expect(retry.body.data).toEqual(first.body.data);
+    });
+
     it('replays the same order for the same key and body, reserving the stock once', async () => {
       // Arrange
       const { client } = makeSut();
@@ -451,6 +474,20 @@ describe('POST /checkout', () => {
           publishedAt: null,
         }),
       ]);
+    });
+
+    it('accepts any object as payment data and keeps it out of the logs and of the stored event', async () => {
+      // Arrange
+      const { client, lines } = makeSut();
+      const payment = { method: 'card', token: 'tok_secret', anything: { nested: [1, 2] } };
+
+      // Act
+      const res = await postCheckout(client, { items: [makeCheckoutItem()], payment });
+
+      // Assert
+      expect(res.status).toBe(202);
+      expect(JSON.stringify(lines)).not.toContain('tok_secret');
+      expect(JSON.stringify(await database.db.select().from(outboxEvents))).not.toContain('tok_secret');
     });
 
     it('returns 202 with the pending order, its Location, and reserves the stock', async () => {
