@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<!--
+  Source of docs/img/fluxo-do-pedido.png: open this file in Chrome with a 1456px-wide viewport at 2x device
+  scale, sized to the page height, and screenshot it.
+-->
+<head>
+<meta charset="utf-8">
+<title>CaseCellShop · fluxo de uma compra com pagamento</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: #fff; color: #1f2328;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  svg { display: block; }
+  text { font-size: 13px; fill: #1f2328; }
+  .title { font-size: 19px; font-weight: 650; }
+  .subtitle { font-size: 13px; fill: #59636e; }
+  .lane { font-size: 12.5px; font-weight: 600; text-anchor: middle; }
+  .lane-sub { font-size: 10.5px; fill: #59636e; text-anchor: middle; }
+  .main { font-weight: 600; }
+  .detail { font-size: 11.5px; fill: #59636e; }
+  .band { font-size: 12px; font-weight: 700; letter-spacing: .02em; }
+  .band-sub { font-size: 12px; fill: #59636e; }
+  .num { font-size: 11px; font-weight: 700; fill: #fff; text-anchor: middle; }
+  .legend { font-size: 12px; fill: #59636e; }
+</style>
+</head>
+<body>
+<svg id="d" xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+  const C = { req: '#2f6fe0', worker: '#c9790f', pay: '#7a4fd6', erp: '#cf3f35', ret: '#8c959f' };
+  const TINT = { req: '#eef4ff', worker: '#fff6e8', pay: '#f4effe', erp: '#fdf0ee' };
+
+  const LANES = [
+    ['client', 'Cliente', ''],
+    ['api', 'API', 'checkout'],
+    ['db', 'PostgreSQL', 'pedidos + outbox'],
+    ['relay', 'Relay', 'worker'],
+    ['queue', 'RabbitMQ', 'fila'],
+    ['pay', 'Pagamento', 'worker'],
+    ['gw', 'Gateway', 'stub'],
+    ['bill', 'Faturamento', 'worker'],
+    ['erp', 'ERP', 'legado'],
+  ];
+
+  // [from, to, kind, main text, detail text]; kind 'ret' is an answer coming back.
+  const BANDS = [
+    { kind: 'req', title: 'CHECKOUT', sub: 'na request do cliente: responde sem chamar gateway nem ERP', steps: [
+      ['client', 'api', 'req', 'Cliente envia a compra', 'POST /checkout com itens, payment (ilustrativo) e Idempotency-Key'],
+      ['api', 'db', 'req', 'API grava tudo numa transação só', 'reserva o estoque + pedido PENDING + evento order.placed no outbox'],
+      ['api', 'client', 'ret', 'API responde 202', 'o cliente acompanha pelo GET /orders/{id}/status'],
+    ] },
+    { kind: 'pay', title: 'PAGAMENTO', sub: 'worker que consome order.placed', steps: [
+      ['relay', 'db', 'worker', 'Relay lê o outbox', 'encontra o evento order.placed pendente'],
+      ['relay', 'queue', 'worker', 'Relay publica order.placed na fila', ''],
+      ['queue', 'pay', 'worker', 'Fila entrega order.placed ao Pagamento', 'se o worker falhar, a fila entrega de novo (retry com backoff, depois DLQ)'],
+      ['pay', 'gw', 'pay', 'Pagamento pede a autorização', 'authorize(orderId, total), com timeout; o orderId é a chave de idempotência'],
+      ['gw', 'pay', 'ret', 'Gateway devolve o paymentId', 'o valor fica bloqueado no cartão, ainda não foi cobrado'],
+      ['pay', 'db', 'worker', 'Pagamento grava tudo numa transação só', 'payment_status = AUTHORIZED + evento order.paid no outbox'],
+    ] },
+    { kind: 'erp', title: 'FATURAMENTO', sub: 'worker que consome order.paid', steps: [
+      ['relay', 'db', 'worker', 'Relay lê o outbox de novo', 'agora encontra o evento order.paid'],
+      ['relay', 'queue', 'worker', 'Relay publica order.paid na fila', ''],
+      ['queue', 'bill', 'worker', 'Fila entrega order.paid ao Faturamento', 'o Faturamento nunca vê pedido sem pagamento autorizado'],
+      ['bill', 'erp', 'erp', 'Faturamento emite a nota', 'createInvoice, com timeout; o claim garante uma chamada só por pedido'],
+      ['erp', 'bill', 'ret', 'ERP responde', 'nota emitida, pedido rejeitado, ou nada (timeout)'],
+      ['bill', 'db', 'worker', 'Faturamento grava o desfecho', 'INVOICED (nota), FAILED (rejeitado) ou RECONCILING (timeout)'],
+    ] },
+    { kind: 'pay', title: 'CAPTURA', sub: 'worker de timer, a cada 10 s: não usa a fila', steps: [
+      ['pay', 'db', 'worker', 'Pagamento consulta o banco', 'pedidos com payment_status = AUTHORIZED e status INVOICED ou FAILED'],
+      ['pay', 'gw', 'pay', 'Pagamento fecha a autorização', 'INVOICED: capture (cobra de fato) · FAILED: cancel (libera o valor)'],
+      ['pay', 'db', 'worker', 'Pagamento grava o resultado', 'payment_status = CAPTURED ou CANCELLED; o pedido sai da consulta'],
+    ] },
+  ];
+
+  const GUTTER = 500, LANE_W = 100, PAD = 28;
+  const W = PAD + GUTTER + LANES.length * LANE_W + PAD;
+  const laneX = (id) => PAD + GUTTER + LANES.findIndex(([l]) => l === id) * LANE_W + LANE_W / 2;
+  const HEAD_Y = 84, HEAD_H = 44, ROW = 46, BAND_H = 34, BAND_GAP = 12;
+
+  let out = '';
+  const add = (s) => { out += s; };
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+  add(`<defs>${Object.entries(C).map(([k, c]) =>
+    `<marker id="h-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+       <path d="M0,1 L9,5 L0,9 z" fill="${c}"/></marker>`).join('')}</defs>`);
+
+  add(`<text class="title" x="${PAD}" y="36">Uma compra com pagamento, passo a passo</text>`);
+  add(`<text class="subtitle" x="${PAD}" y="58">Leia de cima para baixo. Cada linha é um passo: à esquerda o que acontece, à direita quem fala com quem.</text>`);
+
+  // Rows first, to know the total height for the lifelines.
+  let y = HEAD_Y + HEAD_H + 14, n = 0;
+  const rows = [], bands = [];
+  for (const band of BANDS) {
+    bands.push({ ...band, y, h: BAND_H + band.steps.length * ROW });
+    y += BAND_H;
+    for (const step of band.steps) { rows.push({ step, y, n: ++n }); y += ROW; }
+    y += BAND_GAP;
+  }
+  const bottom = y - BAND_GAP;
+
+  for (const b of bands) {
+    add(`<rect x="${PAD - 10}" y="${b.y}" width="${W - 2 * PAD + 20}" height="${b.h}" rx="10" fill="${TINT[b.kind]}"/>`);
+    add(`<rect x="${PAD - 10}" y="${b.y}" width="4" height="${b.h}" rx="2" fill="${C[b.kind]}"/>`);
+    add(`<text class="band" x="${PAD + 6}" y="${b.y + 22}" fill="${C[b.kind]}">${b.title}</text>`);
+    add(`<text class="band-sub" x="${PAD + 6 + b.title.length * 8.4 + 10}" y="${b.y + 22}">${esc(b.sub)}</text>`);
+  }
+
+  for (const [id, name, sub] of LANES) {
+    const x = laneX(id);
+    add(`<line x1="${x}" y1="${HEAD_Y + HEAD_H}" x2="${x}" y2="${bottom}" stroke="#c8ced6" stroke-width="1.2" stroke-dasharray="3 4"/>`);
+    add(`<rect x="${x - 45}" y="${HEAD_Y}" width="90" height="${HEAD_H}" rx="9" fill="#fff" stroke="#c8ced6"/>`);
+    add(`<text class="lane" x="${x}" y="${HEAD_Y + (sub ? 19 : 27)}">${name}</text>`);
+    if (sub) add(`<text class="lane-sub" x="${x}" y="${HEAD_Y + 34}">${sub}</text>`);
+  }
+
+  for (const { step: [from, to, kind, main, detail], y: ry, n: num } of rows) {
+    const cy = ry + ROW / 2, color = C[kind];
+    add(`<circle cx="${PAD + 18}" cy="${cy}" r="11" fill="${color}"/><text class="num" x="${PAD + 18}" y="${cy + 4}">${num}</text>`);
+    add(`<text class="main" x="${PAD + 38}" y="${cy + (detail ? -3 : 4)}">${esc(main)}</text>`);
+    if (detail) add(`<text class="detail" x="${PAD + 38}" y="${cy + 13}">${esc(detail)}</text>`);
+
+    const x1 = laneX(from), x2 = laneX(to), dir = Math.sign(x2 - x1);
+    add(`<line x1="${x1 + dir * 6}" y1="${cy}" x2="${x2 - dir * 7}" y2="${cy}" stroke="${color}" stroke-width="2.2"
+           ${kind === 'ret' ? 'stroke-dasharray="5 4"' : ''} marker-end="url(#h-${kind})"/>`);
+    add(`<circle cx="${x1}" cy="${cy}" r="11" fill="${color}" stroke="#fff" stroke-width="2.5"/><text class="num" x="${x1}" y="${cy + 4}">${num}</text>`);
+    add(`<circle cx="${x2}" cy="${cy}" r="4" fill="#fff" stroke="${color}" stroke-width="2"/>`);
+  }
+
+  const ly = bottom + 34;
+  const legend = [['req', 'na request'], ['worker', 'worker, banco ou fila'], ['pay', 'chamada ao gateway'], ['erp', 'chamada ao ERP'], ['ret', 'resposta']];
+  let lx = PAD;
+  for (const [k, label] of legend) {
+    add(`<line x1="${lx}" y1="${ly}" x2="${lx + 30}" y2="${ly}" stroke="${C[k]}" stroke-width="2.2" ${k === 'ret' ? 'stroke-dasharray="5 4"' : ''} marker-end="url(#h-${k})"/>`);
+    add(`<text class="legend" x="${lx + 38}" y="${ly + 4}">${label}</text>`);
+    lx += 38 + label.length * 6.6 + 34;
+  }
+  add(`<text class="legend" x="${lx}" y="${ly + 4}">O número marca quem começa o passo.</text>`);
+
+  const H = ly + 30;
+  const svg = document.getElementById('d');
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = out;
+  document.title = `${W}x${H}`;
+</script>
+</body>
+</html>

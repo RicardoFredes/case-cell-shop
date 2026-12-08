@@ -5,7 +5,8 @@
 ```bash
 curl -i -X POST http://localhost:3000/checkout -H 'content-type: application/json' \
   -H "idempotency-key: $(uuidgen)" \
-  -d '{"items":[{"productId":"case-iphone-15-silicone","quantity":2,"expectedUnitPriceCents":5990}]}'
+  -d '{"items":[{"productId":"case-iphone-15-silicone","quantity":2,"expectedUnitPriceCents":5990}],
+       "payment":{"method":"card","token":"tok_fake"}}'
 ```
 
 ```http
@@ -15,6 +16,10 @@ Location: /orders/0f8fad5b-d9cb-469f-a165-70867728950e/status
 {"data":{"orderId":"0f8fad5b-d9cb-469f-a165-70867728950e","status":"PENDING","totalCents":11980,"currency":"BRL"},
  "meta":{"requestId":"..."}}
 ```
+
+O campo `payment` é opcional e só ilustrativo: aceita qualquer objeto, não é validado, guardado nem
+logado, e fica fora da comparação da `Idempotency-Key`. O pagamento é simulado e sempre aprovado
+(ver [Pagamento](#pagamento)).
 
 O `Location` segue o padrão async request-reply: aponta para onde acompanhar o pedido (ver
 [Status do pedido](#status-do-pedido-get-ordersorderidstatus)). O faturamento no ERP é assíncrono; o `202` diz que o pedido foi aceito com
@@ -177,16 +182,26 @@ HTTP/1.1 200 OK
 Cache-Control: no-store
 Retry-After: 2
 
-{"data":{"orderId":"0f8fad5b-d9cb-469f-a165-70867728950e","status":"PENDING","totalCents":11980,
- "currency":"BRL","createdAt":"2026-12-06T12:00:00.000Z"},"meta":{"requestId":"..."}}
+{"data":{"orderId":"0f8fad5b-d9cb-469f-a165-70867728950e","status":"PENDING","paymentStatus":null,
+ "totalCents":11980,"currency":"BRL","createdAt":"2026-12-06T12:00:00.000Z"},"meta":{"requestId":"..."}}
 ```
 
 | Status | Significado | Final |
 |---|---|---|
-| `PENDING` | Estoque reservado, aguardando faturamento no ERP | Não |
+| `PENDING` | Estoque reservado, aguardando pagamento e faturamento | Não |
 | `INVOICED` | Faturado no ERP | Sim |
 | `RECONCILING` | O ERP não respondeu no prazo; o resultado está sendo confirmado (timeout não é falha) | Não |
 | `FAILED` | O ERP recusou o faturamento; o estoque é liberado | Sim |
+
+O `paymentStatus` anda à parte do status do pedido, porque ainda muda depois que o pedido chega a um
+status final:
+
+| `paymentStatus` | Significado |
+|---|---|
+| `null` | Pagamento ainda não autorizado |
+| `AUTHORIZED` | Valor reservado no gateway, sem cobrança |
+| `CAPTURED` | Cobrado, depois do pedido `INVOICED` |
+| `CANCELLED` | Autorização desfeita, depois do pedido `FAILED` |
 
 - **Polling:** enquanto o status não é final, a resposta traz `Retry-After: 2`, o intervalo sugerido para
   consultar de novo. Status final não traz o header.
@@ -195,6 +210,29 @@ Retry-After: 2
   formato UUID (também evita mandar ao banco um valor que a coluna `uuid` recusaria).
 - **Simplificação:** não há autenticação, então quem tem o `orderId` consulta o pedido. O id é um UUID
   aleatório, que não dá para adivinhar; com login, a rota checaria o dono do pedido.
+
+## Pagamento
+
+O desafio dispensa pagamento real, então o gateway (`PaymentGateway`, em `src/infra/payment/`) é um fake
+que sempre aprova. Ele mostra onde o pagamento fica: entre a reserva e o faturamento, num worker próprio.
+
+- **Autorização** (`AuthorizePaymentUseCase`): consome `order.placed`, chama `authorize` com timeout
+  (`PAYMENT_TIMEOUT_MS`) e grava, numa transação só, `payment_status = AUTHORIZED`, o `payment_id` e o
+  evento `order.paid` no outbox. O faturamento consome `order.paid`: nunca vê pedido sem pagamento.
+- **Idempotência:** o gateway deduplica pelo `orderId`, então a autorização não precisa de claim. Timeout ou
+  erro não decide nada: a mensagem volta para a queue e o retry repete a chamada
+  (`payment.authorize_uncertain`).
+- **Captura e cancelamento** (`SettlePaymentsUseCase`): a cada `PAYMENT_SETTLEMENT_INTERVAL_MS` (10 s), um
+  job lê os pagamentos `AUTHORIZED` de pedidos com status final. `INVOICED`: `capture`. `FAILED`: `cancel`.
+  É por timer, e não por evento, porque o pedido chega ao desfecho por três caminhos (faturamento,
+  reconciliação e resolução manual).
+- **Pedido `RECONCILING`:** o pagamento espera `AUTHORIZED` até a reconciliação decidir.
+
+### Uma compra, passo a passo
+
+![Os 18 passos de uma compra: checkout na request, depois os workers de pagamento, faturamento e captura](img/fluxo-do-pedido.png)
+
+Fonte do desenho: [`diagramas/order-flow.html`](diagramas/order-flow.html).
 
 ## Outbox: o evento do pedido
 
@@ -209,8 +247,9 @@ avisar esse worker sem perder nem inventar pedido:
 Nenhum dos dois. O checkout grava o evento `order.placed` na tabela `outbox_events` **na mesma transação**
 que reserva o estoque e cria o pedido: os dois são gravados juntos ou nenhum é. Um relay separado faz o
 claim dos eventos pendentes, publica na fila fora de transação e marca `published_at` nos confirmados. Se
-cair no meio, publica de novo, por isso o consumidor deduplica pelo `eventId` e o faturamento é idempotente
-pelo `orderId`. Eventos publicados há mais de 7 dias são apagados por um job de limpeza
+cair no meio, publica de novo, por isso os consumers são idempotentes: o pagamento e o faturamento só agem
+uma vez por pedido. O `order.paid`, que o worker de pagamento grava junto com a autorização, segue o mesmo
+caminho e tem os mesmos campos mais o `paymentId`. Eventos publicados há mais de 7 dias são apagados por um job de limpeza
 (ver [Fila e worker](fila-e-worker.md)).
 
 ```json

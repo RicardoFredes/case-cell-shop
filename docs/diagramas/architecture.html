@@ -23,6 +23,7 @@
     --green: #1f8a52;  --green-tint: #e6f6ec;
     --amber: #c9790f;  --amber-tint: #fff3e0;
     --red: #cf3f35;    --red-tint: #fdecea;
+    --violet: #7a4fd6; --violet-tint: #f0eafd;
     --planned: #8c959f;
   }
   :root.dark {
@@ -39,6 +40,7 @@
     --green: #3fb96e;  --green-tint: #12291c;
     --amber: #e9a23b;  --amber-tint: #2e2210;
     --red: #f06f64;    --red-tint: #33171a;
+    --violet: #a78bfa; --violet-tint: #241a3d;
     --planned: #6e7681;
   }
 
@@ -74,14 +76,15 @@
   .green { border-top: 3px solid var(--green); }  .green .icon { background: var(--green-tint); }
   .amber { border-top: 3px solid var(--amber); }  .amber .icon { background: var(--amber-tint); }
   .red   { border-top: 3px solid var(--red); }    .red   .icon { background: var(--red-tint); }
+  .violet { border-top: 3px solid var(--violet); } .violet .icon { background: var(--violet-tint); }
 
   /* The worker jobs sit side by side, in the order of a purchase. */
-  .job { flex-direction: column; align-items: stretch; justify-content: center; gap: 4px; padding: 0 10px; }
-  .job header { display: flex; align-items: center; gap: 5px; }
+  .job { flex-direction: column; align-items: stretch; justify-content: center; gap: 4px; padding: 0 8px; }
+  .job header { display: flex; align-items: center; gap: 4px; }
   .job .icon { width: 20px; height: 20px; border-radius: 6px; flex: none; }
   .job .icon img, .job .icon svg { width: 13px; height: 13px; }
-  .job h3 { font-size: 13px; white-space: nowrap; }
-  .job p { margin: 0; font-size: 12px; }
+  .job h3 { font-size: 12px; white-space: nowrap; }
+  .job p { margin: 0; font-size: 11.5px; }
 
   /* How long the job keeps what it later deletes. */
   .retention {
@@ -98,6 +101,7 @@
   .n.req { background: var(--blue); }
   .n.async { background: var(--amber); }
   .n.erp { background: var(--red); }
+  .n.pay { background: var(--violet); }
   /* A badge sitting on a wire gets a ring in the background colour so the line stops at its edge. */
   .n.onwire { position: absolute; box-shadow: 0 0 0 3px var(--bg); }
 
@@ -111,7 +115,7 @@
 
   #legend {
     position: absolute;
-    display: flex; justify-content: center; align-items: center; gap: 26px;
+    display: flex; justify-content: center; align-items: center; gap: 22px;
     font-size: 12.5px; color: var(--muted);
   }
   #legend div { display: flex; align-items: center; gap: 8px; }
@@ -141,7 +145,12 @@
   </div>
   <div class="card green" id="queue">
     <div class="icon"><img src="icons/rabbitmq.svg" alt=""></div>
-    <div><h3>RabbitMQ</h3><p>fila + DLQ</p></div>
+    <div><h3>RabbitMQ</h3><p>uma fila, dois<br>eventos + DLQ</p></div>
+  </div>
+  <div class="card violet" id="gateway">
+    <div class="icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#7a4fd6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><path d="M7 15h4"/></svg></div>
+    <div><h3>Gateway</h3><p>pagamento (stub:<br>sempre aprova)</p></div>
   </div>
   <div class="card red" id="erp">
     <div class="icon"><img src="icons/server.svg" alt=""></div>
@@ -149,19 +158,27 @@
   </div>
 
   <div class="card amber job" id="relay">
-    <header><div class="icon"><img src="icons/sync.svg" alt=""></div><h3>Relay do outbox</h3></header>
+    <header><div class="icon"><img src="icons/sync.svg" alt=""></div><h3>Relay</h3></header>
     <p>lê o outbox e publica na fila</p>
   </div>
   <div class="card amber job" id="billing">
     <header><div class="icon"><img src="icons/invoice.svg" alt=""></div><h3>Faturamento</h3></header>
-    <p>emite a nota e atualiza o status</p>
+    <p>emite a nota do pedido pago</p>
+  </div>
+  <div class="card amber job" id="settle">
+    <header>
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="#D9822B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18"/></svg></div>
+      <h3>Pagamento</h3>
+    </header>
+    <p>autoriza; depois captura ou cancela</p>
   </div>
   <div class="card amber job" id="reconcile">
     <header><div class="icon"><img src="icons/check.svg" alt=""></div><h3>Reconciliação</h3></header>
     <p>resolve pedidos incertos no ERP</p>
   </div>
   <div class="card amber job" id="sync">
-    <header><div class="icon"><img src="icons/sync.svg" alt=""></div><h3>Sync do espelho</h3></header>
+    <header><div class="icon"><img src="icons/sync.svg" alt=""></div><h3>Sync</h3></header>
     <p>copia preço e saldo do ERP a cada 1 min</p>
   </div>
   <div class="card amber job" id="cleanup">
@@ -189,10 +206,12 @@
   place('client', 20, 20, 190, H); place('api', 345, 20, 190, H); place('redis', 670, 20, 190, H);
 
   const Y_DATA = 196;
-  place('db', LEFT, Y_DATA, 190, H); place('queue', 345, Y_DATA, 190, H); place('erp', 670, Y_DATA, 190, H);
+  const STEP = (670 - LEFT) / 3;
+  place('db', LEFT, Y_DATA, 190, H); place('queue', LEFT + STEP, Y_DATA, 190, H);
+  place('gateway', LEFT + 2 * STEP, Y_DATA, 190, H); place('erp', 670, Y_DATA, 190, H);
 
-  const BOX = { x: LEFT, y: 340, w: 860 - LEFT }, PAD = 0, GAP_J = 12, JOB_H = 84, CAPTION = 12;
-  const JOBS = ['relay', 'billing', 'reconcile', 'sync', 'cleanup'];
+  const BOX = { x: LEFT, y: 384, w: 860 - LEFT }, PAD = 0, GAP_J = 12, JOB_H = 84, CAPTION = 12;
+  const JOBS = ['relay', 'settle', 'billing', 'reconcile', 'sync', 'cleanup'];
   const jobW = (BOX.w - 2 * PAD - (JOBS.length - 1) * GAP_J) / JOBS.length;
   JOBS.forEach((id, i) => place(id, BOX.x + PAD + i * (jobW + GAP_J), BOX.y + PAD, jobW, JOB_H));
   const boxBottom = BOX.y + PAD + JOB_H + CAPTION;
@@ -204,9 +223,9 @@
   document.getElementById('canvas').style.height = `${under(0) + 72}px`;
 
   const css = getComputedStyle(document.documentElement);
-  const COLOR = { req: '--blue', async: '--amber', erp: '--red', erpAsync: '--red', planned: '--planned' };
+  const COLOR = { req: '--blue', async: '--amber', erp: '--red', erpAsync: '--red', pay: '--violet', planned: '--planned' };
   const color = (k) => css.getPropertyValue(COLOR[k]).trim();
-  const dash = (k) => ({ async: '6 5', erpAsync: '6 5', planned: '2 4' })[k] ?? null;
+  const dash = (k) => ({ async: '6 5', erpAsync: '6 5', pay: '6 5', planned: '2 4' })[k] ?? null;
   const badgeClass = (k) => (k === 'erpAsync' ? 'erp' : k);
 
   const box = (id) => {
@@ -278,29 +297,36 @@
     kind: 'erp', seg: 1, at: 'below', lines: [[null, 'no miss do cache, busca a vitrine']],
   });
 
-  // Between the data layer and the worker: wires that rise from the top of each job, on three lanes
-  // (relay to queue, queue to billing, ERP bus) stacked so none of them cross.
-  const gapMid = (B('db') + T('relay')) / 2;
-  const laneHi = gapMid - 10, laneMid = gapMid + 6, erpBus = gapMid + 18;
+  // Between the data layer and the worker. A purchase crosses the queue twice: `order.placed` goes to
+  // the payment job, which authorizes and writes `order.paid`; that event goes to billing.
+  const laneHi = B('db') + 16, laneMid = laneHi + 15, payBus = laneMid + 19, erpBus = payBus + 17;
   const relayX = (f) => L('relay') + f * box('relay').w;
   wire({ pts: [[relayX(0.35), T('relay')], [relayX(0.35), B('db')]], kind: 'async', n: 3 });
-  const queueIn = L('queue') + 24, queueOut = L('queue') + 60;
+  const queueIn = L('queue') + 20, toPay = L('queue') + 52, toBilling = CX('billing') - 16;
   wire({
     pts: [[relayX(0.85), T('relay')], [relayX(0.85), laneHi], [queueIn, laneHi], [queueIn, B('queue')]],
     kind: 'async', n: 4, nSeg: 1,
   });
-  const billingIn = L('billing') + 30;
+  const payIn = L('settle') + 30;
   wire({
-    pts: [[queueOut, B('queue')], [queueOut, laneMid], [billingIn, laneMid], [billingIn, T('billing')]],
-    kind: 'async', n: 5, nSeg: 0,
+    pts: [[toPay, B('queue')], [toPay, laneMid], [payIn, laneMid], [payIn, T('settle')]],
+    kind: 'async', n: 5, nSeg: 1,
   });
+  wire({ pts: [[toBilling, B('queue')], [toBilling, T('billing')]], kind: 'async', n: 8, nAt: [toBilling, B('queue') + 20] });
   const junction = (x, y, kind) =>
     svg.insertAdjacentHTML('beforeend', `<circle cx="${x}" cy="${y}" r="4" fill="${color(kind)}"/>`);
+  const badge = (n, x, y, kind) => canvas.insertAdjacentHTML('beforeend',
+    `<span class="n onwire ${badgeClass(kind)}" style="left:${x - 10}px;top:${y - 10}px">${n}</span>`);
+
+  // Only the payment job talks to the gateway: it authorizes (6) and later captures or cancels (11).
+  const payUp = R('settle') - 18, gwIn = CX('gateway');
+  wire({ pts: [[payUp, T('settle')], [payUp, payBus], [gwIn, payBus], [gwIn, B('gateway')]], kind: 'pay', n: 6, nAt: [gwIn - 76, payBus] });
+  badge(11, gwIn - 44, payBus, 'pay');
 
   // Billing, reconciliation and sync all call the ERP: they join a shared bus whose trunk rises into it.
   const erpTrunk = CX('erp') - 20;
-  const billingUp = R('billing') - 18, reconcileUp = R('reconcile') - 18, syncUp = R('sync') - 30;
-  wire({ pts: [[billingUp, T('billing')], [billingUp, erpBus], [erpTrunk, erpBus], [erpTrunk, B('erp')]], kind: 'erpAsync', n: 6, nAt: [(billingUp + reconcileUp) / 2, erpBus] });
+  const billingUp = R('billing') - 16, reconcileUp = R('reconcile') - 6, syncUp = R('sync') - 30;
+  wire({ pts: [[billingUp, T('billing')], [billingUp, erpBus], [erpTrunk, erpBus], [erpTrunk, B('erp')]], kind: 'erpAsync', n: 9, nAt: [(reconcileUp + syncUp) / 2, erpBus] });
   wire({ pts: [[reconcileUp, T('reconcile')], [reconcileUp, erpBus]], kind: 'erpAsync', head: false });
   wire({ pts: [[syncUp, T('sync')], [syncUp, erpBus]], kind: 'erpAsync', head: false });
   junction(reconcileUp, erpBus, 'erpAsync');
@@ -310,9 +336,11 @@
   const dbBus = under(0), dbRail = rail(0);
   const down = (id) => L(id) + 30;
   wire({ pts: [[down('sync'), B('sync')], [down('sync'), dbBus], [dbRail, dbBus], [dbRail, CY('db')], [L('db'), CY('db')]], kind: 'async' });
-  wire({ pts: [[down('billing'), B('billing')], [down('billing'), dbBus]], kind: 'async', head: false, n: 7 });
+  wire({ pts: [[down('settle'), B('settle')], [down('settle'), dbBus]], kind: 'async', head: false, n: 7 });
+  wire({ pts: [[down('billing'), B('billing')], [down('billing'), dbBus]], kind: 'async', head: false, n: 10 });
   wire({ pts: [[down('reconcile'), B('reconcile')], [down('reconcile'), dbBus]], kind: 'async', head: false });
   wire({ pts: [[down('cleanup'), B('cleanup')], [down('cleanup'), dbBus], [down('sync'), dbBus]], kind: 'async', head: false });
+  junction(down('settle'), dbBus, 'async');
   junction(down('billing'), dbBus, 'async');
   junction(down('reconcile'), dbBus, 'async');
   junction(down('sync'), dbBus, 'async');
@@ -323,7 +351,8 @@
   document.getElementById('legend').innerHTML = `
     <div>${sample('req')} na requisição</div>
     <div>${sample('async')} no worker</div>
-    <div>${sample('erpAsync')} chamada ao ERP, com timeout</div>
+    <div>${sample('erpAsync')} ERP, com timeout</div>
+    <div>${sample('pay')} gateway, com timeout</div>
     <div><span class="n req">1</span> passos de uma compra</div>`;
 </script>
 </body>
