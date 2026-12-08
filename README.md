@@ -99,8 +99,7 @@ Testes: `pnpm test` (com Node 26); `pnpm test:coverage` mostra a cobertura.
 
 - **ERP fake** em memória, com falhas simuláveis pelas rotas `/devtools` (lentidão, timeout, erro).
 - **Sem autenticação:** a `Idempotency-Key` vale para todos os clientes e não expira.
-- **Pagamento simulado:** o gateway é um stub que sempre aprova
-  (ver [respostas conceituais](docs/respostas-conceituais.md#onde-entra-o-pagamento)).
+- **Pagamento simulado:** o gateway é um stub que sempre aprova.
 - **Sem Pix nem boleto:** o desenho de pagamento considera só cartão, que responde na hora. Pix e boleto
   são pagos depois, ou nunca: exigiriam webhook do gateway e reserva com prazo, e não estão previstos.
 - **Fila em memória** no `make up-lite`: se o processo cair, a mensagem se perde. No `make up-all`
