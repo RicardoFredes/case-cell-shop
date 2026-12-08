@@ -16,6 +16,7 @@ de segundos sai como `http_server_request_duration_count`, `_sum` e `_bucket`.
 | ERP | `erp_client_duration` (s) | `erp_operation`; `outcome`: `success`, `error`, `timeout`, `rejected` |
 | Checkout | `checkout_results_total` | `outcome`: `placed`, `replayed`, `out_of_stock`, `price_changed`, `product_not_found`, `pricing_unavailable`, `idempotency_key_reused`, `error` |
 | Queue | `queue_messages_total`, `queue_message_duration` (s), `queue_depth` (só no modo em memória; com RabbitMQ, a profundidade vem do broker, pelo `rabbitmq_prometheus`) | `message_type`, `outcome` (`processed`, `retry_scheduled`, `dead_lettered`); `state` (`ready`, `waiting_retry`) |
+| Pagamento | `orders_payment_outcomes_total`, `orders_payment_settlements_total` | `outcome`: `authorized`, `uncertain` na autorização; `captured`, `cancelled`, `failed` na captura |
 | Faturamento | `orders_invoicing_outcomes_total` | `outcome`: `invoiced`, `rejected`, `uncertain`, `not_recorded` |
 | Reconciliação | `orders_reconciliation_outcomes_total` | `outcome`: `invoiced`, `reinvoiced`, `failed`, `retried`, `exhausted` |
 | Sync de produtos | `products_sync_applied_total`, `products_sync_failures_total` | `reason` nas falhas: `timeout`, `error` |
