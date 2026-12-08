@@ -44,6 +44,7 @@ export type {
   StoredOrder,
   StuckOrder,
 } from './repositories/order.repository.js';
+export { AuthorizePaymentUseCase } from './use-cases/authorize-payment.use-case.js';
 export {
   type ForcedOrderStatus,
   type ForceOrderStatusInput,
@@ -53,7 +54,7 @@ export {
   type GetOrderStatusInput,
   GetOrderStatusUseCase,
 } from './use-cases/get-order-status.use-case.js';
-export { HandleOrderPlacedUseCase } from './use-cases/handle-order-placed.use-case.js';
+export { HandleOrderPaidUseCase } from './use-cases/handle-order-paid.use-case.js';
 export { ListStuckOrdersUseCase } from './use-cases/list-stuck-orders.use-case.js';
 export {
   type PlaceOrderInput,

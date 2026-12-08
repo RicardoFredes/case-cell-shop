@@ -3,6 +3,7 @@ import { createTestApp } from '@test/helpers/app.js';
 import { createTestDatabase } from '@test/helpers/database.js';
 import { seedProduct } from '@test/helpers/erp.js';
 import { seedMirror } from '@test/helpers/mirror.js';
+import { orderEventsHandler, relayOrderEvents } from '@test/helpers/order-events.js';
 import { createTestTelemetry } from '@test/helpers/telemetry.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
@@ -37,7 +38,7 @@ describe('order trace: checkout → outbox → queue → worker → ERP', () => 
       meter,
       tracer,
     });
-    queue.consume((message) => useCases.handleOrderPlaced.execute(message));
+    queue.consume(orderEventsHandler(useCases, deps.logger));
     const relay = new OutboxRelay({
       db: database.db,
       queue,
@@ -60,7 +61,7 @@ describe('order trace: checkout → outbox → queue → worker → ERP', () => 
       { items: [{ productId: PRODUCT.id, quantity: 1, expectedUnitPriceCents: PRODUCT.priceCents }] },
       { headers: { 'idempotency-key': randomUUID(), traceparent: TRACEPARENT } },
     );
-    await relay.runOnce();
+    await relayOrderEvents(relay);
     await queue.close();
 
     // Assert
@@ -72,6 +73,8 @@ describe('order trace: checkout → outbox → queue → worker → ERP', () => 
     for (const name of [
       'checkout.place_order',
       'queue.process order.placed',
+      'orders.authorize_payment',
+      'queue.process order.paid',
       'orders.invoice',
       'erp.createInvoice',
     ]) {

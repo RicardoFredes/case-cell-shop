@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { type Counter, context, type Meter, propagation, type Tracer } from '@opentelemetry/api';
+import type { Counter, Meter, Tracer } from '@opentelemetry/api';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import type { ProductPriceReader } from '@/modules/inventory/index.js';
 import {
@@ -17,6 +17,7 @@ import type {
   PlaceOrderResult,
 } from '@/modules/orders/repositories/order.repository.js';
 import { noopMeter, noopTracer } from '@/shared/observability/noop.js';
+import { activeTraceContext } from '@/shared/observability/trace-context.js';
 import { withSpan } from '@/shared/observability/with-span.js';
 
 export type PlaceOrderItemInput = {
@@ -230,13 +231,6 @@ export class PlaceOrderUseCase {
     }
     return priced;
   }
-}
-
-/** The active trace as W3C headers, or `undefined` when there is none to continue. */
-function activeTraceContext(): Record<string, string> | undefined {
-  const carrier: Record<string, string> = {};
-  propagation.inject(context.active(), carrier);
-  return Object.keys(carrier).length > 0 ? carrier : undefined;
 }
 
 function checkoutOutcomeOf(err: unknown): CheckoutOutcome {

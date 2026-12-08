@@ -3,6 +3,7 @@ import { createTestApp } from '@test/helpers/app.js';
 import { createTestDatabase } from '@test/helpers/database.js';
 import { seedProduct } from '@test/helpers/erp.js';
 import { seedMirror } from '@test/helpers/mirror.js';
+import { orderEventsHandler, relayOrderEvents } from '@test/helpers/order-events.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
@@ -24,7 +25,7 @@ describe('order.placed flow: checkout → outbox → relay → queue → worker'
   });
   afterEach(() => database.close());
 
-  /** Checkout, one relay cycle and the worker draining the queue; then the status the client would poll. */
+  /** Checkout, the relay cycles of both order events and the worker draining the queue; then the status the client would poll. */
   const placeAndProcess = async (erp: FakeErpService) => {
     const { client, lines, useCases, deps } = createTestApp({ database, erp });
     const queue = new MemoryQueue({
@@ -32,7 +33,7 @@ describe('order.placed flow: checkout → outbox → relay → queue → worker'
       retry: { maxAttempts: 3, baseDelayMs: 1, maxDelayMs: 5 },
       deadLetters: new DrizzleDeadLetterStore(database.db),
     });
-    queue.consume((message) => useCases.handleOrderPlaced.execute(message));
+    queue.consume(orderEventsHandler(useCases, deps.logger));
     const relay = new OutboxRelay({
       db: database.db,
       queue,
@@ -47,7 +48,7 @@ describe('order.placed flow: checkout → outbox → relay → queue → worker'
       { headers: { 'idempotency-key': randomUUID() } },
     );
     expect(checkout.status).toBe(202);
-    await relay.runOnce();
+    await relayOrderEvents(relay);
     await queue.close();
     const status = await client.get<{ data: { status: string } }>(
       `/orders/${checkout.body.data.orderId}/status`,

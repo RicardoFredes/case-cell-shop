@@ -6,7 +6,7 @@ import { OutboxRelay } from '@/infra/database/outbox-relay.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import {
   BackgroundWorker,
-  orderPlacedWorker,
+  orderEventsWorker,
   outboxCleanupWorker,
   outboxRelayWorker,
   productSyncWorker,
@@ -15,7 +15,7 @@ import {
 
 type WorkerDeps = {
   infra: Pick<Infra, 'database' | 'queue' | 'telemetry'>;
-  useCases: Pick<UseCases, 'handleOrderPlaced' | 'reconcileOrders' | 'syncProducts'>;
+  useCases: Pick<UseCases, 'authorizePayment' | 'handleOrderPaid' | 'reconcileOrders' | 'syncProducts'>;
   config: Pick<
     Config,
     | 'OUTBOX_POLL_INTERVAL_MS'
@@ -37,7 +37,12 @@ type WorkerDeps = {
  */
 export function startWorker({ infra, useCases, config, logger }: WorkerDeps): { stop(): Promise<void> } {
   const workers = [
-    orderPlacedWorker({ queue: infra.queue, handleOrderPlaced: useCases.handleOrderPlaced }),
+    orderEventsWorker({
+      queue: infra.queue,
+      authorizePayment: useCases.authorizePayment,
+      handleOrderPaid: useCases.handleOrderPaid,
+      logger,
+    }),
     outboxRelayWorker({
       relay: new OutboxRelay({
         db: infra.database.db,

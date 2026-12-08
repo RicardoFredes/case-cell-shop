@@ -4,10 +4,10 @@ import { createTestDatabase } from '@test/helpers/database.js';
 import { seedProduct } from '@test/helpers/erp.js';
 import { createTestLogger } from '@test/helpers/logger.js';
 import { seedMirror } from '@test/helpers/mirror.js';
+import { handleOrderEvents } from '@test/helpers/order-events.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
-import { outboxEvents } from '@/infra/database/schema.js';
 import { ErpFaultSettings, ErpHeldCalls, FakeErpService, UnstableErpService } from '@/infra/erp/index.js';
 import { productStock } from '@/modules/inventory/index.js';
 import type { ReconciliationSummary } from '@/modules/orders/index.js';
@@ -38,7 +38,7 @@ describe('reconciliation flow: uncertain invoice → devtools cycle → final st
     return { ...app, fake };
   };
 
-  /** Checkout, then the worker handling its `order.placed` event once. */
+  /** Checkout, then the worker handling the order events once: payment, then invoicing. */
   const placeAndInvoice = async ({ client, useCases }: ReturnType<typeof makeSut>) => {
     const checkout = await client.post<{ data: { orderId: string } }>(
       '/checkout',
@@ -46,17 +46,7 @@ describe('reconciliation flow: uncertain invoice → devtools cycle → final st
       { headers: { 'idempotency-key': randomUUID() } },
     );
     const { orderId } = checkout.body.data;
-    const [event] = await database.db
-      .select()
-      .from(outboxEvents)
-      .where(eq(outboxEvents.aggregateId, orderId));
-    if (!event) throw new Error('esperava o evento do pedido no outbox');
-    await useCases.handleOrderPlaced.execute({
-      id: event.id,
-      type: event.type,
-      payload: event.payload,
-      correlationId: event.correlationId,
-    });
+    await handleOrderEvents(database.db, useCases, orderId);
     return orderId;
   };
 

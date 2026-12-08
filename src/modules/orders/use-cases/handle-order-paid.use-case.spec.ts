@@ -3,29 +3,30 @@ import { createTestTelemetry } from '@test/helpers/telemetry.js';
 import { describe, expect, it, vi } from 'vitest';
 import { ErpInvoiceRejectedError, type ErpService } from '@/infra/erp/index.js';
 import { NonRetryableMessageError, type QueueMessage } from '@/infra/queue/index.js';
-import type { OrderPlacedEvent } from '@/modules/orders/events/order-placed.event.js';
+import type { OrderPaidEvent } from '@/modules/orders/events/order-paid.event.js';
 import type { OrderRepository, PlacedOrder } from '@/modules/orders/repositories/order.repository.js';
-import { HandleOrderPlacedUseCase } from './handle-order-placed.use-case.js';
+import { HandleOrderPaidUseCase } from './handle-order-paid.use-case.js';
 
 const ORDER_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const EVENT_ID = '3b241101-e2bb-4255-8caf-4136c566a962';
 const CORRELATION_ID = 'corr-1';
 
-const makeEvent = (overrides: Partial<Record<keyof OrderPlacedEvent, unknown>> = {}) => ({
+const makeEvent = (overrides: Partial<Record<keyof OrderPaidEvent, unknown>> = {}) => ({
   eventId: EVENT_ID,
-  type: 'order.placed',
+  type: 'order.paid',
   version: 1,
   occurredAt: '2026-12-06T12:00:00.000Z',
   orderId: ORDER_ID,
   totalCents: 9980,
   currency: 'BRL',
   items: [{ productId: 'a', quantity: 2, unitPriceCents: 4990 }],
+  paymentId: 'pay_1',
   ...overrides,
 });
 
 const makeMessage = (payload: unknown = makeEvent()): QueueMessage => ({
   id: EVENT_ID,
-  type: 'order.placed',
+  type: 'order.paid',
   payload,
   correlationId: CORRELATION_ID,
 });
@@ -33,7 +34,7 @@ const makeMessage = (payload: unknown = makeEvent()): QueueMessage => ({
 const makePlacedOrder = (overrides: Partial<PlacedOrder> = {}): PlacedOrder => ({
   orderId: ORDER_ID,
   status: 'PENDING',
-  paymentStatus: null,
+  paymentStatus: 'AUTHORIZED',
   totalCents: 9980,
   currency: 'BRL',
   createdAt: '2026-12-06T12:00:00.000Z',
@@ -54,7 +55,7 @@ const makeSut = () => {
   const createInvoice = vi.fn<ErpService['createInvoice']>().mockResolvedValue({ invoiceId: INVOICE_ID });
   const { logger, lines } = createTestLogger();
   const { telemetry, metric } = createTestTelemetry();
-  const sut = new HandleOrderPlacedUseCase({
+  const sut = new HandleOrderPaidUseCase({
     orders,
     erp: { createInvoice },
     erpTimeoutMs: ERP_TIMEOUT_MS,
@@ -65,7 +66,7 @@ const makeSut = () => {
   return { sut, findById: orders.findById, orders, createInvoice, lines, metric };
 };
 
-describe('HandleOrderPlacedUseCase', () => {
+describe('HandleOrderPaidUseCase', () => {
   describe('invalid input', () => {
     it.each([
       ['a malformed payload', { orderId: 'not-a-uuid' }],
