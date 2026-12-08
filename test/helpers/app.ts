@@ -80,6 +80,7 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     erp: new FakeErpService(),
     payments: new FakePaymentGateway(),
     paymentTimeoutMs: TEST_ERP_TIMEOUT_MS,
+    paymentSettlementBatchSize: 50,
     erpCatalogTimeoutMs: TEST_ERP_TIMEOUT_MS,
     erpInvoiceTimeoutMs: TEST_ERP_TIMEOUT_MS,
     erpLookupTimeoutMs: TEST_ERP_TIMEOUT_MS,

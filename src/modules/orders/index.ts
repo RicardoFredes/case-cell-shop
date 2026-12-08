@@ -67,3 +67,4 @@ export {
 } from './use-cases/reconcile-orders.use-case.js';
 export { type ResolveOrderInput, ResolveOrderUseCase } from './use-cases/resolve-order.use-case.js';
 export { RestartReconciliationUseCase } from './use-cases/restart-reconciliation.use-case.js';
+export { SettlePaymentsUseCase } from './use-cases/settle-payments.use-case.js';

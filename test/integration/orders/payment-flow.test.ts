@@ -10,7 +10,7 @@ import type { Database } from '@/infra/database/client.js';
 import { DrizzleDeadLetterStore } from '@/infra/database/dead-letter.store.js';
 import { OutboxRelay } from '@/infra/database/outbox-relay.js';
 import { deadLetterMessages, outboxEvents } from '@/infra/database/schema.js';
-import { FakeErpService } from '@/infra/erp/index.js';
+import { ErpInvoiceRejectedError, FakeErpService } from '@/infra/erp/index.js';
 import { FakePaymentGateway } from '@/infra/payment/index.js';
 import { MemoryQueue } from '@/infra/queue/index.js';
 import { ORDER_PLACED, orders } from '@/modules/orders/index.js';
@@ -135,6 +135,61 @@ describe('payment flow: order.placed → gateway → order.paid → invoicing', 
       expect(sut.erp.issuedInvoices()).toHaveLength(1);
       expect((await eventsOf(orderId)).map((event) => event.type)).toEqual(['order.placed', 'order.paid']);
       expect(sut.lines).toContainEqual(expect.objectContaining({ event: 'order_event.duplicate', orderId }));
+    });
+  });
+
+  describe('settlement', () => {
+    it('cancels the authorization and returns the stock when the ERP rejects the invoice', async () => {
+      // Arrange
+      const sut = makeSut();
+      vi.spyOn(sut.erp, 'createInvoice').mockRejectedValue(new ErpInvoiceRejectedError('pedido inválido'));
+      const orderId = await checkout(sut);
+      await relayOrderEvents(sut.relay);
+      await sut.queue.close();
+
+      // Act
+      const result = await sut.useCases.settlePayments.runOnce();
+
+      // Assert
+      expect(result).toEqual({ captured: 0, cancelled: 1, failed: 0 });
+      expect(await orderRow(orderId)).toMatchObject({ status: 'FAILED', paymentStatus: 'CANCELLED' });
+      expect(sut.payments.payments()).toEqual([expect.objectContaining({ status: 'cancelled' })]);
+      expect(sut.lines).toContainEqual(expect.objectContaining({ event: 'payment.cancelled', orderId }));
+    });
+
+    it('leaves the payment AUTHORIZED while the order is still PENDING', async () => {
+      // Arrange
+      const sut = makeSut();
+      const orderId = await checkout(sut);
+      await sut.useCases.authorizePayment.execute(
+        await orderEventMessage(database.db, orderId, ORDER_PLACED),
+      );
+
+      // Act
+      const result = await sut.useCases.settlePayments.runOnce();
+
+      // Assert
+      expect(result).toEqual({ captured: 0, cancelled: 0, failed: 0 });
+      expect(await orderRow(orderId)).toMatchObject({ status: 'PENDING', paymentStatus: 'AUTHORIZED' });
+    });
+
+    it('captures the payment of an invoiced order once, whatever the number of cycles', async () => {
+      // Arrange
+      const sut = makeSut();
+      const capture = vi.spyOn(sut.payments, 'capture');
+      const orderId = await checkout(sut);
+      await relayOrderEvents(sut.relay);
+      await sut.queue.close();
+
+      // Act
+      const first = await sut.useCases.settlePayments.runOnce();
+      const second = await sut.useCases.settlePayments.runOnce();
+
+      // Assert
+      expect([first.captured, second.captured]).toEqual([1, 0]);
+      expect(capture).toHaveBeenCalledTimes(1);
+      expect(await orderRow(orderId)).toMatchObject({ status: 'INVOICED', paymentStatus: 'CAPTURED' });
+      expect(sut.payments.payments()).toEqual([expect.objectContaining({ status: 'captured' })]);
     });
   });
 

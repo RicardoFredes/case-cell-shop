@@ -27,6 +27,7 @@ import {
   ReconcileOrdersUseCase,
   ResolveOrderUseCase,
   RestartReconciliationUseCase,
+  SettlePaymentsUseCase,
 } from '@/modules/orders/index.js';
 import { ListProductsUseCase } from '@/modules/products/index.js';
 
@@ -48,6 +49,7 @@ type UseCasesSources = {
     | 'ERP_SYNC_TIMEOUT_MS'
     | 'ERP_OUTAGE_TOLERANCE_MS'
     | 'PAYMENT_TIMEOUT_MS'
+    | 'PAYMENT_SETTLEMENT_BATCH_SIZE'
   >;
   infra: Pick<Infra, 'database' | 'erp' | 'payments' | 'catalogCache' | 'telemetry' | 'queue'>;
   logger: Logger;
@@ -65,6 +67,8 @@ export type UseCasesDeps = {
   payments: PaymentGateway;
   /** Deadline of each gateway call. The default lives only in `config.ts`. */
   paymentTimeoutMs: number;
+  /** Payments captured or cancelled per settlement cycle. */
+  paymentSettlementBatchSize: number;
   /** Storefront deadline for reading the ERP catalog. The default lives only in `config.ts`. */
   erpCatalogTimeoutMs: number;
   /** Worker deadline for the ERP to issue the invoice. The default lives only in `config.ts`. */
@@ -107,6 +111,7 @@ export function useCasesDepsFrom({ config, infra, logger }: UseCasesSources): Us
     erp: infra.erp,
     payments: infra.payments,
     paymentTimeoutMs: config.PAYMENT_TIMEOUT_MS,
+    paymentSettlementBatchSize: config.PAYMENT_SETTLEMENT_BATCH_SIZE,
     erpCatalogTimeoutMs: config.ERP_CATALOG_TIMEOUT_MS,
     erpInvoiceTimeoutMs: config.ERP_INVOICE_TIMEOUT_MS,
     erpLookupTimeoutMs: config.ERP_LOOKUP_TIMEOUT_MS,
@@ -192,6 +197,15 @@ export function createUseCases(deps: UseCasesDeps, { databaseGauges = true }: Cr
     meter,
     tracer,
   });
+  // Worker: captures or cancels the authorized payments of orders that reached a final status.
+  const settlePayments = new SettlePaymentsUseCase({
+    orders,
+    payments: deps.payments,
+    paymentTimeoutMs: deps.paymentTimeoutMs,
+    batchSize: deps.paymentSettlementBatchSize,
+    logger,
+    meter,
+  });
   // Worker: consumes order.paid and invoices the order in the ERP.
   const handleOrderPaid = new HandleOrderPaidUseCase({
     orders,
@@ -249,6 +263,7 @@ export function createUseCases(deps: UseCasesDeps, { databaseGauges = true }: Cr
     getOrderStatus,
     authorizePayment,
     handleOrderPaid,
+    settlePayments,
     reconcileOrders,
     syncProducts,
     forceOrderStatus,

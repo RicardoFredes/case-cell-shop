@@ -9,13 +9,17 @@ import {
   orderEventsWorker,
   outboxCleanupWorker,
   outboxRelayWorker,
+  paymentSettlementWorker,
   productSyncWorker,
   reconciliationWorker,
 } from '@/workers/index.js';
 
 type WorkerDeps = {
   infra: Pick<Infra, 'database' | 'queue' | 'telemetry'>;
-  useCases: Pick<UseCases, 'authorizePayment' | 'handleOrderPaid' | 'reconcileOrders' | 'syncProducts'>;
+  useCases: Pick<
+    UseCases,
+    'authorizePayment' | 'handleOrderPaid' | 'settlePayments' | 'reconcileOrders' | 'syncProducts'
+  >;
   config: Pick<
     Config,
     | 'OUTBOX_POLL_INTERVAL_MS'
@@ -25,6 +29,7 @@ type WorkerDeps = {
     | 'OUTBOX_RETENTION_DAYS'
     | 'OUTBOX_CLEANUP_BATCH_SIZE'
     | 'RECONCILIATION_INTERVAL_MS'
+    | 'PAYMENT_SETTLEMENT_INTERVAL_MS'
     | 'PRODUCT_SYNC_INTERVAL_MS'
   >;
   logger: Logger;
@@ -66,6 +71,10 @@ export function startWorker({ infra, useCases, config, logger }: WorkerDeps): { 
     reconciliationWorker({
       reconcileOrders: useCases.reconcileOrders,
       intervalMs: config.RECONCILIATION_INTERVAL_MS,
+    }),
+    paymentSettlementWorker({
+      settlePayments: useCases.settlePayments,
+      intervalMs: config.PAYMENT_SETTLEMENT_INTERVAL_MS,
     }),
     productSyncWorker({
       syncProducts: useCases.syncProducts,
