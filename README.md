@@ -111,8 +111,7 @@ Testes: `pnpm test` (com Node 26); `pnpm test:coverage` mostra a cobertura.
   esperam atrás delas. Uma fila por worker daria a cada serviço externo o seu limite.
 - **Ritmo do worker fixo:** cada réplica fatura até 5 pedidos por vez, o que limita a carga no ERP. Mas
   o limite não diminui quando o ERP fica lento nem para as chamadas quando ele cai: faltam circuit breaker
-  e um teto global de chamadas
-  (ver [respostas conceituais](docs/respostas-conceituais.md#ritmo-do-worker-quando-o-erp-fica-lento)).
+  e um teto global de chamadas.
 - **Com mais tempo:** sync completo do catálogo para pegar produtos removidos, e worker separado em
   serviços para escalar só o faturamento.
 
