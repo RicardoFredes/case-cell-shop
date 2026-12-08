@@ -34,6 +34,11 @@ const envSchema = z.object({
   ERP_INVOICE_TIMEOUT_MS: z.coerce.number().int().positive().default(3_000),
   // Reconciliation deadline for the ERP to say whether an order has an invoice; past it nothing is decided.
   ERP_LOOKUP_TIMEOUT_MS: z.coerce.number().int().positive().default(1_500),
+  // Deadline of each payment gateway call; when exceeded nothing is decided and the call is repeated later.
+  PAYMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(3_000),
+  // Capture or cancel of authorized payments once the order ends: cycle interval and payments per cycle.
+  PAYMENT_SETTLEMENT_INTERVAL_MS: z.coerce.number().int().positive().default(10_000),
+  PAYMENT_SETTLEMENT_BATCH_SIZE: z.coerce.number().int().positive().default(50),
   // With REDIS_URL the catalog cache is Redis (shared between instances); without it, in memory.
   REDIS_URL: z
     .string()

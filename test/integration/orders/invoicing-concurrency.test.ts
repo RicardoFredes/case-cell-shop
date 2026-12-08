@@ -2,13 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { createPostgresTestDatabase, createTestDatabase } from '@test/helpers/database.js';
 import { seedProduct } from '@test/helpers/erp.js';
 import { createTestLogger } from '@test/helpers/logger.js';
+import { authorizeOrderPayment } from '@test/helpers/order-events.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
-import { outboxEvents } from '@/infra/database/schema.js';
 import { FakeErpService } from '@/infra/erp/index.js';
+import { FakePaymentGateway } from '@/infra/payment/index.js';
 import { productStock, seedStock } from '@/modules/inventory/index.js';
-import { DrizzleOrderRepository, HandleOrderPlacedUseCase, orders } from '@/modules/orders/index.js';
+import {
+  AuthorizePaymentUseCase,
+  DrizzleOrderRepository,
+  HandleOrderPaidUseCase,
+  orders,
+} from '@/modules/orders/index.js';
 
 const PRODUCT = seedProduct(3);
 
@@ -118,7 +124,13 @@ describe.each(backends)('order invoicing under concurrency ($name)', ({ url }) =
     const repository = new DrizzleOrderRepository(database.db);
     const erp = new FakeErpService();
     const { logger, lines } = createTestLogger();
-    const consumer = new HandleOrderPlacedUseCase({ orders: repository, erp, erpTimeoutMs: 5_000, logger });
+    const consumer = new HandleOrderPaidUseCase({ orders: repository, erp, erpTimeoutMs: 5_000, logger });
+    const authorizePayment = new AuthorizePaymentUseCase({
+      orders: repository,
+      payments: new FakePaymentGateway(),
+      paymentTimeoutMs: 5_000,
+      logger,
+    });
     const orderId = randomUUID();
     await repository.placeOrder({
       orderId,
@@ -129,17 +141,7 @@ describe.each(backends)('order invoicing under concurrency ($name)', ({ url }) =
       items: [{ productId: PRODUCT.id, quantity: 1, unitPriceCents: PRODUCT.priceCents }],
       correlationId: 'corr',
     });
-    const [event] = await database.db
-      .select()
-      .from(outboxEvents)
-      .where(eq(outboxEvents.aggregateId, orderId));
-    if (!event) throw new Error('esperava o evento do pedido no outbox');
-    const message = {
-      id: event.id,
-      type: event.type,
-      payload: event.payload,
-      correlationId: event.correlationId,
-    };
+    const message = await authorizeOrderPayment(database.db, { authorizePayment }, orderId);
 
     // Act
     await Promise.all(Array.from({ length: 5 }, () => consumer.execute(message)));

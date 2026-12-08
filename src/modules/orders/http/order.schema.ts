@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ORDER_STATUSES } from '@/modules/orders/order-status.js';
+import { PAYMENT_STATUSES } from '@/modules/orders/payment-status.js';
 
 // The 100-item cap is technical: it guards against abusive payloads and long transactions.
 
@@ -17,7 +18,19 @@ const CheckoutItemSchema = z
   .meta({ id: 'CheckoutItem' });
 
 export const CheckoutRequestSchema = z
-  .object({ items: z.array(CheckoutItemSchema).min(1).max(MAX_ITEMS) })
+  .object({
+    items: z.array(CheckoutItemSchema).min(1).max(MAX_ITEMS),
+    // Free-form on purpose: the payment is simulated, so nothing here is validated, stored or logged.
+    payment: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .meta({
+        description:
+          'Dados de pagamento, só ilustrativos: o pagamento é simulado e sempre aprovado. Não é validado, ' +
+          'guardado nem entra na comparação da `Idempotency-Key`.',
+        example: { method: 'card', token: 'tok_fake' },
+      }),
+  })
   .superRefine(({ items }, ctx) => {
     // Repeated product: the client must merge the quantities into one item; the API does not guess intent.
     const seen = new Set<string>();
@@ -72,11 +85,21 @@ export const OrderStatusSchema = z
     orderId: z.uuid().meta({ example: '0f8fad5b-d9cb-469f-a165-70867728950e' }),
     status: z.enum(ORDER_STATUSES).meta({
       description:
-        '`PENDING`: estoque reservado, aguardando faturamento no ERP. `INVOICED`: faturado (final). ' +
+        '`PENDING`: estoque reservado, aguardando pagamento e faturamento. `INVOICED`: faturado (final). ' +
         '`RECONCILING`: o ERP não respondeu no prazo e o resultado está sendo confirmado. ' +
         '`FAILED`: o ERP recusou o faturamento e o estoque foi liberado (final).',
       example: 'PENDING',
     }),
+    paymentStatus: z
+      .enum(PAYMENT_STATUSES)
+      .nullable()
+      .meta({
+        description:
+          '`null`: pagamento ainda não autorizado. `AUTHORIZED`: valor reservado no gateway, sem cobrança. ' +
+          '`CAPTURED`: cobrado, depois do pedido faturado. `CANCELLED`: autorização desfeita, depois do ' +
+          'pedido `FAILED`.',
+        example: 'AUTHORIZED',
+      }),
     totalCents: z.number().int().meta({ example: 11980 }),
     currency: z.literal('BRL'),
     createdAt: z.iso.datetime().meta({ example: '2026-12-06T12:00:00.000Z' }),

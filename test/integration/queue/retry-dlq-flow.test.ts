@@ -3,6 +3,7 @@ import { createTestDatabase } from '@test/helpers/database.js';
 import { seedProduct } from '@test/helpers/erp.js';
 import { createTestLogger } from '@test/helpers/logger.js';
 import { seedMirror } from '@test/helpers/mirror.js';
+import { orderEventsHandler, relayOrderEvents } from '@test/helpers/order-events.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
@@ -10,8 +11,14 @@ import { DrizzleDeadLetterStore } from '@/infra/database/dead-letter.store.js';
 import { OutboxRelay } from '@/infra/database/outbox-relay.js';
 import { deadLetterMessages, outboxEvents } from '@/infra/database/schema.js';
 import { FakeErpService } from '@/infra/erp/index.js';
+import { FakePaymentGateway } from '@/infra/payment/index.js';
 import { MemoryQueue } from '@/infra/queue/index.js';
-import { DrizzleOrderRepository, HandleOrderPlacedUseCase, orders } from '@/modules/orders/index.js';
+import {
+  AuthorizePaymentUseCase,
+  DrizzleOrderRepository,
+  HandleOrderPaidUseCase,
+  orders,
+} from '@/modules/orders/index.js';
 
 const PRODUCT = seedProduct(2);
 
@@ -28,13 +35,24 @@ describe('queue retry and DLQ: outbox → relay → queue → worker', () => {
   const makeSut = (repository: DrizzleOrderRepository = new DrizzleOrderRepository(database.db)) => {
     const { logger, lines } = createTestLogger();
     const erp = new FakeErpService();
-    const consumer = new HandleOrderPlacedUseCase({ orders: repository, erp, erpTimeoutMs: 1_000, logger });
+    const handleOrderPaid = new HandleOrderPaidUseCase({
+      orders: repository,
+      erp,
+      erpTimeoutMs: 1_000,
+      logger,
+    });
+    const authorizePayment = new AuthorizePaymentUseCase({
+      orders: repository,
+      payments: new FakePaymentGateway(),
+      paymentTimeoutMs: 1_000,
+      logger,
+    });
     const queue = new MemoryQueue({
       logger,
       retry: { maxAttempts: 5, baseDelayMs: 1, maxDelayMs: 5 },
       deadLetters: new DrizzleDeadLetterStore(database.db),
     });
-    queue.consume((message) => consumer.execute(message));
+    queue.consume(orderEventsHandler({ authorizePayment, handleOrderPaid }, logger));
     const relay = new OutboxRelay({
       db: database.db,
       queue,
@@ -99,7 +117,7 @@ describe('queue retry and DLQ: outbox → relay → queue → worker', () => {
     );
   });
 
-  it('invoices the order on the third delivery when the first two reads fail, calling the ERP once', async () => {
+  it('invoices the order when the first two deliveries fail reading it, calling the ERP once', async () => {
     // Arrange
     const repository = new DrizzleOrderRepository(database.db);
     const findById = repository.findById.bind(repository);
@@ -113,12 +131,13 @@ describe('queue retry and DLQ: outbox → relay → queue → worker', () => {
     const orderId = await placeOrder();
 
     // Act
-    await relay.runOnce();
+    await relayOrderEvents(relay);
     await vi.waitFor(async () => expect(await statusOf(orderId)).toBe('INVOICED'), { timeout: 2_000 });
     await queue.close();
 
     // Assert
-    expect(reads).toBe(3);
+    // Three reads until the payment is authorized, one more to invoice.
+    expect(reads).toBe(4);
     expect(erp.issuedInvoices()).toHaveLength(1);
     expect(await database.db.select().from(deadLetterMessages)).toEqual([]);
   });

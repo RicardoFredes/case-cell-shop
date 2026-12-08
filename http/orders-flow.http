@@ -38,10 +38,12 @@ GET {{baseUrl}}/products?page=1&limit=8
 
 ##############################################################################################################
 # CENÁRIO 1: fluxo completo com o worker
-# Suba com `make dev`. O relay publica a cada 500 ms, e o pedido sai de PENDING em menos de 1 segundo.
+# Suba com `make dev`. O relay publica a cada 500 ms e o pedido passa duas vezes por ele (order.placed, depois
+# order.paid), então sai de PENDING em cerca de 1 segundo.
 # Com `make dev-slow` ou `make up-all-slow` o relay publica a cada 10 s: 1.2 mostra PENDING com `Retry-After: 2` até lá.
-# No terminal do `make dev`: outbox.published (por lote, com `count`), depois order_event.received e
-# order.invoiced, esses dois com o mesmo correlationId do header `x-correlation-id` da resposta do checkout.
+# No terminal do `make dev`: outbox.published (por lote, com `count`), payment.authorized, order_event.received
+# e order.invoiced, os três com o mesmo correlationId do header `x-correlation-id` da resposta do checkout.
+# Até 10 s depois, o job de captura loga payment.captured.
 ##############################################################################################################
 
 ### 1.1 Checkout: 202 com o pedido PENDING e `Location` apontando para o status
@@ -51,10 +53,12 @@ Content-Type: application/json
 Idempotency-Key: {{$guid}}
 
 {
-  "items": [{ "productId": "{{productId}}", "quantity": 3, "expectedUnitPriceCents": {{priceCents}} }]
+  "items": [{ "productId": "{{productId}}", "quantity": 3, "expectedUnitPriceCents": {{priceCents}} }],
+  "payment": { "method": "card", "token": "tok_fake" }
 }
 
-### 1.2 Status: INVOICED, sem `Retry-After` (rode 1 segundo depois do checkout)
+### 1.2 Status: INVOICED, sem `Retry-After` (rode 2 segundos depois do checkout). O `paymentStatus` vem
+### AUTHORIZED e vira CAPTURED no ciclo seguinte da captura (até 10 s)
 GET {{baseUrl}}/orders/{{fluxo.response.body.$.data.orderId}}/status
 
 

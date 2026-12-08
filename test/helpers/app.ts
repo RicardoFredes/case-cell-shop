@@ -3,6 +3,7 @@ import { createUseCases, type UseCasesDeps } from '@/composition/use-cases.js';
 import { MemoryCache } from '@/infra/cache/index.js';
 import type { AppDatabase } from '@/infra/database/client.js';
 import { type ErpFaultSettings, type ErpHeldCalls, FakeErpService } from '@/infra/erp/index.js';
+import { FakePaymentGateway } from '@/infra/payment/index.js';
 import type { Telemetry } from '@/infra/telemetry/telemetry.js';
 import type { HealthDeps } from '@/shared/http/health.routes.js';
 import { createTestClient } from './client.js';
@@ -25,7 +26,7 @@ type AppDeps = Omit<UseCasesDeps, 'db'> & {
   telemetry: Telemetry;
 };
 
-type DefaultDeps = Omit<AppDeps, 'erp'> & { erp: FakeErpService };
+type DefaultDeps = Omit<AppDeps, 'erp' | 'payments'> & { erp: FakeErpService; payments: FakePaymentGateway };
 
 /** Short ERP timeout in tests: no test waits for the production default. */
 const TEST_ERP_TIMEOUT_MS = 1_000;
@@ -77,6 +78,9 @@ export function createTestApp<TOverrides extends TestAppOverrides = Record<never
     logger,
     database: databaseWithoutData,
     erp: new FakeErpService(),
+    payments: new FakePaymentGateway(),
+    paymentTimeoutMs: TEST_ERP_TIMEOUT_MS,
+    paymentSettlementBatchSize: 50,
     erpCatalogTimeoutMs: TEST_ERP_TIMEOUT_MS,
     erpInvoiceTimeoutMs: TEST_ERP_TIMEOUT_MS,
     erpLookupTimeoutMs: TEST_ERP_TIMEOUT_MS,

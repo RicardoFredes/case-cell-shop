@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createTestDatabase } from '@test/helpers/database.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -8,10 +9,13 @@ import {
   DrizzleOrderRepository,
   IdempotencyKeyReusedError,
   type NewOrder,
+  ORDER_PAID,
+  OrderPaidEventSchema,
   OrderPlacedEventSchema,
   OutOfStockError,
   orderItems,
   orders,
+  type PaymentAuthorizationRecord,
 } from '@/modules/orders/index.js';
 
 const ORDER_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -136,6 +140,7 @@ describe('DrizzleOrderRepository', () => {
       expect(found).toEqual({
         orderId: ORDER_ID,
         status: 'PENDING',
+        paymentStatus: null,
         totalCents: 18970,
         currency: 'BRL',
         createdAt: expect.any(String),
@@ -291,6 +296,129 @@ describe('DrizzleOrderRepository', () => {
     });
   });
 
+  describe('payment', () => {
+    const PAYMENT_ID = 'pay_1';
+
+    const makeAuthorization = (
+      overrides: Partial<PaymentAuthorizationRecord> = {},
+    ): PaymentAuthorizationRecord => ({
+      paymentId: PAYMENT_ID,
+      event: {
+        eventId: randomUUID(),
+        type: ORDER_PAID,
+        version: 1,
+        occurredAt: '2026-12-06T12:00:00.000Z',
+        orderId: ORDER_ID,
+        totalCents: 18970,
+        currency: 'BRL',
+        items: [
+          { productId: 'a', quantity: 2, unitPriceCents: 4990 },
+          { productId: 'b', quantity: 1, unitPriceCents: 8990 },
+        ],
+        paymentId: PAYMENT_ID,
+      },
+      correlationId: 'corr-1',
+      ...overrides,
+    });
+
+    const paidEvents = () => database.db.select().from(outboxEvents).where(eq(outboxEvents.type, ORDER_PAID));
+
+    it('records the authorization and the order.paid event once under concurrent deliveries', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      await sut.placeOrder(makeNewOrder());
+
+      // Act
+      const results = await Promise.all([
+        sut.markPaymentAuthorized(ORDER_ID, makeAuthorization()),
+        sut.markPaymentAuthorized(ORDER_ID, makeAuthorization()),
+      ]);
+
+      // Assert
+      expect(results.toSorted()).toEqual([false, true]);
+      expect(await paidEvents()).toHaveLength(1);
+      expect((await sut.findById(ORDER_ID))?.paymentStatus).toBe('AUTHORIZED');
+    });
+
+    it('records the authorization of an order that already left PENDING', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      await sut.placeOrder(makeNewOrder());
+      await sut.markFailed(ORDER_ID, 'manual');
+
+      // Act
+      const recorded = await sut.markPaymentAuthorized(ORDER_ID, makeAuthorization());
+
+      // Assert
+      expect(recorded).toBe(true);
+      expect(await sut.findPaymentsToSettle(10)).toEqual([
+        { orderId: ORDER_ID, paymentId: PAYMENT_ID, action: 'cancel' },
+      ]);
+    });
+
+    it('leaves out of the settlement an order with no payment or no final status', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      await sut.placeOrder(makeNewOrder());
+      await sut.placeOrder(
+        makeNewOrder({
+          orderId: OTHER_ORDER_ID,
+          idempotencyKey: 'key-2',
+          items: [{ productId: 'a', quantity: 1, unitPriceCents: 4990 }],
+        }),
+      );
+      await sut.markPaymentAuthorized(ORDER_ID, makeAuthorization());
+      await sut.markInvoiced(OTHER_ORDER_ID, 'inv-2');
+
+      // Act
+      const toSettle = await sut.findPaymentsToSettle(10);
+
+      // Assert
+      expect(toSettle).toEqual([]);
+    });
+
+    it('captures an authorized payment once and takes it out of the settlement', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      await sut.placeOrder(makeNewOrder());
+      await sut.markPaymentAuthorized(ORDER_ID, makeAuthorization());
+      await sut.markInvoiced(ORDER_ID, 'inv-1');
+      const before = await sut.findPaymentsToSettle(10);
+
+      // Act
+      const first = await sut.markPaymentCaptured(ORDER_ID);
+      const second = await sut.markPaymentCaptured(ORDER_ID);
+      const cancelled = await sut.markPaymentCancelled(ORDER_ID);
+
+      // Assert
+      expect(before).toEqual([{ orderId: ORDER_ID, paymentId: PAYMENT_ID, action: 'capture' }]);
+      expect([first, second, cancelled]).toEqual([true, false, false]);
+      expect((await sut.findById(ORDER_ID))?.paymentStatus).toBe('CAPTURED');
+      expect(await sut.findPaymentsToSettle(10)).toEqual([]);
+    });
+
+    it('writes the order.paid event with the correlation id in the same transaction', async () => {
+      // Arrange
+      const { sut } = makeSut();
+      await sut.placeOrder(makeNewOrder());
+      const authorization = makeAuthorization({ traceContext: { traceparent: '00-abc-def-01' } });
+
+      // Act
+      await sut.markPaymentAuthorized(ORDER_ID, authorization);
+
+      // Assert
+      const [event] = await paidEvents();
+      expect(event).toMatchObject({
+        id: authorization.event.eventId,
+        aggregateId: ORDER_ID,
+        correlationId: 'corr-1',
+        traceContext: { traceparent: '00-abc-def-01' },
+        publishedAt: null,
+      });
+      expect(OrderPaidEventSchema.parse(event?.payload)).toEqual(authorization.event);
+    });
+  });
+
   describe('edge cases', () => {
     it('reserves the exact remaining stock down to zero', async () => {
       // Arrange
@@ -339,6 +467,7 @@ describe('DrizzleOrderRepository', () => {
         order: {
           orderId: ORDER_ID,
           status: 'PENDING',
+          paymentStatus: null,
           totalCents: 18970,
           currency: 'BRL',
           createdAt: expect.any(String),

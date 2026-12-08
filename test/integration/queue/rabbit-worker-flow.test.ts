@@ -4,6 +4,7 @@ import { createTestDatabase } from '@test/helpers/database.js';
 import { seedProduct } from '@test/helpers/erp.js';
 import { createTestLogger } from '@test/helpers/logger.js';
 import { seedMirror } from '@test/helpers/mirror.js';
+import { orderEventsHandler } from '@test/helpers/order-events.js';
 import { Connection } from 'rabbitmq-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
@@ -64,7 +65,7 @@ describe.runIf(RABBITMQ_URL)('checkout → outbox → RabbitMQ → worker', () =
     const workerQueue = makeQueue();
     const api = createTestApp({ database, queue: apiQueue });
     const worker = createTestApp({ database, queue: workerQueue });
-    workerQueue.consume((message) => worker.useCases.handleOrderPlaced.execute(message));
+    workerQueue.consume(orderEventsHandler(worker.useCases, worker.deps.logger));
     const relay = new OutboxRelay({
       db: database.db,
       queue: apiQueue,
@@ -92,6 +93,8 @@ describe.runIf(RABBITMQ_URL)('checkout → outbox → RabbitMQ → worker', () =
     expect(published).toBe(1);
     await vi.waitFor(
       async () => {
+        // Publishes the `order.paid` that the payment handler writes after the first delivery.
+        await relay.runOnce();
         const status = await api.client.get<{ data: { status: string } }>(
           `/orders/${checkout.body.data.orderId}/status`,
         );

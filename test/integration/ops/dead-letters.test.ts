@@ -4,12 +4,12 @@ import { createTestDatabase } from '@test/helpers/database.js';
 import { seedProduct } from '@test/helpers/erp.js';
 import { createTestLogger } from '@test/helpers/logger.js';
 import { seedMirror } from '@test/helpers/mirror.js';
+import { authorizeOrderPayment, orderEventsHandler } from '@test/helpers/order-events.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '@/infra/database/client.js';
 import { deadLetterMessages } from '@/infra/database/dead-letter.schema.js';
 import { DrizzleDeadLetterStore } from '@/infra/database/dead-letter.store.js';
-import { outboxEvents } from '@/infra/database/schema.js';
 import { MemoryQueue, type Queue } from '@/infra/queue/index.js';
 
 const PRODUCT = seedProduct(2);
@@ -41,25 +41,21 @@ describe('DLQ operations routes', () => {
       deadLetters: new DrizzleDeadLetterStore(database.db),
     });
     const app = createTestApp({ database, devtools, logger, queue: queue ?? memoryQueue });
-    memoryQueue.consume((message) => app.useCases.handleOrderPlaced.execute(message));
+    memoryQueue.consume(orderEventsHandler(app.useCases, logger));
     return { ...app, lines, memoryQueue };
   };
 
-  /** A `PENDING` order whose `order.placed` message gave up and sits in the DLQ; returns both ids. */
-  const deadLetterAnOrder = async ({ client }: ReturnType<typeof makeSut>) => {
+  /** A paid `PENDING` order whose `order.paid` message gave up and sits in the DLQ; returns both ids. */
+  const deadLetterAnOrder = async ({ client, useCases }: ReturnType<typeof makeSut>) => {
     const checkout = await client.post<{ data: { orderId: string } }>(
       '/checkout',
       { items: [{ productId: PRODUCT.id, quantity: 1, expectedUnitPriceCents: PRODUCT.priceCents }] },
       { headers: { 'idempotency-key': randomUUID() } },
     );
     const { orderId } = checkout.body.data;
-    const [event] = await database.db
-      .select()
-      .from(outboxEvents)
-      .where(eq(outboxEvents.aggregateId, orderId));
-    if (!event) throw new Error('esperava o evento do pedido no outbox');
+    const message = await authorizeOrderPayment(database.db, useCases, orderId);
     await new DrizzleDeadLetterStore(database.db).save({
-      message: { id: event.id, type: event.type, payload: event.payload, correlationId: event.correlationId },
+      message,
       attempts: 5,
       reason: 'max_attempts',
       lastError: 'banco fora',
@@ -67,7 +63,7 @@ describe('DLQ operations routes', () => {
     const [row] = await database.db
       .select({ id: deadLetterMessages.id })
       .from(deadLetterMessages)
-      .where(eq(deadLetterMessages.messageId, event.id));
+      .where(eq(deadLetterMessages.messageId, message.id));
     return { orderId, deadLetterId: row?.id ?? '' };
   };
 
@@ -176,7 +172,7 @@ describe('DLQ operations routes', () => {
       const res = await sut.client.post<{ data: { reprocessed: number; failed: number } }>(
         `${PATH}/reprocess`,
         {
-          type: 'order.placed',
+          type: 'order.paid',
           limit: 10,
         },
       );

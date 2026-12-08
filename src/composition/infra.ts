@@ -11,6 +11,7 @@ import {
   ObservedErpService,
   UnstableErpService,
 } from '@/infra/erp/index.js';
+import { FakePaymentGateway, type PaymentGateway } from '@/infra/payment/index.js';
 import { MemoryQueue, type Queue, RabbitQueue } from '@/infra/queue/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
 import { createTelemetry, type Telemetry } from '@/infra/telemetry/telemetry.js';
@@ -26,6 +27,8 @@ export type Infra = {
   /** What readiness reports about the cache; only Redis has a `ping` (the in-memory cache cannot be down). */
   cacheHealth: HealthDeps['cache'];
   erp: ErpService;
+  /** Payment gateway of the store; a fake that always approves, since the challenge has no real payment. */
+  payments: PaymentGateway;
   /** Runtime control of the simulated ERP faults; only outside production, where the devtools route exists. */
   erpFaults?: ErpFaultSettings;
   /** ERP calls held until someone picks their outcome by hand; only outside production, like `erpFaults`. */
@@ -98,6 +101,7 @@ export async function createInfra(
     catalogCache,
     cacheHealth,
     erp,
+    payments: new FakePaymentGateway(),
     erpFaults,
     erpHeldCalls,
     erpProducts,

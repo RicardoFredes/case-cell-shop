@@ -32,7 +32,7 @@ curl -i -X POST localhost:3000/checkout -H 'content-type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d '{"items":[{"productId":"produto_estoque_alto","quantity":1,"expectedUnitPriceCents":4990}]}'
 
-# 3. acompanhamento: PENDING → INVOICED em menos de 1 s
+# 3. acompanhamento: PENDING → INVOICED em cerca de 1 s (pagamento simulado, depois a nota)
 curl localhost:3000/orders/<orderId>/status
 ```
 
@@ -48,13 +48,14 @@ Testes: `pnpm test` (com Node 26); `pnpm test:coverage` mostra a cobertura.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/arquitetura-dark.png">
     <img src="docs/img/arquitetura-light.png" width="880"
-         alt="O cliente compra pela API, que reserva o estoque no PostgreSQL; no worker, o relay publica o pedido no RabbitMQ e o faturamento emite a nota no ERP; reconciliação e sync falam com o ERP e o PostgreSQL; a limpeza apaga eventos antigos do outbox">
+         alt="O cliente compra pela API, que reserva o estoque no PostgreSQL; no worker, o relay publica o pedido no RabbitMQ, o pagamento autoriza no gateway e o faturamento emite a nota no ERP; reconciliação e sync falam com o ERP e o PostgreSQL; a limpeza apaga eventos antigos do outbox">
   </picture>
 </p>
 
 1. A **API** responde a compra na hora (`202`), sem esperar o ERP: reserva o estoque e grava o pedido no
    PostgreSQL da loja.
-2. O **worker** fatura no ERP em segundo plano, com retry, e atualiza o status do pedido.
+2. O **worker** autoriza o pagamento (simulado) e depois fatura no ERP, em segundo plano e com retry, e
+   atualiza o status do pedido. Passo a passo em [`docs/checkout.md`](docs/checkout.md#uma-compra-passo-a-passo).
 3. Preço e saldo vêm de uma **cópia do ERP** no PostgreSQL, atualizada a cada 1 min. Assim o checkout não
    depende do ERP para vender.
 
@@ -98,10 +99,25 @@ Testes: `pnpm test` (com Node 26); `pnpm test:coverage` mostra a cobertura.
 
 - **ERP fake** em memória, com falhas simuláveis pelas rotas `/devtools` (lentidão, timeout, erro).
 - **Sem autenticação:** a `Idempotency-Key` vale para todos os clientes e não expira.
+- **Pagamento simulado, só o caminho de sucesso:** o desafio dispensa pagamento real, então o gateway é
+  um stub que sempre aprova. Ele existe para mostrar onde o pagamento fica no desenho: um worker
+  autoriza antes do faturamento, captura quando a nota sai e cancela a autorização se o ERP rejeitar o
+  pedido. Recusa do cartão e falhas do gateway não são simuladas, e os dados de `payment` no checkout
+  são ilustrativos: não são validados nem gravados
+  (ver [respostas conceituais](docs/respostas-conceituais.md#onde-entra-o-pagamento)).
+- **Sem Pix nem boleto:** o desenho de pagamento considera só cartão, que responde na hora. Pix e boleto
+  são pagos depois, ou nunca: exigiriam webhook do gateway e reserva com prazo, e não estão previstos.
 - **Fila em memória** no `make up-lite`: se o processo cair, a mensagem se perde. No `make up-all`
   (RabbitMQ) ela é durável.
 - **Nota duplicada:** o ERP fake não deduplica pela referência do pedido; a espera de 30 s antes de
   reconciliar reduz, mas não elimina, o risco.
+- **Uma fila para pagamento e faturamento:** os dois eventos passam pela mesma fila e dividem o mesmo
+  limite de mensagens simultâneas. Se o ERP ficar lento, as notas seguram as vagas e as autorizações
+  esperam atrás delas. Uma fila por worker daria a cada serviço externo o seu limite.
+- **Ritmo do worker fixo:** cada réplica fatura até 5 pedidos por vez, o que limita a carga no ERP. Mas
+  o limite não diminui quando o ERP fica lento nem para as chamadas quando ele cai: faltam circuit breaker
+  e um teto global de chamadas
+  (ver [respostas conceituais](docs/respostas-conceituais.md#ritmo-do-worker-quando-o-erp-fica-lento)).
 - **Com mais tempo:** sync completo do catálogo para pegar produtos removidos, e worker separado em
   serviços para escalar só o faturamento.
 

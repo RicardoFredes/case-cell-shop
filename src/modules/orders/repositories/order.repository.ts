@@ -1,5 +1,7 @@
 import type { Currency } from '@/modules/orders/currency.js';
+import type { OrderPaidEvent } from '@/modules/orders/events/order-paid.event.js';
 import type { OrderStatus } from '@/modules/orders/order-status.js';
+import type { PaymentStatus } from '@/modules/orders/payment-status.js';
 
 export type NewOrderItem = { productId: string; quantity: number; unitPriceCents: number };
 
@@ -21,6 +23,8 @@ export type NewOrder = {
 export type PlacedOrder = {
   orderId: string;
   status: OrderStatus;
+  /** `null` until the gateway authorizes the payment. */
+  paymentStatus: PaymentStatus | null;
   totalCents: number;
   currency: Currency;
   createdAt: string;
@@ -65,6 +69,23 @@ export type StuckOrder = {
   invoicingStartedAt: string | null;
   /** ISO 8601. */
   createdAt: string;
+};
+
+/** A payment the gateway authorized, with the event that hands the order over to invoicing. */
+export type PaymentAuthorizationRecord = {
+  paymentId: string;
+  event: OrderPaidEvent;
+  /** Of the request that placed the order; travels on with the `order.paid` event. */
+  correlationId: string;
+  traceContext?: Record<string, string>;
+};
+
+/** An authorized payment whose order reached a final status: what is left to do at the gateway. */
+export type PaymentToSettle = {
+  orderId: string;
+  paymentId: string;
+  /** `capture` for an `INVOICED` order, `cancel` for a `FAILED` one. */
+  action: 'capture' | 'cancel';
 };
 
 /**
@@ -158,4 +179,21 @@ export interface OrderRepository {
 
   /** Gives an uncertain order back to the job: no attempts spent, due at once. */
   restartReconciliation(orderId: string): Promise<boolean>;
+
+  /**
+   * Records the authorization and writes the `order.paid` outbox event in a single transaction, only if the
+   * order has no payment yet. Returns `false`, writing no event, when another delivery already recorded
+   * one. The order status is not checked: an authorization for an order that already left `PENDING` is
+   * still recorded, so the settlement can cancel it.
+   */
+  markPaymentAuthorized(orderId: string, authorization: PaymentAuthorizationRecord): Promise<boolean>;
+
+  /** Authorized payments of orders already `INVOICED` or `FAILED`, oldest order first. */
+  findPaymentsToSettle(limit: number): Promise<PaymentToSettle[]>;
+
+  // The two below only change an `AUTHORIZED` payment and return whether they did.
+
+  markPaymentCaptured(orderId: string): Promise<boolean>;
+
+  markPaymentCancelled(orderId: string): Promise<boolean>;
 }

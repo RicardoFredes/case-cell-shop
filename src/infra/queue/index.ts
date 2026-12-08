@@ -8,3 +8,4 @@ export {
   type RabbitQueueDeps,
   rabbitTopology,
 } from './rabbit-queue.js';
+export { routeByType } from './route-by-type.js';

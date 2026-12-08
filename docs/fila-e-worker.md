@@ -3,8 +3,17 @@
 O evento gravado no outbox chega a um worker assíncrono:
 
 ```
-POST /checkout ──(mesma transação)──▶ outbox_events ──relay──▶ fila ──▶ worker (order.placed)
+POST /checkout ──(mesma transação)──▶ outbox_events ──relay──▶ fila ──▶ pagamento (order.placed)
+                                                                              │ autoriza no gateway
+                              outbox_events ◀──(mesma transação)── AUTHORIZED + order.paid
+                                    └──relay──▶ fila ──▶ faturamento (order.paid) ──▶ ERP
 ```
+
+- **Dois eventos, uma fila:** `order.placed` leva o pedido ao pagamento, e o `order.paid` que ele grava leva
+  ao faturamento. Os dois passam pela mesma queue; o `routeByType` (`src/infra/queue/route-by-type.ts`)
+  entrega cada mensagem ao use case do seu `type`. Tipo sem handler vai para a DLQ com
+  `queue.unknown_message_type`. Como dividem o prefetch, um ERP lento atrasa também as autorizações
+  (limitação registrada no README).
 
 - **Relay** (`OutboxRelay`): a cada `OUTBOX_POLL_INTERVAL_MS` (500 ms) faz três passos curtos:
   1. **Claim:** um `UPDATE` marca `claimed_at` em até `OUTBOX_BATCH_SIZE` (50) eventos pendentes e os
@@ -23,8 +32,8 @@ POST /checkout ──(mesma transação)──▶ outbox_events ──relay─�
 - **Limpeza** (`OutboxCleanup`): a cada `OUTBOX_CLEANUP_INTERVAL_MS` (1 h) apaga, em batches de
   `OUTBOX_CLEANUP_BATCH_SIZE` (1000), os eventos publicados há mais de `OUTBOX_RETENTION_DAYS` (7 dias) e
   loga `outbox.cleaned` com a contagem. Evento pendente nunca é apagado, qualquer que seja a idade.
-- **Consumidor idempotente:** o worker valida o evento com o schema versionado e só processa pedido
-  `PENDING`. Evento repetido de pedido que já passou disso é ignorado (`order_event.duplicate`). Os logs do
+- **Consumidor idempotente:** cada use case valida o evento com o schema versionado e só processa pedido
+  `PENDING` (o pagamento, só pedido ainda sem pagamento). Evento repetido é ignorado (`order_event.duplicate`). Os logs do
   worker carregam o `correlationId` da requisição de checkout.
 - **Fila:** contrato `Queue`, com duas implementações escolhidas pela config:
 
@@ -62,9 +71,19 @@ cada ciclo decidiu (pedido reconciliado, produto sincronizado) é log do use cas
 |---|---|---|---|
 | Relay do outbox | `outbox-relay.worker.ts` | Polling (`OUTBOX_POLL_INTERVAL_MS`) | `OutboxRelay` (`src/infra/database/outbox-relay.ts`) |
 | Limpeza do outbox | `outbox-cleanup.worker.ts` | Timer (`OUTBOX_CLEANUP_INTERVAL_MS`) | `OutboxCleanup` (`src/infra/database/outbox-cleanup.ts`) |
-| Faturamento | `order-placed.worker.ts` | Mensagem `order.placed` na queue | `HandleOrderPlacedUseCase` (`orders`) |
+| Eventos do pedido | `order-events.worker.ts` | Mensagem na queue: `order.placed` e `order.paid` | `AuthorizePaymentUseCase` e `HandleOrderPaidUseCase` (`orders`) |
+| Captura do pagamento | `payment-settlement.worker.ts` | Timer (`PAYMENT_SETTLEMENT_INTERVAL_MS`) | `SettlePaymentsUseCase` (`orders`) |
 | Reconciliação | `reconciliation.worker.ts` | Timer (`RECONCILIATION_INTERVAL_MS`) | `ReconcileOrdersUseCase` (`orders`) |
 | Sync de produtos | `product-sync.worker.ts` | Timer (`PRODUCT_SYNC_INTERVAL_MS`) | `SyncProductsUseCase` (`inventory`) |
+
+Logs do pagamento, todos com `orderId`:
+
+| Log | Nível | Quando |
+|---|---|---|
+| `payment.authorized` | `info` | Autorização gravada, com `paymentId` |
+| `payment.authorize_uncertain` | `warn` | Timeout ou erro do gateway (`reason`); a mensagem volta para a queue |
+| `payment.captured` / `payment.cancelled` | `info` | O job fechou o pagamento de um pedido `INVOICED` / `FAILED` |
+| `payment.settlement_failed` | `warn` | Captura ou cancelamento falhou (`action`); o próximo ciclo repete |
 
 ## RabbitMQ e worker em processo próprio
 
@@ -198,9 +217,10 @@ Com RabbitMQ, o sync roda no processo do worker; com a queue em memória, dentro
 
 ## Acompanhar e simular no desenvolvimento
 
-Com `make dev`, um checkout aparece `INVOICED` no status em menos de 1 segundo. O log mostra
-`outbox.published` (por lote, com `count`), depois `order_event.received` e `order.invoiced`, esses dois com
-o mesmo `correlationId` da resposta.
+Com `make dev`, um checkout aparece `INVOICED` no status em cerca de 1 segundo (duas passagens pelo
+relay). O log mostra `outbox.published` (por lote, com `count`), `payment.authorized`, depois
+`order_event.received` e `order.invoiced`, esses três com o mesmo `correlationId` da resposta. Até 10 s
+depois, o job de captura loga `payment.captured`.
 
 Para acompanhar cada caminho à mão:
 1. Suba com `OUTBOX_POLL_INTERVAL_MS=60000 make dev`: o relay demora a publicar e o pedido fica `PENDING`.

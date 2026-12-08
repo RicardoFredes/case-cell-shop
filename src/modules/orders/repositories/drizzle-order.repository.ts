@@ -8,10 +8,13 @@ import { orderItems, orders } from '@/modules/orders/database/orders.schema.js';
 import { IdempotencyKeyReusedError, type OrderItemRef, OutOfStockError } from '@/modules/orders/errors.js';
 import { ORDER_PLACED, type OrderPlacedEvent } from '@/modules/orders/events/order-placed.event.js';
 import type { OrderStatus } from '@/modules/orders/order-status.js';
+import type { PaymentStatus } from '@/modules/orders/payment-status.js';
 import { compareStrings } from '@/shared/collections/compare.js';
 import type {
   NewOrder,
   OrderRepository,
+  PaymentAuthorizationRecord,
+  PaymentToSettle,
   PlacedOrder,
   PlaceOrderResult,
   ReconciliationCandidate,
@@ -270,6 +273,73 @@ export class DrizzleOrderRepository implements OrderRepository {
     });
   }
 
+  async markPaymentAuthorized(
+    orderId: string,
+    { paymentId, event, correlationId, traceContext }: PaymentAuthorizationRecord,
+  ): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      // The conditional update locks the order row: a concurrent delivery waits, then sees the payment and
+      // changes nothing, so the event is written once.
+      const recorded = await tx
+        .update(orders)
+        .set({ paymentStatus: 'AUTHORIZED', paymentId })
+        .where(and(eq(orders.id, orderId), isNull(orders.paymentStatus)))
+        .returning({ id: orders.id });
+      if (recorded.length === 0) return false;
+      // Same transaction as the authorization: an authorized order is never left without the event that
+      // gets it invoiced.
+      await tx.insert(outboxEvents).values({
+        id: event.eventId,
+        type: event.type,
+        aggregateId: orderId,
+        payload: event,
+        correlationId,
+        traceContext: traceContext ?? null,
+      });
+      return true;
+    });
+  }
+
+  async findPaymentsToSettle(limit: number): Promise<PaymentToSettle[]> {
+    const rows = await this.db
+      .select({ orderId: orders.id, paymentId: orders.paymentId, status: orders.status })
+      .from(orders)
+      .where(
+        and(
+          eq(orders.paymentStatus, 'AUTHORIZED'),
+          isNotNull(orders.paymentId),
+          inArray(orders.status, ['INVOICED', 'FAILED']),
+        ),
+      )
+      .orderBy(asc(orders.createdAt), asc(orders.id))
+      .limit(limit);
+    return rows.map((row) => ({
+      orderId: row.orderId,
+      paymentId: row.paymentId ?? '',
+      action: row.status === 'INVOICED' ? 'capture' : 'cancel',
+    }));
+  }
+
+  async markPaymentCaptured(orderId: string): Promise<boolean> {
+    return this.settlePayment(orderId, 'CAPTURED');
+  }
+
+  async markPaymentCancelled(orderId: string): Promise<boolean> {
+    return this.settlePayment(orderId, 'CANCELLED');
+  }
+
+  private async settlePayment(
+    orderId: string,
+    paymentStatus: Exclude<PaymentStatus, 'AUTHORIZED'>,
+  ): Promise<boolean> {
+    const changed = await this.db
+      .update(orders)
+      .set({ paymentStatus })
+      .where(and(eq(orders.id, orderId), eq(orders.paymentStatus, 'AUTHORIZED')))
+      .returning({ id: orders.id });
+    return changed.length > 0;
+  }
+
   private async transitionFromUncertain(
     db: Pick<AppDatabase, 'update'>,
     orderId: string,
@@ -385,6 +455,7 @@ export class DrizzleOrderRepository implements OrderRepository {
         order: {
           orderId: order.orderId,
           status: 'PENDING',
+          paymentStatus: null,
           totalCents: order.totalCents,
           currency: order.currency,
           createdAt,
@@ -413,6 +484,7 @@ const millis = (ms: number) => sql`(${ms}::integer * interval '1 millisecond')`;
 const placedOrderColumns = {
   orderId: orders.id,
   status: orders.status,
+  paymentStatus: orders.paymentStatus,
   totalCents: orders.totalCents,
   currency: orders.currency,
   createdAt: orders.createdAt,
@@ -422,6 +494,7 @@ function toPlacedOrder(row: Omit<PlacedOrder, 'createdAt'> & { createdAt: Date }
   return {
     orderId: row.orderId,
     status: row.status,
+    paymentStatus: row.paymentStatus,
     totalCents: row.totalCents,
     currency: row.currency,
     createdAt: row.createdAt.toISOString(),

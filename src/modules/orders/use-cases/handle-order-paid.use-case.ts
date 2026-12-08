@@ -2,14 +2,14 @@ import type { Counter, Meter, Tracer } from '@opentelemetry/api';
 import { ErpInvoiceRejectedError, type ErpService } from '@/infra/erp/index.js';
 import { NonRetryableMessageError, type QueueMessage } from '@/infra/queue/index.js';
 import type { Logger } from '@/infra/telemetry/logger.js';
-import { type OrderPlacedEvent, OrderPlacedEventSchema } from '@/modules/orders/events/order-placed.event.js';
+import { type OrderPaidEvent, OrderPaidEventSchema } from '@/modules/orders/events/order-paid.event.js';
 import type { OrderRepository } from '@/modules/orders/repositories/order.repository.js';
 import { TimeoutError, withTimeout } from '@/shared/async/with-timeout.js';
 import { runWithRequestContext } from '@/shared/http/context/request-context.js';
 import { noopMeter, noopTracer } from '@/shared/observability/noop.js';
 import { withSpan } from '@/shared/observability/with-span.js';
 
-type HandleOrderPlacedDeps = {
+type HandleOrderPaidDeps = {
   orders: Pick<
     OrderRepository,
     'findById' | 'claimInvoicing' | 'markInvoiced' | 'markReconciling' | 'markFailed'
@@ -32,13 +32,14 @@ type InvoiceOutcome =
   | { status: 'RECONCILING'; reason: 'timeout' | 'error'; err: unknown };
 
 /**
- * Consumes `order.placed` and invoices the order in the ERP. Delivery is at-least-once and the ERP does not
+ * Consumes `order.paid` and invoices the order in the ERP. The event only exists once the payment was
+ * authorized, so no order is invoiced without one. Delivery is at-least-once and the ERP does not
  * deduplicate, so the order is claimed before the call: at most one ERP call per order, whatever the
  * number of deliveries.
  */
-export class HandleOrderPlacedUseCase {
-  private readonly orders: HandleOrderPlacedDeps['orders'];
-  private readonly erp: HandleOrderPlacedDeps['erp'];
+export class HandleOrderPaidUseCase {
+  private readonly orders: HandleOrderPaidDeps['orders'];
+  private readonly erp: HandleOrderPaidDeps['erp'];
   private readonly erpTimeoutMs: number;
   private readonly logger: Logger;
   private readonly tracer: Tracer;
@@ -51,7 +52,7 @@ export class HandleOrderPlacedUseCase {
     logger,
     meter = noopMeter,
     tracer = noopTracer,
-  }: HandleOrderPlacedDeps) {
+  }: HandleOrderPaidDeps) {
     this.orders = orders;
     this.erp = erp;
     this.erpTimeoutMs = erpTimeoutMs;
@@ -70,11 +71,11 @@ export class HandleOrderPlacedUseCase {
   }
 
   private async handle(message: QueueMessage): Promise<void> {
-    const parsed = OrderPlacedEventSchema.safeParse(message.payload);
+    const parsed = OrderPaidEventSchema.safeParse(message.payload);
     if (!parsed.success) {
       this.logger.error(
         { event: 'order_event.invalid', messageId: message.id, issues: parsed.error.issues },
-        'evento order.placed inválido; mensagem vai para a DLQ',
+        'evento order.paid inválido; mensagem vai para a DLQ',
       );
       // A retry never fixes a malformed payload or an unknown version.
       throw new NonRetryableMessageError('invalid_payload', { cause: parsed.error });
@@ -85,7 +86,7 @@ export class HandleOrderPlacedUseCase {
     if (!order) {
       this.logger.error(
         { event: 'order_event.order_not_found', orderId, eventId },
-        'evento order.placed de pedido inexistente; mensagem vai para a DLQ',
+        'evento order.paid de pedido inexistente; mensagem vai para a DLQ',
       );
       // The event is written in the same transaction as the order, so a retry cannot make it appear.
       throw new NonRetryableMessageError('order_not_found');
@@ -111,7 +112,7 @@ export class HandleOrderPlacedUseCase {
   }
 
   /** Only the ERP call is classified here; it never throws, so a retry cannot reach the ERP again. */
-  private async callErp({ orderId, items, totalCents, currency }: OrderPlacedEvent): Promise<InvoiceOutcome> {
+  private async callErp({ orderId, items, totalCents, currency }: OrderPaidEvent): Promise<InvoiceOutcome> {
     try {
       const { invoiceId } = await withTimeout(
         (signal) => this.erp.createInvoice({ orderId, items, totalCents, currency }, { signal }),

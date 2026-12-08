@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { check, integer, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import type { Currency } from '@/modules/orders/currency.js';
 import type { OrderStatus } from '@/modules/orders/order-status.js';
+import type { PaymentStatus } from '@/modules/orders/payment-status.js';
 
 /** Born `PENDING` in the same transaction that reserves stock; the ERP invoices it later. */
 export const orders = pgTable(
@@ -29,6 +30,10 @@ export const orders = pgTable(
     // Next time the reconciliation job may take the order. Also its lease: a cycle pushes it forward before
     // calling the ERP, so another replica skips the order meanwhile.
     nextReconciliationAt: timestamp('next_reconciliation_at', { withTimezone: true }),
+    /** `null` until the gateway authorizes the payment. */
+    paymentStatus: text('payment_status').$type<PaymentStatus>(),
+    /** Id the gateway gave the authorization; capture and cancel refer to it. */
+    paymentId: text('payment_id'),
   },
   (table) => [check('orders_total_cents_non_negative', sql`${table.totalCents} >= 0`)],
 );

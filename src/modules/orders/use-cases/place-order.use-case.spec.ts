@@ -35,6 +35,7 @@ const makePlaceOrderInput = (overrides: Partial<PlaceOrderInput> = {}): PlaceOrd
 const makePlacedOrder = (overrides: Partial<PlacedOrder> = {}): PlacedOrder => ({
   orderId: ORDER_ID,
   status: 'PENDING',
+  paymentStatus: null,
   totalCents: 18970,
   currency: 'BRL',
   createdAt: '2026-12-06T12:00:00.000Z',
